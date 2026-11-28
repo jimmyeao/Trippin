@@ -637,12 +637,15 @@ impl Renderer {
             .clamp(0.25, 1.0);
         // `@heavy` scenes raymarch every pixel — keep them off iGPUs that
         // would drop frames, but Apple Silicon reports "integrated" while
-        // being plenty fast. `--gpu low` always opts out.
+        // being plenty fast. wgpu's Metal backend reports vendor 0 for every
+        // Mac GPU, so Apple Silicon is known by its name ("Apple M2 Pro");
+        // an Intel Mac's iGPU still counts as integrated. `--gpu low` always
+        // opts out.
+        let apple_silicon = info.vendor == 0x106b || (info.backend == wgpu::Backend::Metal && info.name.starts_with("Apple"));
         let heavy_ok = !low_power
             && match info.device_type {
                 wgpu::DeviceType::DiscreteGpu => true,
-                // Vendor 0x106b = Apple.
-                wgpu::DeviceType::IntegratedGpu => info.vendor == 0x106b,
+                wgpu::DeviceType::IntegratedGpu => apple_silicon,
                 _ => false,
             };
         println!(
@@ -1443,8 +1446,6 @@ impl Renderer {
     }
 
     /// Upload an external frame (RGBA8, EXT_W x EXT_H) for `ext_tex`.
-    /// Draw the now-playing line into the title texture; returns the width
-    /// fraction for `u.look4.w` (gfx::Statics::upload_title).
     /// Put a webcam frame into the camera texture (gfx::Statics::upload_cam).
     pub fn upload_cam(&self, rgba: &[u8]) {
         self.statics.upload_cam(&self.queue, rgba);
@@ -1455,8 +1456,11 @@ impl Renderer {
         self.statics.upload_logo(&self.queue, img);
     }
 
-    pub fn upload_title(&self, bmp: &crate::text::TextBitmap) -> f32 {
-        self.statics.upload_title(&self.queue, bmp)
+    /// Draw the now-playing line into the title texture: one line, or two
+    /// separated by a newline; returns `u.look4.w`
+    /// (gfx::Statics::upload_title_text).
+    pub fn upload_title_text(&self, text: &str) -> f32 {
+        self.statics.upload_title_text(&self.queue, text)
     }
 
     pub fn upload_external(&self, rgba: &[u8]) {

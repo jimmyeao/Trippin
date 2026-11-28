@@ -32,6 +32,9 @@
   "desert_highway": 0.14,
   "dot_field": 0.5,
   "dot_wave": 0.69,
+  "drone_show": 0.23,
+  "drone_title": 0.12,
+  "drone_xmas": 0.31,
   "dunes": 0.54,
   "echo_rings": 0.67,
   "echo_tunnel": 0.3,
@@ -147,5 +150,11 @@
   "warp_grid": 0.6,
   "waveform": 0.84,
   "waveshaper": 0.49,
-  "wire_terrain": 0.92
+  "wire_terrain": 0.92,
+  "now_playing": 0.68,
+  "particle_iso": 0.83,
+  "particle_morph": 0.55,
+  "particle_polygons": 0.44,
+  "xmas_icons": 0.66,
+  "xmas_snowflakes": 0.61
 }

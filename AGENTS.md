@@ -440,6 +440,67 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Pitch: with `rot(a) * w.yz`, a *negative* angle tilts the camera down
   onto a floor (particle_sea first rendered as a sliver). A solid grid of
   points reads as a glowing ball: draw lattice *lines* (particle_cube).
+- **Shape-changing particle scenes** (`particle_morph`, `particle_iso`,
+  `particle_polygons`, `xmas_icons`, `xmas_snowflakes`). Owner, on the
+  first versions: "underwhelming", reactivity "very basic" (a mid-morph
+  burst and a small kick swell read as pulsing), and outlines should be
+  "a filled in particle cloud". What works:
+  - **Change on the bar, grow/shrink on the beat** (owner, after a
+    version that changed shape every beat: "my goal was to have it
+    grow/shrink with the beat, and change on the bar"). The figure index
+    is the bar (`floor((u.beat - u.bar_phase*4)/4 + 0.5)`, a count that
+    divides 1024; two bars in breakdowns), eased *out* (`1-(1-x)^3`) over
+    half a beat so it lands on the one. Size: a beat envelope
+    (`smoothstep(0,0.07,ph)*exp(-3.2*ph)` on `beat_phase`, the bar's one
+    biggest) pumps it ~45% and lets it shrink back; `kick_swell()` adds a
+    little. particle_polygons and the Christmas scenes still change shape
+    every beat or two (the owner hasn't ruled on those).
+  - **Filled solids:** 60% of the points on the skin (`fill() == 1`), the
+    rest spread through the volume (`cbrt`), the same `f` for every figure
+    so skin morphs into skin. Box surfaces: a random point in the cube
+    pushed out along its ray (`d / max|d|`, uniform per face). Additive
+    solids read as blobs, so light faces faintly and **edges** brightest:
+    each figure returns an edge weight, packed into `pos.w` (key + 16 x
+    edge level). No curl swirl on straight-edged solids while the beat
+    plays: it frays the edges.
+  - Particles are *free* on a stiff spring (k ~160, damping 1.6 sqrt k) to
+    the moving home, so a jumped beat or bar becomes a short flight. Store
+    what the draw needs in `pos.w`/`vel.w` from `sim_step`: recomputing the
+    figure in `vs_particles` runs it three times per particle (morph went
+    2.8 -> 1.4 ms).
+  - Pitch with `rot(-0.6155) * w.yz` to look *down* isometrically; the
+    positive angle viewed the block from below (owner: "off putting").
+  - Quarter-turn "ticks" wind back on odd phrases so the angle stays
+    continuous; in breakdowns the ease melts into a steady turn.
+- **Drone shows** (`drone_show`, `drone_title`, `drone_xmas`, generated
+  by `tools/drone_scenes.py` so their shared code stays identical (edit
+  there, not the .wgsl): formations, text,
+  flight, draw, water). 8,000 lit points on a spring (k 60) to a formation
+  per slot (`slot(bar)` -> `slot_form`); a change of slot is a *flight*
+  over ~2 beats (`fly`: per-drone delay and arc), not a morph. Colours ride
+  in `pos.w` as packed 8-bit rgb, lit in `vel.w` (spare drones park dark).
+  Text drones take the first of 14 fixed random tries that lands in a
+  letter, so they need no stored state until the text changes. The water
+  is last frame mirrored (`prev`), so the show reflects for free; keep the
+  formations above the skyline, which fs_main draws *under* the drones.
+- **Two-line title** (`gfx::TWO_LINE_SCENES`, `upload_title_text`): a
+  "a\nb" string puts each line in half the title texture, and `u.look4.w`
+  packs both widths (first line's share in the fraction, max 0.999; the
+  second's thousandths in the whole part, min 1), so `floor(w) > 0` means
+  two lines. main.rs sends "title\nartist" for drone_title and "MERRY
+  CHRISTMAS\n<DJ name or HAPPY HOLIDAYS>" for drone_xmas; snaps split the
+  sample line the same way.
+- **`--snap-energy` writes the installed packs' `scene_energy.json` too**
+  (Application Support), even with `TRIPPIN_NO_DEV_PACKS=1`. To rate new
+  built-in scenes, back up and restore those files (the repo's `packs/`
+  copies are what shipped) and keep only the new entries in
+  `shaders/scene_energy.json`.
+- **Scene controls on a non-camera scene** (`now_playing`): `camera::
+  scene_params` serves any scene, up to eight controls (roto4 + roto5).
+  They share the slots with the camera layer's rotoscope, so main.rs drops
+  the layer's rotoscope flag (`own_ctl`) and the panel hides its card while
+  such a scene is on air. `np_text` also picks the line main.rs rasterises
+  into `title_tex` while Now Playing is on air.
 - **The now-playing line is a texture** (`title_tex`, binding 10,
   `gfx::Statics::title`, 2048x160 R8): main.rs rasterises "Artist - Title"
   (else the DJ name, else TRIPPIN) when it changes; `u.look4.w` is the share
@@ -790,6 +851,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   stopped only if that pid is no longer a running Trippin, so another live
   Trippin's player is never touched (only one player can run at a time
   either way). Any change to the frame-file name must keep `frame_name`.
+- **wgpu's Metal backend reports vendor 0 for every Mac GPU.** The
+  `@heavy` gate checked `vendor == 0x106b` (Apple), so "auto" turned 3D
+  scenes off on every Mac, the owner's M2 Pro included. Apple Silicon is
+  now known by its adapter name ("Apple M…") on Metal (`render.rs`
+  `apple_silicon`). Don't key anything else on the vendor id on macOS.
 - **macOS: tag egui window layers sRGB** (`egui_win.rs::tag_srgb`, after
   every `surface.configure`). wgpu leaves an sRGB surface's CAMetalLayer
   untagged, and the window server flips untagged content between
