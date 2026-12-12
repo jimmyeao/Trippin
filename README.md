@@ -1044,7 +1044,17 @@ boundaries and cue transitions land on the "one", not just on beats.
   a fill leading into a new section or drop always gets a hit (never a
   strobe on tunnel/flight scenes — those stutter), a track with no text gets
   its title hit word by word on the first drop, and `void` only ever plays a
-  song out. With
+  song out. Pacing is planned per section and enforced: intros and
+  breakdowns hold a scene, grooves change every 2-4 bars, builds accelerate
+  (cuts 8, 4, 2 and 1 beats before the drop, with the scenes speeding up),
+  and drops and peaks cut at least every 2 bars between scenes of one
+  family. Scene changes can **dissolve**, **zoom** through the old scene,
+  **whip** pan or **flash**; builds can add **echo** trails and **drive**
+  (scene speed-up), and grooves an **accent** overlay. These are timeline
+  cues too ("transitions & builds" in the editor library). While words are
+  on screen, the show keeps out of their way: no cuts, fx, strobes, echo or
+  accent under them (they wait until the words are gone), and a soft dark
+  band sits behind the text. With
   Anthropic, **Look up each track online first** (Settings, on by default)
   lets the model web-search each track's genre, mood and hook words before
   planning — up to 4 searches per build. BYOAI: Anthropic,

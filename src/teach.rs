@@ -48,6 +48,10 @@ fn describe(kind: &CueKind, beats: f64) -> Option<String> {
         CueKind::FxAuto(b) => format!("fx auto {}", if *b { "on" } else { "off" }),
         CueKind::Palette(p) => format!("palette {p}"),
         CueKind::Finish(f) => format!("finish {}", f.describe()),
+        CueKind::Transition(t) => format!("transition {}", t.name()),
+        CueKind::Echo(a) => format!("echo build to {a:.1} over {beats:.1} beats"),
+        CueKind::Accent(n) => format!("accent {n} for {beats:.1} beats"),
+        CueKind::Drive(x) => format!("drive up to {x:.1}x over {beats:.1} beats"),
         CueKind::Text(t) => format!(
             "text \"{}\" for {beats:.2} beats {}",
             t.text,
@@ -79,6 +83,27 @@ pub fn example_text(tl: &Timeline, online: bool) -> Result<String> {
         let mut cues: Vec<_> = tl.cues.iter().filter(|c| c.clip == ci).collect();
         cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));
         let mut scene = String::new();
+        // Pacing: bars per scene change by kind of block.
+        let mut pace: Vec<(String, f64, usize)> = Vec::new();
+        for (kind, s, e) in &a.blocks {
+            let (b0, b1) = (*s as f64 * 4.0, (*e + 1) as f64 * 4.0);
+            let n = cues.iter().filter(|c| c.beat >= b0 && c.beat < b1 && matches!(c.kind, CueKind::Scene(_))).count();
+            match pace.iter_mut().find(|p| p.0 == *kind) {
+                Some(p) => {
+                    p.1 += (b1 - b0) / 4.0;
+                    p.2 += n;
+                }
+                None => pace.push((kind.clone(), (b1 - b0) / 4.0, n)),
+            }
+        }
+        let pace_line: Vec<String> = pace
+            .iter()
+            .map(|(k, bars, n)| match n {
+                0 => format!("{k}: no change in {bars:.0} bars"),
+                _ => format!("{k}: a new scene every {:.1} bars", bars / *n as f64),
+            })
+            .collect();
+        let _ = writeln!(out, "PACING (the owner's scene changes): {}", pace_line.join("; "));
         for (bi, (kind, s, e)) in a.blocks.iter().enumerate() {
             let (b0, b1) = (*s as f64 * 4.0, (*e + 1) as f64 * 4.0);
             let first = bi == 0;

@@ -1167,6 +1167,28 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
   bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
   singer.
+- **Show moves** (`CueKind::Transition/Echo/Accent/Drive`,
+  `timeline::ShowFx`): positional like FadeOut, read each frame through
+  `Timeline::show_fx_at` (Transition latches; the others span their cue).
+  A transition snapshots the outgoing frame (`targets[prev]` copied into
+  `TransRes::tex` when it starts) and `shaders/trans.wgsl` draws it
+  premultiplied over the new scene before the accent and dancer: dissolve
+  2 beats, zoom 1, whip 0.75; flash is `dir.flash`. Drive multiplies
+  flow speed and the clocks, still capped at the race limit (4.5
+  beats/s). `TRIPPIN_TRANS_TEST=<kind>` moves every scene change that
+  way outside shows (drive it with OSC `/trippin/scene/next` to look).
+- **AI pacing is enforced, not only asked for** (`ai.rs` `pace_show`,
+  `clear_for_text`, `pacing_note`): the first plans cut every 4 bars all
+  song (owner: "not very dynamic"). Drops/peaks get a cut at least every
+  8 beats (16 on flight scenes), alternating the home scene with one of
+  the plan's own picks sharing its tags (`alt_scene`, never the scene
+  that follows); a build with under 3 changes gets cuts 8/4/2/1 beats
+  before the drop plus Drive 1.4. Then text gets the screen: scene
+  cuts, fx, echo, accent and strobes under a text window move to its end
+  or go (owner: text over effects was "hard to read and jarring"), and
+  text.wgsl dims a soft band behind live words (`veil`). The owner's
+  own show (Money for Nothing) changes scene every 2-4 bars, 4-5 in
+  calm sections; teach.rs prints that as its PACING line.
 - **Text effects** (`TextFx`, `text.wgsl`): punch/shake/strobe/bounce/
   shatter use the slot's former padding float (`TextSlotU::fx`), so the
   uniform layout didn't change. `TRIPPIN_TEXT_TEST="WORDS|fx"` fires one

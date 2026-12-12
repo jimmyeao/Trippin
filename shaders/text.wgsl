@@ -217,10 +217,23 @@ fn over(front: vec4<f32>, back: vec4<f32>) -> vec4<f32> {
     return front + back * (1.0 - front.a);
 }
 
+// A soft dark band behind words on screen (a broadcast lower third): the
+// scene carries on, a little dimmer where the words are, so they read.
+fn veil(slot: i32, p: vec2<f32>) -> f32 {
+    let s = t.slots[slot];
+    if s.opacity < 0.005 || s.aspect < 0.01 {
+        return 0.0;
+    }
+    let dy = (p.y - s.quad.y) / max(s.quad.w * 1.3, 0.05);
+    let dx = max(abs(p.x - s.quad.x) - s.quad.z, 0.0) / 0.45;
+    return 0.34 * s.opacity * u.master * exp(-dy * dy) * exp(-dx * dx);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
     var out = shade(1, p);
     out = over(shade(0, p), out);
-    return out;
+    let v = max(veil(0, p), veil(1, p));
+    return over(out, vec4<f32>(0.0, 0.0, 0.0, v));
 }
