@@ -294,7 +294,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   halation; present does `col * (1 - w) + post` only when `u.post4.w` says
   the pass ran (`render::finish_wants_chain`). Dispersion, film print,
   weave, grain, leaks and glitch are present-only (`u.lens4.w`,
-  `u.post4.xyz`). Every light is keyed to the frame's own average: ghosting
+  `u.post4.xyz`). Per-scene overrides live in `Settings::scene_finish`;
+  always read through `finish_for(scene)` / edit through `finish_mut(scene)`
+  (panel, remote and MIDI all edit what's on screen). Every light is keyed to the frame's own average: ghosting
   a big lit LED screen (stage_rig) filled the frame with coloured fog until
   the flare keyed at 2.5x the glare's threshold. Snaps: `--snap-lens` /
   `--snap-film`.

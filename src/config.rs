@@ -654,6 +654,9 @@ pub struct Settings {
     /// The lens and film finish (glare, flare, rays, dispersion, film,
     /// leaks, glitch): the FX page's "lens & film" card.
     pub finish: Finish,
+    /// Scenes with their own lens & film finish (by scene id), used instead
+    /// of `finish` while that scene is on air (`finish_for`).
+    pub scene_finish: std::collections::BTreeMap<String, Finish>,
     /// Raymarched `// @heavy` scenes: Auto follows the detected GPU tier.
     pub heavy_scenes: Tristate,
     /// 2D (non-`@heavy`) scenes in rotation — off leaves only the 3D ones.
@@ -866,6 +869,7 @@ impl Default for Settings {
             echo: Tristate::Auto,
             echo_amt: 0.8,
             finish: Finish::default(),
+            scene_finish: Default::default(),
             heavy_scenes: Tristate::Auto,
             flat_scenes: true,
             breakdown_mode: true,
@@ -1041,6 +1045,20 @@ pub fn timelines_dir() -> PathBuf {
 }
 
 impl Settings {
+    /// The lens & film finish for `scene`: its own, else the global one.
+    pub fn finish_for(&self, scene: &str) -> Finish {
+        self.scene_finish.get(scene).copied().unwrap_or(self.finish)
+    }
+
+    /// The finish the sliders (panel, remote, MIDI) edit while `scene` is on
+    /// air: its own if it has one, else the global one.
+    pub fn finish_mut(&mut self, scene: &str) -> &mut Finish {
+        match self.scene_finish.get_mut(scene) {
+            Some(f) => f,
+            None => &mut self.finish,
+        }
+    }
+
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read_to_string(path())
             .map(|t| Settings::parse_lenient(&t))

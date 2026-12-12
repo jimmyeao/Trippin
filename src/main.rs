@@ -757,6 +757,7 @@ fn render_loop(
     // The scene last seen, so a timeline show's scene changes roll accents.
     let mut accent_scene = usize::MAX;
     let mut echo_fx = echo::Echo::default();
+    let mut finish_now = config::Finish::default();
     // Type scenes: the now-playing line in the title texture, and the share
     // of its width the text covers (u.look4.w).
     let mut title_line = String::new();
@@ -1765,8 +1766,13 @@ fn render_loop(
         r.set_echo(echo_now);
         // The lens and film finish (glare, flare, rays, dispersion, film,
         // leaks, glitch): off in transparent mode by the shaders themselves.
+        // The on-air scene's own finish if it has one, else the global one;
+        // eased so a cut between two finishes cross-fades (~0.4 s) instead of
+        // popping.
         {
-            let (lens, post) = s.finish.uniforms();
+            let target = s.finish_for(r.scene_name(dir.scene));
+            finish_now = config::Finish::lerp(&finish_now, &target, (dt * 6.0).min(1.0));
+            let (lens, post) = finish_now.uniforms();
             r.set_finish(lens, post);
         }
 
@@ -2933,7 +2939,7 @@ impl App {
                         }
                         SetKey::AccentAmt(v) => s.accent_amt = v,
                         SetKey::EchoAmt(v) => s.echo_amt = v,
-                        SetKey::Finish(k, v) => s.finish.set(k as usize, v),
+                        SetKey::Finish(k, v) => s.finish_mut(&on_air).set(k as usize, v),
                         SetKey::CameraAmt(v) => s.camera_amt = v,
                         SetKey::CameraTol(v) => s.camera_tol = v,
                         SetKey::RotoAmt(v) => s.roto_amt = v,
@@ -3058,7 +3064,8 @@ impl App {
                     "accent_amt": s.accent_amt,
                     "echo": s.echo,
                     "echo_amt": s.echo_amt,
-                    "finish": s.finish,
+                    "finish": s.finish_for(on_air),
+                    "finish_scene": s.scene_finish.contains_key(on_air),
                     "camera_set": !s.camera.is_empty(),
                     "camera_live": camera::LIVE.load(Ordering::Relaxed),
                     "camera_layer": s.camera_layer,

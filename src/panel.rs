@@ -586,7 +586,7 @@ fn build_ui(
                     .horizontal_scroll_offset(0.0)
                     .show(ui, |ui| match *tab {
                         Tab::Dancer => dancer_tab(ui, s, st, clips, clip_thumbs, cmd),
-                        Tab::Fx => fx_tab(ui, s, st),
+                        Tab::Fx => fx_tab(ui, s, st, scenes),
                         Tab::Midi => midi_tab(ui, s, st, scenes, clips, midi_status, midi_ui),
                         Tab::Stream => stream_tab(ui, s, st, cmd),
                         Tab::Timeline => timeline_tab(ui, tl_shared, saved, cmd),
@@ -1316,6 +1316,16 @@ fn ellipsize(p: &egui::Painter, text: &str, font: &egui::FontId, max_w: f32) -> 
 
 /// Elide `text` from the middle — head and tail both survive, so a
 /// meaningful suffix (e.g. `_mir`) isn't the part that gets lost.
+/// At most `n` characters of `t`, with an ellipsis if cut (for labels in a
+/// fixed-width card, where no painter is at hand).
+fn clip_chars(t: &str, n: usize) -> String {
+    if t.chars().count() <= n {
+        t.to_string()
+    } else {
+        format!("{}…", t.chars().take(n.saturating_sub(1)).collect::<String>())
+    }
+}
+
 fn elide_mid(p: &egui::Painter, text: &str, font: &egui::FontId, max_w: f32) -> String {
     let measure = |s: &str| {
         p.layout_no_wrap(s.to_string(), font.clone(), egui::Color32::WHITE)
@@ -3361,7 +3371,7 @@ fn dancer_tab(
 
 /// The FX page: whole-frame effects (left); the accent and echo layers and
 /// the camera layer (right).
-fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
+fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
     use crate::ui_theme::*;
     // Bounded column uis, as on the Dancer page (A1).
     let row_w = ui.available_width();
@@ -3438,6 +3448,31 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
             section_label(ui, "lens & film");
             ui.small("Light the frame's own highlights throw, and a film finish. Works over every scene and effect; 0 is off.");
             ui.add_space(4.0);
+            // Global, or the on-air scene's own (which wins while it plays).
+            let on_air = scenes.get(st.scene).map(String::as_str).unwrap_or("");
+            let title = st.scene_titles.get(st.scene).map(String::as_str).unwrap_or(on_air);
+            if !on_air.is_empty() {
+                let mut own = s.scene_finish.contains_key(on_air);
+                if ui
+                    .checkbox(&mut own, format!("Own settings for {}", clip_chars(title, 28)))
+                    .on_hover_text("Give the scene on air its own lens & film settings. They replace the global ones whenever it plays; untick to go back to the global ones.")
+                    .changed()
+                {
+                    if own {
+                        let g = s.finish;
+                        s.scene_finish.insert(on_air.to_string(), g);
+                    } else {
+                        s.scene_finish.remove(on_air);
+                    }
+                }
+                ui.small(if own {
+                    format!("Editing {} only.", clip_chars(title, 32))
+                } else {
+                    "Editing the global settings (every scene without its own).".to_string()
+                });
+            }
+            let own_n = s.scene_finish.len();
+            ui.add_space(2.0);
             let tips = [
                 ("Glare", "A six-point star filter and glow off the lights. The star turns over 16 bars; its points reach further with the bass and stretch on kicks."),
                 ("Flare", "Lens ghosts and a halo ring mirrored through the centre, from the brightest lights only. The ghosts spread with the bass; the halo swells on kicks."),
@@ -3448,16 +3483,24 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
                 ("Glitch", "Digital tears: slices of the frame shoved sideways with a colour split, at the end of every two bars and on big fills."),
             ];
             for (k, (label, tip)) in tips.iter().enumerate() {
-                let mut v = s.finish.get(k);
+                let mut v = s.finish_mut(on_air).get(k);
                 ctl_row(ui, label, |ui| {
                     if ui.add(egui::Slider::new(&mut v, 0.0..=1.0)).on_hover_text(*tip).changed() {
-                        s.finish.set(k, v);
+                        s.finish_mut(on_air).set(k, v);
                     }
                 });
             }
-            if s.finish != crate::config::Finish::default() && ui.small_button("All off").clicked() {
-                s.finish = crate::config::Finish::default();
-            }
+            ui.horizontal(|ui| {
+                if *s.finish_mut(on_air) != crate::config::Finish::default() && ui.small_button("All off").clicked() {
+                    *s.finish_mut(on_air) = crate::config::Finish::default();
+                }
+                if own_n > 0 {
+                    ui.small(format!("{own_n} scene{} with their own", if own_n == 1 { "" } else { "s" }));
+                    if ui.small_button("Clear them").on_hover_text("Every scene goes back to the global settings.").clicked() {
+                        s.scene_finish.clear();
+                    }
+                }
+            });
         });
         r.response.rect.height() + 8.0 + r2.response.rect.height()
     };

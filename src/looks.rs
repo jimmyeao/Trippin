@@ -115,7 +115,8 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
         scene: scene.map(str::to_string),
         palette: Some(palette),
         fx: Some(LookFx { mode: s.fx, amt: s.fx_amt, auto: s.fx_auto }),
-        finish: Some(s.finish),
+        // What's on screen: the scene's own finish if it has one.
+        finish: Some(scene.map_or(s.finish, |n| s.finish_for(n))),
         dancer: Some(LookDancer {
             enabled: s.dancer_enabled,
             style: s.dancer_style,
@@ -460,6 +461,21 @@ mod tests {
         t.finish.rays = 1.0;
         glide_overlay(&mut t, &from, 0.5);
         assert!((t.finish.rays - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scenes_can_have_their_own_finish() {
+        let mut s = Settings::default();
+        s.finish.glare = 0.5;
+        s.scene_finish.insert("laser_show".into(), Finish { flare: 0.8, ..Default::default() });
+        assert_eq!(s.finish_for("aurora").glare, 0.5, "global elsewhere");
+        assert_eq!(s.finish_for("laser_show").glare, 0.0, "the scene's own wins");
+        s.finish_mut("laser_show").set(2, 0.4);
+        s.finish_mut("aurora").set(2, 0.1);
+        assert_eq!((s.scene_finish["laser_show"].rays, s.finish.rays), (0.4, 0.1));
+        // A Look captures what's on screen.
+        let l = capture("x", &s, Some("laser_show"), None, None);
+        assert_eq!(l.finish.unwrap().flare, 0.8);
     }
 
     #[test]

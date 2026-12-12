@@ -748,7 +748,11 @@ highlights, and the music changes their *shape*, not their brightness:
 | Leaks | warm light leaking in from the edges, sliding round the frame over 8 and 12 bars |
 | Glitch | slices of the frame torn sideways with a colour split, at the end of some bars and on big fills |
 
-Looks save the finish and Look glides ease it. The remote and OSC set each
+The sliders set the finish for every scene, or tick **Own settings for
+<scene>** to give the scene on air its own, which replaces the global one
+whenever it plays (cuts cross-fade between the two). **Clear them** puts
+every scene back on the global settings. Looks save the finish on screen
+and Look glides ease it. The remote and OSC set each
 one with `finish_<name>` (`set` / `/trippin/set/finish_glare 0.6`), and MIDI
 knobs map onto them. Preview with `--snap <scene> --snap-lens
 glare,flare,rays,dispersion --snap-film film,leaks,glitch`, e.g.
