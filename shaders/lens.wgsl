@@ -44,16 +44,20 @@ fn spectral(t: f32) -> vec3<f32> {
     return clamp(abs(fract(t + vec3<f32>(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// The frame's average, from nine fixed points (the same for every pixel, so
-// they stay in cache).
-fn frame_key() -> f32 {
+// The frame's average and its bright level (a power mean, p = 4: near the
+// brightest of the points but steadier than a max as lights move), from a
+// fixed 5x5 grid (the same for every pixel, so it stays in cache).
+fn frame_stats() -> vec2<f32> {
     var avg = 0.0;
-    for (var gy = 0; gy < 3; gy++) {
-        for (var gx = 0; gx < 3; gx++) {
-            avg += luma(bl((vec2<f32>(f32(gx), f32(gy)) + 0.5) / 3.0));
+    var p4 = 0.0;
+    for (var gy = 0; gy < 5; gy++) {
+        for (var gx = 0; gx < 5; gx++) {
+            let l = luma(bl((vec2<f32>(f32(gx), f32(gy)) + 0.5) / 5.0));
+            avg += l;
+            p4 += l * l * l * l;
         }
     }
-    return avg / 9.0;
+    return vec2<f32>(avg / 25.0, sqrt(sqrt(p4 / 25.0)));
 }
 
 // Anamorphic (u.fx 9): long horizontal streaks, tinted cool; their length
@@ -147,8 +151,13 @@ fn rays(uv: vec2<f32>, key: f32, j: f32) -> vec3<f32> {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let uv = in.uv;
-    let avg = frame_key();
-    let key = 0.03 + 1.4 * avg;
+    let st = frame_stats();
+    let avg = st.x;
+    // Keyed above the frame's average, so a dark scene's few lamps flare
+    // and its walls don't; but never above most of its bright level, or an
+    // evenly lit frame (plasma, camera footage) had no light over the key
+    // and glare, flare and rays did nothing on it.
+    let key = min(0.03 + 1.4 * avg, 0.75 * st.y);
     let j = bluen(in.pos.xy);
     var c = vec3<f32>(0.0);
     if u.bloom > 0.0 {
