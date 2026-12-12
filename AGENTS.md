@@ -410,6 +410,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   say it's sung (`ClipAnalysis::words`, `sung_hits`). LRCLIB line times can
   run seconds off in fast choruses (Money for Nothing), so a hand-timed show
   beats them.
+- **Finish cues** (`CueKind::Finish`, presets in `config::Finish::PRESETS`):
+  a show's lens & film finish latches like a palette but lives in
+  `SHOW_FINISH` (main.rs), never in settings, and wins over the global and
+  per-scene finishes until `end_show` clears it. The AI plans it by preset
+  name (`"finish"` in a plan block, `ai::finish_of`).
+- **Lyrics in the editor:** each clip block has a lyric strip
+  (`lyrics::for_editor`, looked up once per song on a thread). Dragging the
+  strip sets `Clip::lyrics_shift_s` (lines a remix up by hand; any shift
+  counts as placed, and the AI builder and teach.rs apply it through
+  `lyrics::shifted`); right-click puts a line, its words, or every line on
+  screen as text cues (`add_lyric_cues`).
 - **No dancer over video scenes:** `Renderer::scene_no_dancer` keeps the
   dancer off every `video_*` scene (footage has its own people), and a
   timeline with `dancers: false` (the editor's "Dancers" box) hides it for

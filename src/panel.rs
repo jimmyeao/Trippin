@@ -4107,7 +4107,7 @@ pub(crate) fn cue_color(k: &CueKind) -> egui::Color32 {
         | CueKind::Trails(_)
         | CueKind::Canon(_) => t::LANE_DANCER,
         CueKind::Blackout(_) | CueKind::Strobe(_) | CueKind::FadeOut => t::DANGER,
-        CueKind::Mode(_) | CueKind::Palette(_) => t::LANE_SHOW,
+        CueKind::Mode(_) | CueKind::Palette(_) | CueKind::Finish(_) => t::LANE_SHOW,
         CueKind::Text(_) | CueKind::TextOff(_) => t::LANE_TEXT,
     }
 }
@@ -4212,6 +4212,31 @@ pub(crate) fn cue_param_ui(
         CueKind::Palette(n) => {
             let opts: Vec<String> = crate::palettes::all_names().map(String::from).collect();
             pick_str(ui, id.with("pal"), n, &opts)
+        }
+        CueKind::Finish(f) => {
+            let mut changed = false;
+            egui::ComboBox::from_id_salt(id.with("fin"))
+                .width(100.0)
+                .selected_text(f.describe())
+                .show_ui(ui, |ui| {
+                    for (n, p) in crate::config::Finish::PRESETS {
+                        if ui.selectable_label(*f == p, n).clicked() {
+                            *f = p;
+                            changed = true;
+                        }
+                    }
+                });
+            for k in 0..crate::config::Finish::KEYS.len() {
+                let mut v = f.get(k);
+                if ui
+                    .add(egui::Slider::new(&mut v, 0.0..=1.0).text(crate::config::Finish::KEYS[k]))
+                    .changed()
+                {
+                    f.set(k, v);
+                    changed = true;
+                }
+            }
+            changed
         }
         CueKind::Text(spec) => {
             use crate::text::{TextAnim, TextPos, TextStyle};

@@ -85,6 +85,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// through every cue path: it only lives inside a show, and
 /// `apply_playhead` resets it on play / seek / stop.
 static STROBE: AtomicBool = AtomicBool::new(false);
+/// The playing show's finish (a Finish cue), over the scene's own; cleared
+/// when the show ends. Show state, never saved.
+static SHOW_FINISH: Mutex<Option<config::Finish>> = Mutex::new(None);
 /// Echo (hold) is down, and for how long (milli-beats; a lost release lets
 /// go after 16 beats).
 static HOLD_ECHO: AtomicBool = AtomicBool::new(false);
@@ -398,6 +401,7 @@ fn end_show(
             dir.cut_to(b.scene);
         }
     }
+    *lock(&SHOW_FINISH) = None;
     let now_t = (Instant::now() - started).as_secs_f32();
     for ts in text_slots.iter_mut().flatten() {
         ts.out_at.get_or_insert(now_t);
@@ -456,6 +460,7 @@ fn fire_cue(
         CueKind::Canon(t) => s.canon = *t,
         CueKind::Blackout(b) => *blackout = *b,
         CueKind::Strobe(b) => STROBE.store(*b, Ordering::Relaxed),
+        CueKind::Finish(f) => *lock(&SHOW_FINISH) = Some(*f),
         // The ramp is positional — applied per frame to `master` below.
         CueKind::FadeOut => {}
         CueKind::Fx(f) => {
@@ -547,6 +552,7 @@ fn apply_playhead(
         }
         *blackout = st.blackout;
         STROBE.store(st.strobe, Ordering::Relaxed);
+        *lock(&SHOW_FINISH) = st.finish;
     }
 
     // Scene: the last absolute cue wins; before any scene cue the baseline
@@ -1776,7 +1782,8 @@ fn render_loop(
         // eased so a cut between two finishes cross-fades (~0.4 s) instead of
         // popping.
         {
-            let target = s.finish_for(r.scene_name(dir.scene));
+            let show = *lock(&SHOW_FINISH);
+            let target = show.unwrap_or_else(|| s.finish_for(r.scene_name(dir.scene)));
             finish_now = config::Finish::lerp(&finish_now, &target, (dt * 6.0).min(1.0));
             let (lens, post) = finish_now.uniforms();
             r.set_finish(lens, post);

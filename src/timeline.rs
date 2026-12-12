@@ -36,6 +36,14 @@ pub struct Clip {
     pub onset_fps: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overview: Vec<f32>,
+    /// Seconds the user slid the lyrics by in the editor (to line a remix
+    /// up by hand); any shift counts as placed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lyrics_shift_s: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Clip {
@@ -50,6 +58,7 @@ impl Clip {
             onsets: song.onsets.clone(),
             onset_fps: song.onset_fps,
             overview: song.overview.clone(),
+            lyrics_shift_s: 0.0,
         }
     }
 
@@ -134,6 +143,9 @@ pub enum CueKind {
     FxAuto(bool),
     /// Switch the global colour palette (latches until the next palette cue).
     Palette(String),
+    /// The lens & film finish for the show from here on (latches); it wins
+    /// over the global and per-scene finishes until the show ends.
+    Finish(crate::config::Finish),
     /// Show a text overlay (lane 0/1 chooses which of the two text tracks).
     Text(crate::text::TextSpec),
     /// Internal: fired when a Text block's end passes — fades that lane out.
@@ -160,6 +172,7 @@ impl CueKind {
             Self::Fx(_) => "Transform",
             Self::FxAuto(_) => "Auto FX",
             Self::Palette(_) => "Palette",
+            Self::Finish(_) => "Finish",
             Self::Text(_) => "Text",
             Self::TextOff(_) => "Text off",
         }
@@ -178,9 +191,12 @@ impl CueKind {
             | Self::Trails(_)
             | Self::Canon(_) => 1,
             Self::Fx(_) | Self::FxAuto(_) => 2,
-            Self::Mode(_) | Self::Blackout(_) | Self::Strobe(_) | Self::FadeOut | Self::Palette(_) => {
-                3
-            }
+            Self::Mode(_)
+            | Self::Blackout(_)
+            | Self::Strobe(_)
+            | Self::FadeOut
+            | Self::Palette(_)
+            | Self::Finish(_) => 3,
             Self::Text(s) => 4 + (s.lane as usize % crate::text::TEXT_SLOTS),
             Self::TextOff(lane) => 4 + (*lane as usize % crate::text::TEXT_SLOTS),
         }
@@ -219,6 +235,7 @@ impl CueKind {
                 None => "auto look".into(),
             },
             Self::Palette(n) => format!("palette {n}"),
+            Self::Finish(f) => format!("finish {}", f.describe()),
             Self::Text(s) => format!("\"{}\"", s.text),
             _ => self.label().to_lowercase(),
         }
@@ -281,6 +298,8 @@ pub struct PlayheadState {
     pub fx_auto: bool,
     /// Last palette cue, if any — `None` leaves the user's pick alone.
     pub palette: Option<String>,
+    /// Last finish cue, if any — `None` leaves the scene's own finish.
+    pub finish: Option<crate::config::Finish>,
     /// Live text card per lane.
     pub text: [Option<crate::text::TextSpec>; crate::text::TEXT_SLOTS],
 }
@@ -303,6 +322,7 @@ impl Default for PlayheadState {
             fx: Fx::Off,
             fx_auto: false,
             palette: None,
+            finish: None,
             text: Default::default(),
         }
     }
@@ -506,6 +526,7 @@ impl Timeline {
                 }
                 CueKind::FxAuto(b) => st.fx_auto = b,
                 CueKind::Palette(n) => st.palette = Some(n),
+                CueKind::Finish(f) => st.finish = Some(f),
                 CueKind::Text(spec) => {
                     let lane = spec.lane as usize % crate::text::TEXT_SLOTS;
                     st.text[lane] = Some(spec);
@@ -557,6 +578,7 @@ impl Timeline {
                     onsets: doc.onsets.take().unwrap_or_default(),
                     onset_fps: doc.onset_fps.take().unwrap_or(0.0),
                     overview: doc.overview.take().unwrap_or_default(),
+                    lyrics_shift_s: 0.0,
                 });
             }
         }
@@ -1050,6 +1072,7 @@ mod tests {
             onsets: Vec::new(),
             onset_fps: 0.0,
             overview: Vec::new(),
+            lyrics_shift_s: 0.0,
         }
     }
 

@@ -22,7 +22,9 @@
 
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// One sung word: its text and when it starts (seconds in the file).
@@ -740,4 +742,63 @@ mod tests {
         assert_eq!(base_title("One More Time (Extended Mix)"), "One More Time");
         assert_eq!(base_title("Levels feat. Someone [Radio Edit]"), "Levels");
     }
+}
+
+/// The lyrics slid by `shift` seconds (the user lining them up in the
+/// editor); a shift marks them placed.
+pub fn shifted(mut l: Lyrics, shift: f64) -> Lyrics {
+    if shift == 0.0 {
+        return l;
+    }
+    for ln in &mut l.lines {
+        ln.t0 += shift;
+        ln.t1 += shift;
+        for w in &mut ln.words {
+            w.t += shift;
+        }
+    }
+    l.offset_s += shift;
+    l.placed = true;
+    l
+}
+
+/// What the editor knows about a song's lyrics.
+#[derive(Clone)]
+pub enum EditorLyrics {
+    Loading,
+    None,
+    Found(Arc<Lyrics>),
+}
+
+static EDITOR: Mutex<Option<HashMap<PathBuf, EditorLyrics>>> = Mutex::new(None);
+
+/// The editor's lyrics for a song, looked up on a worker thread the first
+/// time it's asked for (decoding, the vocal curve and the lookup take a few
+/// seconds); `repaint` is called when they arrive.
+pub fn for_editor(path: &Path, online: bool, repaint: impl Fn() + Send + 'static) -> EditorLyrics {
+    let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    if let Some(v) = map.get(path) {
+        return v.clone();
+    }
+    map.insert(path.to_path_buf(), EditorLyrics::Loading);
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let found = std::panic::catch_unwind(|| {
+            let song = crate::song::load(&p).ok()?;
+            let (env, fps) = crate::ai::vocal_curve(&song);
+            for_song(&p, &env, fps, online).ok().flatten()
+        })
+        .ok()
+        .flatten();
+        let v = match found {
+            Some(l) if !l.lines.is_empty() => EditorLyrics::Found(Arc::new(l)),
+            _ => EditorLyrics::None,
+        };
+        let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_or_insert_with(HashMap::new).insert(p, v);
+        drop(g);
+        repaint();
+    });
+    EditorLyrics::Loading
 }

@@ -47,6 +47,7 @@ fn describe(kind: &CueKind, beats: f64) -> Option<String> {
         CueKind::Fx(f) => low(format!("fx {f:?}")),
         CueKind::FxAuto(b) => format!("fx auto {}", if *b { "on" } else { "off" }),
         CueKind::Palette(p) => format!("palette {p}"),
+        CueKind::Finish(f) => format!("finish {}", f.describe()),
         CueKind::Text(t) => format!(
             "text \"{}\" for {beats:.2} beats {}",
             t.text,
@@ -69,7 +70,10 @@ pub fn example_text(tl: &Timeline, online: bool) -> Result<String> {
         let song = crate::song::load(&clip.song)?;
         let a = crate::ai::analyze_song(ci, &song, clip.bpm, clip.first_beat);
         let (env, fps) = crate::ai::vocal_curve(&song);
-        let ly = crate::lyrics::for_song(&clip.song, &env, fps, online).ok().flatten();
+        let ly = crate::lyrics::for_song(&clip.song, &env, fps, online)
+            .ok()
+            .flatten()
+            .map(|l| crate::lyrics::shifted(l, clip.lyrics_shift_s));
         let beat_of = |t: f64| (t - clip.first_beat) * clip.bpm / 60.0;
         let _ = writeln!(out, "SHOW \"{}\" ({:.0} BPM, {} bars)", clip.name, clip.bpm, a.bars);
         let mut cues: Vec<_> = tl.cues.iter().filter(|c| c.clip == ci).collect();

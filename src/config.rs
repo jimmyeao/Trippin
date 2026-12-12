@@ -551,6 +551,33 @@ impl Finish {
         )
     }
 
+    /// Named finishes for the timeline library and the AI builder.
+    pub const PRESETS: [(&'static str, Finish); 7] = [
+        ("clean", Finish { glare: 0.0, flare: 0.0, rays: 0.0, dispersion: 0.0, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+        ("cinematic", Finish { glare: 0.25, flare: 0.3, rays: 0.0, dispersion: 0.15, film: 0.45, leaks: 0.0, glitch: 0.0 }),
+        ("dreamy", Finish { glare: 0.45, flare: 0.2, rays: 0.25, dispersion: 0.2, film: 0.0, leaks: 0.35, glitch: 0.0 }),
+        ("club lights", Finish { glare: 0.5, flare: 0.15, rays: 0.55, dispersion: 0.0, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+        ("old film", Finish { glare: 0.1, flare: 0.0, rays: 0.0, dispersion: 0.0, film: 0.85, leaks: 0.55, glitch: 0.0 }),
+        ("glitch", Finish { glare: 0.0, flare: 0.0, rays: 0.0, dispersion: 0.55, film: 0.0, leaks: 0.0, glitch: 0.7 }),
+        ("starburst", Finish { glare: 0.85, flare: 0.5, rays: 0.4, dispersion: 0.1, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+    ];
+
+    pub fn preset(name: &str) -> Option<Finish> {
+        Self::PRESETS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, f)| *f)
+    }
+
+    /// The preset this is, else its non-zero values ("glare 0.4, film 0.3").
+    pub fn describe(&self) -> String {
+        if let Some((n, _)) = Self::PRESETS.iter().find(|(_, f)| f == self) {
+            return (*n).to_string();
+        }
+        let v: Vec<String> = (0..Self::KEYS.len())
+            .filter(|&k| self.get(k) > 0.005)
+            .map(|k| format!("{} {:.2}", Self::KEYS[k], self.get(k)))
+            .collect();
+        if v.is_empty() { "clean".into() } else { v.join(", ") }
+    }
+
     /// Each value eased from `a` to `b` by `e` (0..1).
     pub fn lerp(a: &Finish, b: &Finish, e: f32) -> Finish {
         let mut o = Finish::default();

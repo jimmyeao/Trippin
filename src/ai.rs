@@ -809,7 +809,9 @@ pub fn build_show(
                 }
                 analyses.push(analyze_song(i, &song, c.bpm, c.first_beat));
                 let (env, fps) = vocal_curve(&song);
-                lyrics.push(match crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online) {
+                let found = crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online)
+                    .map(|l| l.map(|l| crate::lyrics::shifted(l, c.lyrics_shift_s)));
+                lyrics.push(match found {
                     Ok(l) => {
                         if let (Some(l), Some(a)) = (&l, analyses.last_mut()) {
                             if l.placed {
@@ -941,6 +943,7 @@ order, covering EVERY block of every clip:\n\
   \"trails\": true|false, \"canon\": \"auto\"|\"on\"|\"off\", // optional dancer extras\n\
   \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
+  \"finish\": \"clean|cinematic|dreamy|club lights|old film|glitch|starburst\", // optional: lens & film finish, latches\n\
   \"blackout\": true, // optional: 1-beat dip to black just before the block starts\n\
   \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar|sung\"}\n\
 }\n\
@@ -1028,6 +1031,15 @@ down (woozy); pixels pixelates it (retro, digital); tiles breaks it into tiles (
 twist swirls it round the centre (dizzy, falling); auto picks for you.\n\
 - palette: recolours the WHOLE look — mark section shifts (drop, breakdown) with it. 2-4 \
 switches per track.\n\
+- finish: the camera and film the show is seen through, over every scene. clean = none; \
+cinematic = soft glare, lens flare, a film print (story songs, ballads, anything filmic); \
+dreamy = glow, light shafts, warm light leaks (love songs, dreamy breakdowns); club lights = \
+star glare and light rays off the lights (club drops, stage scenes); old film = a worn, \
+grainy print with light leaks (old, nostalgic or retro songs, memories); glitch = digital \
+tears and a colour split (electronic, techno, robotic, broken); starburst = big star filters \
+and flares (euphoric peaks, the last chorus). Pick one for the song's world in the first \
+block and change it at most 1-2 times (e.g. clean or dreamy in the breakdown, club lights or \
+starburst on the drop). Video footage looks best with cinematic or old film.\n\
 \n\
 Example excerpt (blocks 0-7: intro, groove, groove, build with a fill on its last bar, drop, \
 peak, sung breakdown, instrumental breakdown):\n\
@@ -2011,6 +2023,7 @@ fn expand_plan(
         let mut fx_auto = false;
         let mut used_fx = false;
         let mut pal = String::new(); // current palette — empty until first cue
+        let mut finish: Option<crate::config::Finish> = None;
         let mut paced = 0usize; // routine picks corrected for the block's pace
         let mut burst_until: Option<usize> = None; // auto-fx added on a drop
         let mut recent: Vec<String> = Vec::new(); // last few scenes shown
@@ -2451,6 +2464,16 @@ fn expand_plan(
                 }
             }
 
+            // --- finish: latches — emit only on change
+            if let Some(f) = it.get("finish").and_then(finish_of) {
+                if Some(f) != finish {
+                    finish = Some(f);
+                    cues.push(Cue { clip: a.clip, beat, beats: 4.0, kind: CueKind::Finish(f) });
+                }
+            } else if let Some(n) = it["finish"].as_str() {
+                warnings.push(format!("plan: unknown finish {n:?} at block {bi}"));
+            }
+
             // --- one-shots
             if it["blackout"].as_bool() == Some(true) {
                 cues.push(Cue {
@@ -2737,6 +2760,12 @@ fn raw_to_cue(item: &Value, clips: &[Clip], scenes: &[String], routines: &[Strin
                 .unwrap_or(Fx::Off),
         ),
         "fx_auto" | "auto_fx" => CueKind::FxAuto(on()),
+        "finish" => CueKind::Finish(
+            get("finish")
+                .or_else(|| get("name"))
+                .and_then(finish_of)
+                .ok_or_else(|| anyhow!("unknown finish"))?,
+        ),
         "palette" | "palette_change" => CueKind::Palette(
             crate::palettes::all_names()
                 .find(|p| {
@@ -2824,6 +2853,23 @@ fn as_bool(v: &Value) -> Option<bool> {
         })
 }
 
+/// A plan's finish: a preset name ("old film", "old_film") or an object of
+/// 0..1 values by key ({"glare":0.4,"film":0.3}).
+fn finish_of(v: &Value) -> Option<crate::config::Finish> {
+    use crate::config::Finish;
+    if let Some(n) = v.as_str() {
+        return Finish::preset(&n.replace(['_', '-'], " "));
+    }
+    let o = v.as_object()?;
+    let mut f = Finish::default();
+    for (k, key) in Finish::KEYS.iter().enumerate() {
+        if let Some(x) = o.get(*key).and_then(Value::as_f64) {
+            f.set(k, x as f32);
+        }
+    }
+    Some(f)
+}
+
 /// Exact → case-insensitive → prefix match against the palette — separators
 /// normalised so "Rave Hall" finds `rave_hall`.
 fn find_name(want: &str, pool: &[String]) -> Option<String> {
@@ -2873,6 +2919,23 @@ mod tests {
             onsets: vec![],
             onset_fps: 0.0,
             overview: vec![],
+            lyrics_shift_s: 0.0,
+        }
+    }
+
+    #[test]
+    fn finishes_read_by_name_or_values() {
+        use crate::config::Finish;
+        assert_eq!(finish_of(&json!("old_film")), Finish::preset("old film"));
+        assert_eq!(finish_of(&json!("Club Lights")), Finish::preset("club lights"));
+        assert_eq!(finish_of(&json!("sepia")), None);
+        let f = finish_of(&json!({"glare": 0.4, "film": 2.0})).unwrap();
+        assert_eq!((f.glare, f.film, f.flare), (0.4, 1.0, 0.0));
+        assert_eq!(Finish::preset("dreamy").unwrap().describe(), "dreamy");
+        assert_eq!(f.describe(), "glare 0.40, film 1.00");
+        // Every preset is reachable by the name the prompt gives it.
+        for (n, p) in Finish::PRESETS {
+            assert_eq!(finish_of(&json!(n.replace(' ', "_"))), Some(p), "{n}");
         }
     }
 
