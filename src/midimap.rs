@@ -57,13 +57,22 @@ pub enum Control {
     /// The k-th control (0-based) of the scene on air: a camera scene's,
     /// the rotoscope look's or a Unity show's (its "scene controls" card).
     SceneCtl(u8),
+    /// The k-th lens & film finish control (`Finish::KEYS`).
+    Finish(u8),
 }
 
 impl Control {
-    pub const ALL: [Control; 18] = [
+    pub const ALL: [Control; 25] = [
         Control::FxAmt,
         Control::AccentAmt,
         Control::EchoAmt,
+        Control::Finish(0),
+        Control::Finish(1),
+        Control::Finish(2),
+        Control::Finish(3),
+        Control::Finish(4),
+        Control::Finish(5),
+        Control::Finish(6),
         Control::DancerSize,
         Control::CameraAmt,
         Control::CameraTol,
@@ -97,6 +106,10 @@ impl Control {
             Control::BrandOpacity => "Branding opacity".into(),
             Control::NpSize => "Now-playing card size".into(),
             Control::SceneCtl(k) => format!("Scene control {} (scene on air)", k + 1),
+            Control::Finish(k) => {
+                let n = crate::config::Finish::KEYS.get(k as usize).copied().unwrap_or("?");
+                format!("Lens & film: {n}")
+            }
         }
     }
 
@@ -119,6 +132,7 @@ impl Control {
             Control::BrandOpacity => SetKey::BrandOpacity(lerp(0.1, 1.0)),
             Control::NpSize => SetKey::NpSize(lerp(0.5, 2.0)),
             Control::SceneCtl(k) => SetKey::SceneCtl(k, v),
+            Control::Finish(k) => SetKey::Finish(k, v),
         })
     }
 }

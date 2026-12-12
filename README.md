@@ -140,8 +140,8 @@ into tabs — **Perform** (the scene library: tick to include, search filter,
 click to preview, plus the inspector with mode, phrase length, dancer, look,
 effect and palette; the Pads toggle swaps in big performance pads),
 **Dancer** (dancer on/off, look, canon, size, which routines), **FX** (the
-post effect + strength, which effects Auto picks, the accent and echo
-layers and the camera layer — picks apply live to the output, so the panel
+post effect + strength, which effects Auto picks, the lens & film finish,
+the accent and echo layers and the camera layer — picks apply live to the output, so the panel
 doubles as a preview), **Stream** (OBS output, now playing, branding,
 ticker, clips — see below), **Timeline** (saved shows), **MIDI** (map
 pads, knobs and faders to anything), **Keys** (rebindable hotkeys: click
@@ -212,7 +212,8 @@ to check it's talking). Under **Add a mapping**, choose what it should do:
   strobe, Look slots...),
 - a **Scene** to cut to, or one to **queue** next,
 - an **Effect**, a **Palette**, a dancer **Routine** or a saved **Look**,
-- a **Control**: effect strength, accent and echo amounts, dancer size,
+- a **Control**: effect strength, accent and echo amounts, the lens &
+  film sliders, dancer size,
   the camera layer and rotoscope sliders, branding opacity, the
   now-playing card size, or **Scene control 1-5**, which move the sliders
   of whatever scene is on air.
@@ -732,6 +733,31 @@ drives and long in breakdowns. **Auto** runs it through breakdowns and on
 about a third of the cuts; it stays off flight scenes and scenes that leave
 their own trails. It combines with the mirror and kaleido effects. Preview
 with `--snap <scene> --snap-echo 0.8`.
+
+**Lens & film** (FX page): a finishing pass over every scene, effect and
+Unity show, each slider 0 (off) to 1. The lights come from the frame's own
+highlights, and the music changes their *shape*, not their brightness:
+
+| Slider | What it does |
+|---|---|
+| Glare | a six-point star filter and glow off the lights; the star turns over 16 bars, its points reach further with the bass and stretch on kicks |
+| Flare | lens ghosts and a halo ring mirrored through the centre, from the brightest lights only; the halo swells on kicks |
+| Rays | light shafts streaming out of the lights, from a source that drifts over 16 bars |
+| Dispersion | the spectrum fanned out toward the edges, as through a prism; wider with the bass |
+| Film | a film print: richer curve, mid-tone grain, gate weave, red halation round highlights |
+| Leaks | warm light leaking in from the edges, sliding round the frame over 8 and 12 bars |
+| Glitch | slices of the frame torn sideways with a colour split, at the end of some bars and on big fills |
+
+The sliders set the finish for every scene, or tick **Own settings for
+<scene>** to give the scene on air its own, which replaces the global one
+whenever it plays (cuts cross-fade between the two). **Clear them** puts
+every scene back on the global settings. Looks save the finish on screen
+and Look glides ease it. The remote and OSC set each
+one with `finish_<name>` (`set` / `/trippin/set/finish_glare 0.6`), and MIDI
+knobs map onto them. Preview with `--snap <scene> --snap-lens
+glare,flare,rays,dispersion --snap-film film,leaks,glitch`, e.g.
+`--snap-lens 0.6,0.4,0.3,0.3 --snap-film 0.5,0.3`. All seven together cost
+about 0.3 ms a frame at 1080p on the dev GPU.
 
 ## Lights: WLED and Philips Hue
 

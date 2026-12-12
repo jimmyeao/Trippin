@@ -495,6 +495,72 @@ impl Fx {
     }
 }
 
+/// The lens and film finish (lens.wgsl, present.wgsl): light the frame's own
+/// highlights throw (glare, flare, rays), the lens's colour split, and a film
+/// look. Each 0..1, 0 = off. Saved in Looks and eased by Look glides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finish {
+    /// A star filter and glow off the lights.
+    pub glare: f32,
+    /// Lens ghosts and a halo mirrored through the centre.
+    pub flare: f32,
+    /// Light shafts streaming out of the lights.
+    pub rays: f32,
+    /// The spectrum fanned out toward the frame's edges.
+    pub dispersion: f32,
+    /// Film print: curve, grain, gate weave, halation.
+    pub film: f32,
+    /// Warm light leaks drifting in from the edges.
+    pub leaks: f32,
+    /// Digital glitch: slices torn sideways at the end of each two bars.
+    pub glitch: f32,
+}
+
+impl Finish {
+    /// Names for the remote / OSC (`finish_<name>`), in field order.
+    pub const KEYS: [&'static str; 7] = ["glare", "flare", "rays", "dispersion", "film", "leaks", "glitch"];
+
+    pub fn get(&self, k: usize) -> f32 {
+        [self.glare, self.flare, self.rays, self.dispersion, self.film, self.leaks, self.glitch]
+            .get(k)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    pub fn set(&mut self, k: usize, v: f32) {
+        let v = v.clamp(0.0, 1.0);
+        match k {
+            0 => self.glare = v,
+            1 => self.flare = v,
+            2 => self.rays = v,
+            3 => self.dispersion = v,
+            4 => self.film = v,
+            5 => self.leaks = v,
+            6 => self.glitch = v,
+            _ => {}
+        }
+    }
+
+    /// The renderer's uniforms (`Renderer::set_finish`): lens4, post4.
+    pub fn uniforms(&self) -> ([f32; 4], [f32; 4]) {
+        let c = |v: f32| v.clamp(0.0, 1.0);
+        (
+            [c(self.glare), c(self.flare), c(self.rays), c(self.dispersion)],
+            [c(self.film), c(self.leaks), c(self.glitch), 0.0],
+        )
+    }
+
+    /// Each value eased from `a` to `b` by `e` (0..1).
+    pub fn lerp(a: &Finish, b: &Finish, e: f32) -> Finish {
+        let mut o = Finish::default();
+        for k in 0..Self::KEYS.len() {
+            o.set(k, a.get(k) + (b.get(k) - a.get(k)) * e);
+        }
+        o
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tristate {
     Auto,
@@ -585,6 +651,12 @@ pub struct Settings {
     pub echo: Tristate,
     /// Echo strength 0..1.
     pub echo_amt: f32,
+    /// The lens and film finish (glare, flare, rays, dispersion, film,
+    /// leaks, glitch): the FX page's "lens & film" card.
+    pub finish: Finish,
+    /// Scenes with their own lens & film finish (by scene id), used instead
+    /// of `finish` while that scene is on air (`finish_for`).
+    pub scene_finish: std::collections::BTreeMap<String, Finish>,
     /// Raymarched `// @heavy` scenes: Auto follows the detected GPU tier.
     pub heavy_scenes: Tristate,
     /// 2D (non-`@heavy`) scenes in rotation — off leaves only the 3D ones.
@@ -796,6 +868,8 @@ impl Default for Settings {
             accent_shows: false,
             echo: Tristate::Auto,
             echo_amt: 0.8,
+            finish: Finish::default(),
+            scene_finish: Default::default(),
             heavy_scenes: Tristate::Auto,
             flat_scenes: true,
             breakdown_mode: true,
@@ -971,6 +1045,20 @@ pub fn timelines_dir() -> PathBuf {
 }
 
 impl Settings {
+    /// The lens & film finish for `scene`: its own, else the global one.
+    pub fn finish_for(&self, scene: &str) -> Finish {
+        self.scene_finish.get(scene).copied().unwrap_or(self.finish)
+    }
+
+    /// The finish the sliders (panel, remote, MIDI) edit while `scene` is on
+    /// air: its own if it has one, else the global one.
+    pub fn finish_mut(&mut self, scene: &str) -> &mut Finish {
+        match self.scene_finish.get_mut(scene) {
+            Some(f) => f,
+            None => &mut self.finish,
+        }
+    }
+
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read_to_string(path())
             .map(|t| Settings::parse_lenient(&t))

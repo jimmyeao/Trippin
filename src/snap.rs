@@ -117,6 +117,8 @@ fn groove(t: f32, w: u32, h: u32, frame: u32, bloom: f32, tonemap: f32, calm: f3
         cam4: [0.0; 4],
         roto4: [1.0, 0.5, 0.35, 4.0],
         roto5: [0.4, 0.0, 0.0, 0.0],
+        lens4: [0.0; 4],
+        post4: [0.0; 4],
     }
 }
 
@@ -301,6 +303,43 @@ pub fn run(args: &[String]) -> Result<()> {
     let common = std::fs::read_to_string(dir.join("common.wgsl"))?;
     let present = render::compile_pipeline(&device, &common, &dir.join("present.wgsl"), &pl, OUT, None)
         .map_err(|e| anyhow!("present: {e}"))?;
+    // The lens light pass (lens.wgsl) after the bloom chain, as the app runs
+    // it. `--snap-lens glare,flare,rays,dispersion` and `--snap-film
+    // film,leaks,glitch` (each 0..1) turn the finish on.
+    let lens_pipe = render::compile_pipeline(&device, &common, &dir.join("lens.wgsl"), &pl, SCENE_FORMAT, None)
+        .map_err(|e| anyhow!("lens: {e}"))?;
+    let four = |flag: &str| -> [f32; 4] {
+        let mut v = [0.0f32; 4];
+        if let Some(a) = arg(args, flag) {
+            for (i, x) in a.split(',').take(4).enumerate() {
+                v[i] = x.trim().parse().unwrap_or(0.0);
+            }
+        }
+        v
+    };
+    let snap_lens = four("--snap-lens");
+    let mut snap_post = four("--snap-film");
+    snap_post[3] = 0.0;
+    let lens_bgs = Renderer::make_bind_groups(
+        &device,
+        &layout,
+        &ubuf,
+        &sampler,
+        &targets,
+        &FrameRes {
+            pal: &pal_view,
+            noise3: &statics.noise3_view,
+            blue: &statics.blue_view,
+            repeat: &statics.repeat,
+            bloom: bloom.chain_view(),
+            ext: &statics.ext_view,
+            vid: &statics.vid_view,
+            title: &statics.title_view,
+            logo: &statics.logo_view,
+            cam: &statics.cam_view,
+            lum: &statics.lum,
+        },
+    );
     // `--snap-safe`: the photosensitive-safe limiter, as the app runs it.
     let safe = args.iter().any(|a| a == "--snap-safe");
     let flash_s: f32 = arg(args, "--snap-flash").and_then(|s| s.parse().ok()).unwrap_or(0.0);
@@ -927,6 +966,10 @@ pub fn run(args: &[String]) -> Result<()> {
             if let Some(e) = &echo_snap {
                 u.misc4[3] = e.amt;
             }
+            u.lens4 = snap_lens;
+            u.post4 = snap_post;
+            let lens_on = render::finish_wants_chain(u.bloom, u.fx, &u.lens4, &u.post4);
+            u.post4[3] = if lens_on { 1.0 } else { 0.0 };
             queue.write_buffer(&ubuf, 0, bytemuck::bytes_of(&u));
             let next = 1 - *cur;
             let mut enc = device.create_command_encoder(&Default::default());
@@ -1043,8 +1086,9 @@ pub fn run(args: &[String]) -> Result<()> {
                     pass.draw(0..6, 0..render::BURST_PARTICLES);
                 }
             }
-            if bloom_amt > 0.0 || (u.fx - crate::config::Fx::Anamorphic.index()).abs() < 0.5 {
+            if lens_on {
                 bloom.encode(&device, &mut enc, &view);
+                bloom.lens(&mut enc, &lens_pipe, &lens_bgs[next]);
             }
             let mut present_bg = &bgs[next];
             if let Some(e) = &echo_snap {

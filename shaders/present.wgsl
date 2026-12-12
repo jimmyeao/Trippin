@@ -1,7 +1,9 @@
 // Post-process the scene's HDR frame onto the window: FX transform (mirror /
-// kaleido, per u.fx/u.fx_amt), kick-driven chromatic aberration, bloom (for
-// scenes that opt in with `// @bloom`), tone mapping (ACES, or AgX for
-// `// @tonemap agx`), vignette, cut flash and a little film grain.
+// kaleido, per u.fx/u.fx_amt), kick-driven chromatic aberration or the
+// spectral dispersion, the lens pass's light (bloom for scenes that opt in
+// with `// @bloom`, glare, flare, rays, halation: lens.wgsl), tone mapping
+// (ACES, or AgX for `// @tonemap agx`), the film print and light leaks,
+// vignette, cut flash and film grain.
 
 fn aces(x: vec3<f32>) -> vec3<f32> {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
@@ -114,41 +116,93 @@ fn fx_uv(uv: vec2<f32>, m: i32) -> vec3<f32> {
     return vec3<f32>(uv, 0.0);
 }
 
-// Anamorphic flare (u.fx 9): long horizontal streaks, tinted cool, off the
-// lights that stand out from the frame (keyed to the frame's own average,
-// so a bright full-frame scene doesn't white out and a dark one with a few
-// lamps still flares); their length breathes with the bass presence. Read
-// from the bloom chain (half res, already soft; the renderer runs it while
-// this effect is on): 8 taps each side, jittered per pixel so no copies
-// show. Full-res taps of the frame cost 0.4-0.7 ms at 1080p.
-fn bloom_l(uv: vec2<f32>) -> f32 {
-    let c = finite(textureSampleLevel(bloom_tex, samp, uv, 0.0).rgb) / 6.0;
-    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+// The Anamorphic effect's streaks (u.fx 9), the scene's bloom and the lens
+// light (glare, flare, rays, halation) are worked out at half res by
+// lens.wgsl and read here in one tap of bloom_tex.
+
+// Hue ramp for the spectral dispersion.
+fn spectral(t: f32) -> vec3<f32> {
+    return clamp(abs(fract(t + vec3<f32>(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-fn anamorphic(uv: vec2<f32>, frag: vec2<f32>) -> vec3<f32> {
-    // The frame's average, from nine fixed points (the same for every
-    // pixel, so they stay in cache).
-    var avg = 0.0;
-    for (var gy = 0; gy < 3; gy++) {
-        for (var gx = 0; gx < 3; gx++) {
-            avg += bloom_l((vec2<f32>(f32(gx), f32(gy)) + 0.5) / 3.0);
-        }
+// Dispersion (u.lens4.w): the frame split through a prism, the spectrum
+// fanned out from the centre, growing toward the edges as through a real
+// lens. The fan widens with the bass presence and the kick swell (shape:
+// the light spreads, it never brightens).
+fn dispersed(uv: vec2<f32>, amt: f32) -> vec3<f32> {
+    let d = uv - 0.5;
+    let r2 = dot(d * vec2<f32>(aspect(), 1.0), d * vec2<f32>(aspect(), 1.0));
+    let k = amt * (0.012 + 0.012 * u.pres4.x + 0.01 * kick_swell()) * (0.4 + 2.2 * r2);
+    var acc = vec3<f32>(0.0);
+    var wsum = vec3<f32>(0.0);
+    for (var i = 0; i < 7; i++) {
+        let t = (f32(i) + 0.5) / 7.0;
+        let w = spectral(t * 0.85);
+        acc += finite(textureSampleLevel(prev_tex, samp, uv - d * k * (t - 0.5) * 2.0, 0.0).rgb) * w;
+        wsum += w;
     }
-    avg /= 9.0;
-    let key = 0.02 + 1.6 * avg;
-    let len = 0.55 + 0.3 * u.pres4.x;
-    let j = bluen(frag);
-    var s = 0.0;
-    for (var i = 0; i < 8; i++) {
-        let t = (f32(i) + j) / 8.0;
-        let o = t * len;
-        let w = exp(-2.5 * t);
-        s += (max(bloom_l(uv + vec2<f32>(o, 0.0)) - key, 0.0) + max(bloom_l(uv - vec2<f32>(o, 0.0)) - key, 0.0)) * w;
+    return acc / max(wsum, vec3<f32>(1e-3));
+}
+
+// Glitch (u.post4.z): slices of the frame torn sideways with a colour split,
+// re-cut 15 times a second while it lasts. It strikes on the last beat of
+// about half the bars and on big mid-high hits (fills), and stays away in
+// breakdowns. It moves the picture; it never flashes it.
+// Returns (x offset, colour split).
+fn glitch(uv: vec2<f32>, amt: f32) -> vec2<f32> {
+    let bar = floor(u.beat / 4.0);
+    let tail = smoothstep(0.86, 0.89, u.bar_phase) * step(0.5, hash21(vec2<f32>(bar, 3.7)));
+    let fill = smoothstep(0.6, 0.95, u.hits4.z) * 0.7;
+    let e = max(tail, fill) * (1.0 - u.calm) * amt;
+    if e < 0.01 {
+        return vec2<f32>(0.0);
     }
-    s = s / 8.0 * 12.0;
-    // A soft cap: streaks glow, they never fill the frame.
-    return vec3<f32>(0.3, 0.55, 1.0) * (s / (1.0 + s)) * 0.6;
+    let tick = floor(u.time * 15.0);
+    let rows = 10.0 + floor(24.0 * hash21(vec2<f32>(tick, 1.3)));
+    let row = floor(uv.y * rows);
+    let h = hash21(vec2<f32>(row, tick));
+    let on = step(1.0 - 0.5 * e, h);
+    let shift = (hash21(vec2<f32>(row + 17.0, tick)) - 0.5) * 0.18 * e * on;
+    return vec2<f32>(shift, abs(shift) * 0.5 + 0.003 * e);
+}
+
+// Film (u.post4.x), in display space: a print curve (deeper toe, a
+// shoulder that rolls the highlights warm, shadows a touch cool).
+fn film_print(c: vec3<f32>) -> vec3<f32> {
+    let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    var v = c * c * (3.0 - 2.0 * c);
+    v = mix(c, v, 0.55);
+    let warm = vec3<f32>(1.03, 1.0, 0.95);
+    let cool = vec3<f32>(0.97, 1.0, 1.04);
+    return v * mix(cool, warm, smoothstep(0.15, 0.7, l));
+}
+
+// Light leaks (u.post4.y): warm light spilling in from the frame's edges, as
+// when film is fogged in the camera. Two leaks slide round the frame on 8-
+// and 12-bar cycles, their edges warped by slow noise, spreading wider with
+// the bass presence. They breathe over phrases, never on the beat.
+fn leaks(uv: vec2<f32>) -> vec3<f32> {
+    let asp = aspect();
+    var acc = vec3<f32>(0.0);
+    for (var k = 0; k < 2; k++) {
+        let fk = f32(k);
+        let ph = u.flow / (32.0 + 16.0 * fk) + fk * 0.43;
+        let a = TAU * ph;
+        // The leak's centre runs round just outside the frame.
+        let c = vec2<f32>(0.5 + 0.62 * cos(a), 0.5 + 0.6 * sin(a * (1.0 + 0.3 * fk)));
+        let w = vec2<f32>(
+            noise(uv * 2.2 + vec2<f32>(u.flow * 0.02, fk * 7.0)),
+            noise(uv * 2.2 + vec2<f32>(fk * 3.0, u.flow * 0.017))
+        ) - 0.5;
+        let d = (uv + w * 0.25 - c) * vec2<f32>(asp, 1.0);
+        let spread = 0.12 + 0.08 * u.pres4.x;
+        let fall = exp(-dot(d, d) / spread);
+        let breathe = 0.55 + 0.45 * sin(TAU * ph * 2.0 + fk);
+        let p = palette(0.1 + 0.3 * fk + 0.1 * sin(a));
+        let tint = mix(select(vec3<f32>(1.0, 0.25, 0.3), vec3<f32>(1.0, 0.45, 0.12), k == 0), p * p, 0.3);
+        acc += tint * fall * breathe;
+    }
+    return acc;
 }
 
 // AgX (Troy Sobotka; Benjamin Wrensch's polynomial fit). Holds hue and
@@ -227,28 +281,40 @@ fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
     let fxm = i32(u.fx + 0.5);
     let amt = clamp(u.fx_amt, 0.0, 1.0);
     let fx = fx_uv(scr_uv, fxm);
-    let uv = mix(scr_uv, fx.xy, amt);
-    let dir = uv - 0.5;
-    let ca = 0.004 + 0.012 * u.kick * u.intensity;
-    var col = vec3<f32>(
-        textureSampleLevel(prev_tex, samp, uv + dir * ca, 0.0).r,
-        textureSampleLevel(prev_tex, samp, uv, 0.0).g,
-        textureSampleLevel(prev_tex, samp, uv - dir * ca, 0.0).b
-    );
-    col = finite(col);
-    // The lens effects' own light (glass edges, facet rims) and flare.
-    col *= max(1.0 + fx.z * amt, 0.0);
-    if fxm == 9 {
-        col += anamorphic(uv, scr_uv * vec2<f32>(u.res_x, u.res_y)) * amt;
-    }
     let clear_bg = u.misc4.x > 0.5;
+    let film = select(clamp(u.post4.x, 0.0, 1.0), 0.0, clear_bg);
+    var uv = mix(scr_uv, fx.xy, amt);
+    // Film: gate weave, the frame drifting a hair in the gate (slow noise).
+    if film > 0.0 {
+        let wv = vec2<f32>(noise(vec2<f32>(u.time * 1.7, 3.0)), noise(vec2<f32>(5.0, u.time * 1.3))) - 0.5;
+        uv += wv * vec2<f32>(0.6, 1.0) * 0.0025 * film;
+    }
+    let gl = glitch(uv, select(clamp(u.post4.z, 0.0, 1.0), 0.0, clear_bg));
+    uv.x += gl.x;
+    let dir = uv - 0.5;
+    let disp = clamp(u.lens4.w, 0.0, 1.0);
+    var col: vec3<f32>;
+    if disp > 0.0 && gl.y == 0.0 {
+        col = dispersed(uv, disp);
+    } else {
+        let split = vec2<f32>(gl.y, 0.0);
+        let ca = 0.004 + 0.012 * u.kick * u.intensity;
+        col = finite(vec3<f32>(
+            textureSampleLevel(prev_tex, samp, uv + dir * ca + split, 0.0).r,
+            textureSampleLevel(prev_tex, samp, uv, 0.0).g,
+            textureSampleLevel(prev_tex, samp, uv - dir * ca - split, 0.0).b
+        ));
+    }
+    // The lens effects' own light (glass edges, facet rims).
+    col *= max(1.0 + fx.z * amt, 0.0);
     // Transparent mode: the target holds the dancer premultiplied over
     // alpha 0 — carry its coverage through.
     let cover = textureSampleLevel(prev_tex, samp, uv, 0.0).a;
-    if u.bloom > 0.0 {
-        // The chain sums 6 levels; normalise, then blend (energy-conserving).
-        let b = finite(textureSampleLevel(bloom_tex, samp, uv, 0.0).rgb) / 6.0;
-        col = mix(col, b, clamp(u.bloom, 0.0, 1.0) * 0.12);
+    if u.post4.w > 0.5 {
+        // lens.wgsl: the bloom pre-weighted by w (so this is mix(col, b, w)),
+        // plus the anamorphic streaks, glare, flare, rays and halation.
+        let w = select(0.0, clamp(u.bloom, 0.0, 1.0) * 0.12, u.bloom > 0.0);
+        col = col * (1.0 - w) + finite(textureSampleLevel(bloom_tex, samp, uv, 0.0).rgb);
     }
     let expo = 0.75 + 0.35 * u.intensity;
     // AgX lifts black off zero — a grey veil over the camera in transparent
@@ -286,6 +352,17 @@ fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
         } else {
             col = mix(col, c, k);
         }
+    }
+    if film > 0.0 {
+        col = mix(col, film_print(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0))), film);
+    }
+    let lk = select(clamp(u.post4.y, 0.0, 1.0), 0.0, clear_bg);
+    if lk > 0.0 {
+        // Screen blend: the leak lifts the dark parts, never clips the lit.
+        // Deep blacks lift less, so a dark scene keeps its black.
+        let dark = 0.45 + 0.55 * smoothstep(0.0, 0.12, dot(col, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        let l = clamp(leaks(scr_uv) * 0.45 * lk * dark, vec3<f32>(0.0), vec3<f32>(1.0));
+        col = 1.0 - (1.0 - clamp(col, vec3<f32>(0.0), vec3<f32>(1.0))) * (1.0 - l);
     }
     // Vignette and grain use screen-space uv so edges darken the same under FX.
     let scr = scr_uv - 0.5;
@@ -334,7 +411,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // texture, speckles a blacked-out screen, and costs encoders bits on
     // pure noise. Real film grain vanishes in deep shadow anyway.
     let peak = max(col.r, max(col.g, col.b));
-    col += (hash21(in.uv * vec2<f32>(u.res_x, u.res_y) + floor(fract(u.time * 7.0) * 997.0)) - 0.5) * 0.012 * smoothstep(0.0, 0.08, peak);
+    // Film: heavier grain, strongest in the mid-tones as on a print, in
+    // clumps a couple of pixels across.
+    let film = select(clamp(u.post4.x, 0.0, 1.0), 0.0, clear_bg);
+    let gpx = in.uv * vec2<f32>(u.res_x, u.res_y);
+    let gseed = floor(fract(u.time * 7.0) * 997.0);
+    let mid = 1.0 - abs(peak - 0.45) * 1.6;
+    let gamt = 0.012 + film * 0.022 * clamp(mid, 0.2, 1.0);
+    col += (hash21(floor(gpx) + gseed) - 0.5) * gamt * smoothstep(0.0, 0.08, peak);
     if clear_bg {
         // Premultiplied out: anything lit (glow, bloom) earns alpha too, so
         // additive light reads over a camera feed instead of going grey.
