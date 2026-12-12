@@ -1634,12 +1634,41 @@ fn canvas(
             crate::lyrics::EditorLyrics::Loading => {
                 painter.text(lr.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "lyrics…", FontId::proportional(11.0), faint);
             }
-            crate::lyrics::EditorLyrics::None => {}
+            crate::lyrics::EditorLyrics::None => {
+                let x = r.left().max(rect.left());
+                painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, "no lyrics found", FontId::proportional(11.0), faint);
+            }
             crate::lyrics::EditorLyrics::Found(l) => {
                 let sh = c.lyrics_shift_s;
                 let placed = l.placed || sh != 0.0;
                 let clip_r = lr.intersect(content);
                 painter.rect_filled(lr, 0.0, Color32::from_black_alpha(130));
+                // With no line in view (an intro, an outro), say where the
+                // nearest one is, so an empty strip doesn't read as "none".
+                let sung = |ln: &&crate::lyrics::Line| !ln.text.trim().is_empty();
+                let in_view = l.lines.iter().filter(sung).any(|ln| {
+                    let a = x_at(c.offset_s + ln.t0 + sh);
+                    let b = x_at(c.offset_s + ln.t1 + sh + 2.0);
+                    b >= clip_r.left() && a <= clip_r.right()
+                });
+                if !in_view && clip_r.width() > 40.0 {
+                    let t_left = c.offset_s + ((clip_r.left() - x_at(c.offset_s)) / (x_at(c.offset_s + 1.0) - x_at(c.offset_s))) as f64;
+                    let next = l.lines.iter().filter(sung).find(|ln| c.offset_s + ln.t0 + sh >= t_left);
+                    let msg = match next {
+                        Some(ln) => {
+                            let t = (ln.t0 + sh).max(0.0);
+                            format!("lyrics from {}:{:02} → “{}”", (t / 60.0) as u32, (t % 60.0) as u32, ln.text.trim())
+                        }
+                        None => "lyrics end before here".to_string(),
+                    };
+                    painter.with_clip_rect(clip_r).text(
+                        pos2(clip_r.left() + 5.0, lr.center().y),
+                        Align2::LEFT_CENTER,
+                        msg,
+                        FontId::proportional(11.0),
+                        if placed { white.gamma_multiply(0.6) } else { faint },
+                    );
+                }
                 for (k, ln) in l.lines.iter().enumerate() {
                     if ln.text.trim().is_empty() {
                         continue;
