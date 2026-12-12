@@ -1604,8 +1604,12 @@ impl Renderer {
     }
 
     pub fn scene_no_dancer(&self, i: usize) -> bool {
+        // Video footage has its own people and motion: a silhouette dancer
+        // over it read as a mistake (owner).
         self.scenes.get(i).is_some_and(|s| {
-            s.no_dancer || crate::styles::catalog().tags.has(&s.name, "character")
+            s.no_dancer
+                || s.name.starts_with("video_")
+                || crate::styles::catalog().tags.has(&s.name, "character")
         })
     }
 

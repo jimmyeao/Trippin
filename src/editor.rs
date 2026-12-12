@@ -506,6 +506,17 @@ impl Editor {
                                         *ai_open = !*ai_open;
                                     }
                                     if ui
+                                        .checkbox(&mut doc.dancers, "Dancers")
+                                        .on_hover_text(
+                                            "off: no dancer while this show plays (its dancer
+                                             cues stay, so you can switch it back on), and
+                                             the AI builds the show without one",
+                                        )
+                                        .changed()
+                                    {
+                                        *dirty = true;
+                                    }
+                                    if ui
                                         .button("Save")
                                         .on_hover_text("timelines/<name>.json")
                                         .clicked()
@@ -617,7 +628,8 @@ impl Editor {
                                 let clips = doc_opt.as_ref().unwrap().clips.clone();
                                 let scenes = scenes.to_vec();
                                 let routines = routines.to_vec();
-                                let conf = conf.clone();
+                                let mut conf = conf.clone();
+                                conf.dancers = doc_opt.as_ref().unwrap().dancers;
                                 let job = ai_job.clone();
                                 {
                                     let mut j = job.lock().unwrap_or_else(|e| e.into_inner());

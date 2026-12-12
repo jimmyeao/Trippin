@@ -723,6 +723,8 @@ fn render_loop(
     let mut master = 1.0f32;
     // Progress through the covering `FadeOut` cue's block, or -1.
     let mut fade_p = -1.0f32;
+    // The playing show has its dancers switched off (Timeline::dancers).
+    let mut show_no_dancers: bool;
     // `palette = "auto"` mood matcher (palettes::Auto).
     let mut auto_pal = palettes::Auto::default();
     // A LUT fade in progress: the `art` palette's cover changes, and Look
@@ -1370,6 +1372,7 @@ fn render_loop(
             // A fresh live-lock lands mid-song — apply the playhead state
             // (like a seek) so cues already behind it still took effect.
             let mut locked_state = None;
+            show_no_dancers = false;
             let mut lost_lock = false;
             if let Some(doc) = tl.doc.as_ref() {
                 // The playhead in global timeline seconds.
@@ -1437,6 +1440,7 @@ fn render_loop(
                         due.push(k);
                     }
                     new_fired = t;
+                    show_no_dancers = !doc.dancers;
                 }
                 fade_p = doc
                     .cues
@@ -1682,7 +1686,7 @@ fn render_loop(
         // Dancer follows the settings; auto-pilot changes it on cuts and phrases.
         // Not over scenes with their own figures (robots, a crowd): the
         // dancer fades out on the cut and back in on the next scene.
-        dancer.enabled = s.dancer_enabled && !r.scene_no_dancer(dir.scene);
+        dancer.enabled = s.dancer_enabled && !r.scene_no_dancer(dir.scene) && !show_no_dancers;
         if let Some(style) = s.dancer_style {
             dancer.style = style;
         }

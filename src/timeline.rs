@@ -316,6 +316,11 @@ pub struct Timeline {
     pub name: String,
     #[serde(default)]
     pub clips: Vec<Clip>,
+    /// Dancers in this show: off keeps the dancer hidden while the show
+    /// plays, whatever its dancer cues say (they stay in the show, so it can
+    /// be switched back on), and the AI builder plans none.
+    #[serde(default = "yes")]
+    pub dancers: bool,
     #[serde(default)]
     pub cues: Vec<Cue>,
     // ---- legacy single-song fields (v1 docs); migrated on load ----
@@ -340,6 +345,7 @@ impl Default for Timeline {
         Self {
             name: "untitled".into(),
             clips: Vec::new(),
+            dancers: true,
             cues: Vec::new(),
             song: None,
             bpm: None,
@@ -1394,4 +1400,8 @@ mod tests {
         assert_eq!(d.cues[0].beat, 8.0);
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+fn yes() -> bool {
+    true
 }

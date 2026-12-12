@@ -112,6 +112,12 @@ pub struct AiConf {
     pub web_search: bool,
     /// Look lyrics up on LRCLIB when a file's tags have none (lyrics.rs).
     pub lyrics_online: bool,
+    /// The Unity engine is on: its shows can be planned.
+    pub unity: bool,
+    /// A camera is set up: the camera_* scenes can be planned.
+    pub camera: bool,
+    /// Dancers in the show (Timeline::dancers); off plans none.
+    pub dancers: bool,
 }
 
 impl AiConf {
@@ -147,6 +153,9 @@ impl AiConf {
             key,
             web_search: s.ai_web_search,
             lyrics_online: s.lyrics_online,
+            unity: s.unity_link,
+            camera: !s.camera.trim().is_empty(),
+            dancers: true,
         }
     }
 }
@@ -765,13 +774,18 @@ pub fn build_show(
     if clips.is_empty() {
         return Err(anyhow!("no clips on the timeline"));
     }
-    // The external engine's scene is only live while it runs — never plan on it.
-    // Video scenes likewise only once their clip is downloaded.
+    // Every scene that can play here: Unity shows while the engine is on
+    // (and new enough for the show), camera scenes when a camera is set up,
+    // video scenes once their clip is downloaded.
     let scenes: Vec<String> = scenes
         .iter()
-        .filter(|s| !s.starts_with("unity_") && !s.starts_with("camera_") && crate::video::scene_ready(s))
+        .filter(|s| !s.starts_with("unity_") || (conf.unity && crate::engine::scene_supported(s)))
+        .filter(|s| !s.starts_with("camera_") || conf.camera)
+        .filter(|s| crate::video::scene_ready(s))
         .cloned()
         .collect();
+    let routines: Vec<String> = if conf.dancers { routines.to_vec() } else { Vec::new() };
+    let routines = routines.as_slice();
     let scenes = scenes.as_slice();
     let mut notes = Vec::new();
     let mut analyses = Vec::new();
@@ -830,7 +844,14 @@ pub fn build_show(
         }
     }
     let energies = routine_energies(routines);
-    let system = system_prompt() + &crate::teach::prompt_examples();
+    let mut system = system_prompt() + &crate::teach::prompt_examples();
+    if !conf.dancers {
+        system.push_str(
+            "
+
+DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"canon\" everywhere (the rules about the dancer don't apply). Make the changes with scenes, cuts, fx, palettes and text instead.",
+        );
+    }
     let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies);
     // `TRIPPIN_AI_DUMP=<file>`: write the request (system + user) there and
     // stop before sending it — to read what the model would get, at no cost.
@@ -850,8 +871,25 @@ pub fn build_show(
             }
         }
     }
-    let (cues, mut warnings) =
+    let (mut cues, mut warnings) =
         parse_response(&text, &clips, &analyses, scenes, routines, &energies)?;
+    if !conf.dancers {
+        cues.retain(|c| {
+            !matches!(
+                c.kind,
+                CueKind::Dancer(_)
+                    | CueKind::Clip(_)
+                    | CueKind::NextClip
+                    | CueKind::NextLook
+                    | CueKind::Look(_)
+                    | CueKind::Trails(_)
+                    | CueKind::Canon(_)
+            )
+        });
+        for a in &analyses {
+            cues.insert(0, Cue { clip: a.clip, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(false) });
+        }
+    }
     if !grids.is_empty() {
         notes.insert(0, format!("re-detected the beat grid of {} clip(s)", grids.len()));
     }
@@ -1167,7 +1205,12 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         .unwrap_or_default();
     let low = format!("{name} {}", about.to_lowercase());
     let rated = energy.contains_key(name);
-    let mut e = energy.get(name).copied().unwrap_or(0.5);
+    let cat = CATALOG.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_catalog.json")).unwrap_or_default()
+    });
+    // Unity and camera scenes can't be measured: the catalogue's 1-5 rating.
+    let cat_energy = cat.get(name).and_then(|c| c["energy"].as_f64()).map(|e| ((e - 1.0) / 4.0) as f32);
+    let mut e = energy.get(name).copied().or(cat_energy).unwrap_or(0.5);
     if ["laser", "festival", "rave", "strobe", "club"].iter().any(|k| low.contains(k)) {
         e = e.max(0.6);
     }
@@ -1177,9 +1220,6 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     ]
     .iter()
     .any(|k| low.contains(k));
-    let cat = CATALOG.get_or_init(|| {
-        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_catalog.json")).unwrap_or_default()
-    });
     let tags = TAGS.get_or_init(|| {
         dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_tags.json")).unwrap_or_default()
     });
@@ -2915,7 +2955,6 @@ mod tests {
         let cat = crate::packs::merged_json(&dir, "scene_catalog.json");
         let missing: Vec<String> = crate::packs::scene_names_all(&dir)
             .into_iter()
-            .filter(|s| !s.starts_with("unity_") && !s.starts_with("camera_"))
             .filter(|s| {
                 let e = &cat.get(s.as_str());
                 !e.is_some_and(|e| ["see", "mood", "colour"].iter().all(|k| e[*k].as_str().is_some_and(|v| !v.is_empty())))

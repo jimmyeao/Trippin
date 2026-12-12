@@ -390,8 +390,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `cargo test` fails until you add it, and on any tag outside the vocabulary.
   Styles (docs/design/looks-styles-packs.md) pick scene pools by these tags, so
   tag by what the scene looks and moves like, not by who made it.
-- **Scene catalogue:** every scene the AI builder can plan (not `unity_*` or
-  `camera_*`) also needs an entry in `shaders/scene_catalog.json` (a pack's in
+- **Scene catalogue:** every scene (Unity and camera ones too: the builder
+  plans `unity_*` while the engine is on and new enough, `camera_*` when a
+  camera is set; they carry a hand-set 1-5 `energy` there, since
+  `--snap-energy` can't measure them) also needs an entry in `shaders/scene_catalog.json` (a pack's in
   its own `scene_catalog.json`): `see` (what's on screen, the words a lyric
   could point at), `mood`, and `colour` ("palette ..." when the global
   palette colours it, else its fixed colours). `ai::scene_catalogue` sends it
@@ -408,6 +410,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   say it's sung (`ClipAnalysis::words`, `sung_hits`). LRCLIB line times can
   run seconds off in fast choruses (Money for Nothing), so a hand-timed show
   beats them.
+- **No dancer over video scenes:** `Renderer::scene_no_dancer` keeps the
+  dancer off every `video_*` scene (footage has its own people), and a
+  timeline with `dancers: false` (the editor's "Dancers" box) hides it for
+  the whole show while keeping its dancer cues; the AI builder then plans
+  none.
 - **Header tags** go in the first 8 lines: `// @heavy`, `// @bloom 0.7`,
   `// @tonemap agx`, `// @title Display Name` and `// @no-dancer`. The
   dancer overlay stays off scenes with their own figures: `@no-dancer` for
