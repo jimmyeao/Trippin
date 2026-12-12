@@ -774,6 +774,10 @@ pub fn build_show(
     if clips.is_empty() {
         return Err(anyhow!("no clips on the timeline"));
     }
+    // Look for downloaded clips now (the render loop scans only at start,
+    // and the command-line builder never did), so every downloaded video
+    // scene is offered.
+    crate::video::rescan();
     // Every scene that can play here: Unity shows while the engine is on
     // (and new enough for the show), camera scenes when a camera is set up,
     // video scenes once their clip is downloaded.
@@ -1355,6 +1359,8 @@ fn scene_blurb(src: &str) -> String {
     let mut text = String::new();
     for line in src.lines().take(8) {
         let Some(c) = line.trim().strip_prefix("//") else { break };
+        // `@title Display Name` takes the rest of its line.
+        let c = c.split("@title").next().unwrap_or(c);
         for w in c.split_whitespace() {
             // Header tags and their numeric arguments (`@bloom 0.9`).
             if w.starts_with('@')
