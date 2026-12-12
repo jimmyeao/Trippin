@@ -185,6 +185,13 @@ pub struct ClipAnalysis {
     pub beat_onsets: Vec<f32>,
 }
 
+/// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
+/// and how many values a second: what `lyrics::align` slides the lyrics on.
+pub fn vocal_curve(song: &crate::song::Song) -> (Vec<f32>, f64) {
+    let (rms, mid_share, _air, mid_flat) = band_frames(&song.mono, song.sr);
+    (vocal_envelope(&rms, &mid_share, &mid_flat), song.sr as f64 / HOP as f64)
+}
+
 /// Full analysis from decoded audio (`Song::load` result), measured on the
 /// grid `bpm` / `first_beat` — pass the timeline clip's grid, not the
 /// song's, so a grid nudged in the editor still lines the bars up with the

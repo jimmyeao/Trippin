@@ -41,6 +41,7 @@ mod hue;
 mod lights;
 mod link;
 mod looks;
+mod lyrics;
 mod config;
 mod dancer;
 mod director;
@@ -4307,6 +4308,11 @@ fn main() -> Result<()> {
         println!("{}", ai::analyze_file(std::path::Path::new(&p))?);
         return Ok(());
     }
+    // `--lyrics track.mp3`: find the track's lyrics (tags, then LRCLIB),
+    // place them on the file and print the lines with their bars.
+    if let Some(p) = arg_value(&args, "--lyrics") {
+        return lyrics_test(std::path::Path::new(&p));
+    }
     // `--beats track.mp3`: compare the autocorrelation grid with Beat This!
     // (downloads the model on first use) and time the inference.
     if let Some(p) = arg_value(&args, "--beats") {
@@ -4486,4 +4492,40 @@ fn remote_scene_controls(s: &config::Settings, on_air: &str) -> (String, Vec<ser
         return (config::titleize(on_air), rows);
     }
     (String::new(), Vec::new())
+}
+
+/// `--lyrics <track>`: what the AI show builder would get for this song.
+fn lyrics_test(path: &std::path::Path) -> Result<()> {
+    let meta = lyrics::track_meta(path);
+    println!("track: {} - {} [{}] {:.1} s", meta.artist, meta.title, meta.album, meta.duration);
+    let song = song::load(path)?;
+    let (env, fps) = ai::vocal_curve(&song);
+    let t0 = std::time::Instant::now();
+    let Some(ly) = lyrics::for_song(path, &env, fps, true)? else {
+        println!("no lyrics found");
+        return Ok(());
+    };
+    println!(
+        "source: {}  instrumental: {}  placed: {}  offset: {:+.2} s  prominence: {:.1}  ({} lines, {:.0} ms)",
+        ly.source,
+        ly.instrumental,
+        ly.placed,
+        ly.offset_s,
+        ly.fit,
+        ly.lines.len(),
+        t0.elapsed().as_secs_f64() * 1000.0
+    );
+    let bar = |t: f64| (t - song.first_beat) * song.bpm / 60.0 / 4.0;
+    if ly.lines.is_empty() {
+        println!("{}", ly.plain);
+    }
+    for l in &ly.lines {
+        let words: Vec<String> = l
+            .words
+            .iter()
+            .map(|w| format!("{}@{:.2}{}", w.text, w.t, if w.timed { "" } else { "~" }))
+            .collect();
+        println!("{:7.2}-{:7.2}  bar {:6.2}  {:<40}  {}", l.t0, l.t1, bar(l.t0), l.text, words.join(" "));
+    }
+    Ok(())
 }
