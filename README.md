@@ -364,7 +364,7 @@ dancer, as they are on screen right now. One tap recalls it.
   `gyro_core` (nested neon rings around a molten core), `wire_terrain`
   (a neon wireframe terrain flyover), `crystal_cave` (a jewelled cavern
   flythrough), `canyon_run` (sprinting through a winding lit canyon),
-  `bubble_room` (a room of floating orbs bobbing on the beat), `lattice`
+  `lattice`
   (an infinite
   glowing cube lattice), `arch_run` (a cathedral vault of arches) and
   `torus_dance` (a band-lit torus knot spinning centre-screen).
@@ -422,7 +422,7 @@ dancer, as they are on screen right now. One tap recalls it.
 - **Organic / atmospheric:** `nebula` (billowing deep-space gas),
   `caustics` (pool-light shimmer), `sunset_waves` (a retro sea under a
   striped sun, sea on the bottom third), `lightning`
-  (forked strikes that re-fire on onsets), `confetti` (tumbling bursts),
+  (forked strikes that re-fire on onsets),
   `ember_rise` (embers climbing off a fire pit), `fire_wall` (a rising wall
   of flame), `aurora_wave` (northern-light curtains overhead),
   `spiral_galaxy`, `tide_lines` (rolling light swells)
@@ -494,7 +494,6 @@ and AI-generated backdrops:
   the water.
 - `unity_chrome`: liquid-metal blobs in a softbox studio.
 - `unity_kaleido`: glass shards in a mirror chamber.
-- `unity_confetti`: cannons firing paper confetti that flutters down.
 - `unity_rain`: raindrops running down a window over a blurred neon street.
 - `unity_synthwave`: a neon terrain, sun and road.
 - `unity_neon_portals`: neon tube archways mirrored in a wet floor.
