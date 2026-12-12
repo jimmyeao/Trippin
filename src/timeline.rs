@@ -146,6 +146,18 @@ pub enum CueKind {
     /// The lens & film finish for the show from here on (latches); it wins
     /// over the global and per-scene finishes until the show ends.
     Finish(crate::config::Finish),
+    /// How scene changes from here move (latches): a cut, a dissolve, a
+    /// zoom through, a whip pan or a white flash.
+    Transition(Transition),
+    /// Echo trails for the block's span, building from a third of `amount`
+    /// to all of it by the block's end (a build into a drop).
+    Echo(f32),
+    /// An accent overlay (`shaders/accents/<name>.wgsl`) over the scene for
+    /// the block's span.
+    Accent(String),
+    /// Scene speed for the block's span: from 1x at its start to `x` at its
+    /// end (a build), back to 1x after it.
+    Drive(f32),
     /// Show a text overlay (lane 0/1 chooses which of the two text tracks).
     Text(crate::text::TextSpec),
     /// Internal: fired when a Text block's end passes — fades that lane out.
@@ -173,6 +185,10 @@ impl CueKind {
             Self::FxAuto(_) => "Auto FX",
             Self::Palette(_) => "Palette",
             Self::Finish(_) => "Finish",
+            Self::Transition(_) => "Transition",
+            Self::Echo(_) => "Echo",
+            Self::Accent(_) => "Accent",
+            Self::Drive(_) => "Drive",
             Self::Text(_) => "Text",
             Self::TextOff(_) => "Text off",
         }
@@ -190,13 +206,14 @@ impl CueKind {
             | Self::Look(_)
             | Self::Trails(_)
             | Self::Canon(_) => 1,
-            Self::Fx(_) | Self::FxAuto(_) => 2,
+            Self::Fx(_) | Self::FxAuto(_) | Self::Echo(_) | Self::Accent(_) | Self::Drive(_) => 2,
             Self::Mode(_)
             | Self::Blackout(_)
             | Self::Strobe(_)
             | Self::FadeOut
             | Self::Palette(_)
-            | Self::Finish(_) => 3,
+            | Self::Finish(_)
+            | Self::Transition(_) => 3,
             Self::Text(s) => 4 + (s.lane as usize % crate::text::TEXT_SLOTS),
             Self::TextOff(lane) => 4 + (*lane as usize % crate::text::TEXT_SLOTS),
         }
@@ -236,10 +253,77 @@ impl CueKind {
             },
             Self::Palette(n) => format!("palette {n}"),
             Self::Finish(f) => format!("finish {}", f.describe()),
+            Self::Transition(t) => format!("transition {}", t.name()),
+            Self::Echo(a) => format!("echo {a:.1}"),
+            Self::Accent(n) => format!("accent {n}"),
+            Self::Drive(x) => format!("drive {x:.1}x"),
             Self::Text(s) => format!("\"{}\"", s.text),
             _ => self.label().to_lowercase(),
         }
     }
+}
+
+/// How a show's scene changes move (`CueKind::Transition`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transition {
+    #[default]
+    Cut,
+    /// The old scene fades out over the new one (~2 beats).
+    Dissolve,
+    /// The old scene rushes at the camera and opens (~1 beat).
+    Zoom,
+    /// The old scene slides off sideways, motion-blurred (~3/4 beat).
+    Whip,
+    /// A white flash on the cut.
+    Flash,
+}
+
+impl Transition {
+    pub const ALL: [Transition; 5] = [Self::Cut, Self::Dissolve, Self::Zoom, Self::Whip, Self::Flash];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cut => "cut",
+            Self::Dissolve => "dissolve",
+            Self::Zoom => "zoom",
+            Self::Whip => "whip",
+            Self::Flash => "flash",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Self> {
+        let n = n.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|t| t.name() == n).or(match n.as_str() {
+            "fade" | "crossfade" | "xfade" => Some(Self::Dissolve),
+            "zoom_through" | "zoom through" => Some(Self::Zoom),
+            "whip_pan" | "whip pan" | "pan" => Some(Self::Whip),
+            "hard" | "none" => Some(Self::Cut),
+            _ => None,
+        })
+    }
+
+    /// The renderer's kind (`start_transition`) and length in beats; `None`
+    /// for a cut or a flash (the flash is the director's cut flash).
+    pub fn render(self) -> Option<(u32, f32)> {
+        match self {
+            Self::Dissolve => Some((1, 2.0)),
+            Self::Zoom => Some((2, 1.0)),
+            Self::Whip => Some((3, 0.75)),
+            Self::Cut | Self::Flash => None,
+        }
+    }
+}
+
+/// A show's effects at the playhead (`Timeline::show_fx_at`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowFx {
+    pub transition: Transition,
+    /// Echo amount and how far through its block.
+    pub echo: Option<(f32, f32)>,
+    pub accent: Option<String>,
+    /// Drive target and how far through its block.
+    pub drive: Option<(f32, f32)>,
 }
 
 /// What a hotkey/UI action becomes when recorded into the timeline.
@@ -527,6 +611,8 @@ impl Timeline {
                 CueKind::FxAuto(b) => st.fx_auto = b,
                 CueKind::Palette(n) => st.palette = Some(n),
                 CueKind::Finish(f) => st.finish = Some(f),
+                // Positional: read per frame (`show_fx_at`), no folded state.
+                CueKind::Transition(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {}
                 CueKind::Text(spec) => {
                     let lane = spec.lane as usize % crate::text::TEXT_SLOTS;
                     st.text[lane] = Some(spec);
@@ -537,6 +623,37 @@ impl Timeline {
             }
         }
         st
+    }
+
+    /// The show's effects at global time `t`: the latched transition style,
+    /// and the echo, accent and drive blocks under the playhead with how far
+    /// through each it is (0..1). Read every frame while a show plays, so a
+    /// seek lands right without folding state.
+    pub fn show_fx_at(&self, t: f64) -> ShowFx {
+        let mut fx = ShowFx::default();
+        let mut trans_at = f64::NEG_INFINITY;
+        for c in &self.cues {
+            let Some(s) = self.cue_time(c) else { continue };
+            if let CueKind::Transition(k) = &c.kind {
+                if s <= t && s >= trans_at {
+                    trans_at = s;
+                    fx.transition = *k;
+                }
+                continue;
+            }
+            let Some(e) = self.cue_end_s(c) else { continue };
+            if t < s || t >= e {
+                continue;
+            }
+            let p = ((t - s) / (e - s).max(0.05)).clamp(0.0, 1.0) as f32;
+            match &c.kind {
+                CueKind::Echo(a) => fx.echo = Some((*a, p)),
+                CueKind::Accent(n) => fx.accent = Some(n.clone()),
+                CueKind::Drive(x) => fx.drive = Some((*x, p)),
+                _ => {}
+            }
+        }
+        fx
     }
 
     /// Re-index cues after a clip is removed (indices above shift down).
@@ -1059,6 +1176,44 @@ fn correlate(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn show_fx_follow_the_playhead() {
+        let mut tl = Timeline::default();
+        tl.clips.push(Clip {
+            song: "x.mp3".into(),
+            name: "x".into(),
+            offset_s: 0.0,
+            bpm: 120.0,
+            first_beat: 0.0,
+            duration_s: 60.0,
+            onsets: vec![],
+            onset_fps: 0.0,
+            overview: vec![],
+            lyrics_shift_s: 0.0,
+        });
+        let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
+        tl.cues = vec![
+            cue(0.0, 4.0, CueKind::Transition(Transition::Dissolve)),
+            cue(16.0, 4.0, CueKind::Transition(Transition::Zoom)),
+            cue(8.0, 8.0, CueKind::Echo(0.8)),
+            cue(8.0, 8.0, CueKind::Drive(1.5)),
+            cue(20.0, 4.0, CueKind::Accent("embers".into())),
+        ];
+        // 2 beats a second: beat 12 is 6 s, halfway through the echo block.
+        let f = tl.show_fx_at(6.0);
+        assert_eq!(f.transition, Transition::Dissolve);
+        assert_eq!(f.echo, Some((0.8, 0.5)));
+        assert_eq!(f.drive, Some((1.5, 0.5)));
+        assert_eq!(f.accent, None);
+        let f = tl.show_fx_at(10.5);
+        assert_eq!(f.transition, Transition::Zoom);
+        assert_eq!((f.echo, f.accent.as_deref()), (None, Some("embers")));
+        // The latch holds after its block; seeking back undoes it.
+        assert_eq!(tl.show_fx_at(30.0).transition, Transition::Zoom);
+        assert_eq!(tl.show_fx_at(1.0).transition, Transition::Dissolve);
+    }
+
     use super::*;
 
     fn clip(offset: f64) -> Clip {

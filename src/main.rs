@@ -463,6 +463,8 @@ fn fire_cue(
         CueKind::Finish(f) => *lock(&SHOW_FINISH) = Some(*f),
         // The ramp is positional — applied per frame to `master` below.
         CueKind::FadeOut => {}
+        // Positional too: read per frame through `Timeline::show_fx_at`.
+        CueKind::Transition(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {}
         CueKind::Fx(f) => {
             s.fx_auto = false;
             s.fx = *f;
@@ -737,6 +739,13 @@ fn render_loop(
     let mut master = 1.0f32;
     // Progress through the covering `FadeOut` cue's block, or -1.
     let mut fade_p = -1.0f32;
+    // The playing show's transition style and its echo/accent/drive blocks.
+    let mut show_fx = timeline::ShowFx::default();
+    let mut drive_now = 1.0f32;
+    let mut trans_scene = usize::MAX;
+    // Dev aid: TRIPPIN_TRANS_TEST=<cut|dissolve|zoom|whip|flash> moves every
+    // scene change that way, show or not (to look at a transition).
+    let trans_test = std::env::var("TRIPPIN_TRANS_TEST").ok().and_then(|n| timeline::Transition::from_name(&n));
     // The playing show has its dancers switched off (Timeline::dancers).
     let mut show_no_dancers: bool;
     // `palette = "auto"` mood matcher (palettes::Auto).
@@ -1456,6 +1465,7 @@ fn render_loop(
                     new_fired = t;
                     show_no_dancers = !doc.dancers;
                 }
+                show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
                 fade_p = doc
                     .cues
                     .iter()
@@ -1749,10 +1759,38 @@ fn render_loop(
         // is off in Manual and with the setting off. Timeline shows have
         // their own switch (`accent_shows`) and roll on each scene change.
         let in_show = player.is_some();
+        // A show's transition style moves its scene changes.
+        if dir.scene != trans_scene {
+            if (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
+                let beat_s = 60.0 / f.bpm.max(60.0);
+                match trans_test.unwrap_or(show_fx.transition) {
+                    timeline::Transition::Flash => dir.flash = 1.0,
+                    t => {
+                        if let Some((kind, beats)) = t.render() {
+                            r.start_transition(kind, beats * beat_s);
+                        }
+                    }
+                }
+            }
+            trans_scene = dir.scene;
+        }
         let accents_on = if in_show { s.accent_shows } else { s.accent_auto && s.mode != Mode::Manual };
         let show_cut = in_show && dir.scene != accent_scene;
         accent_scene = dir.scene;
-        if !accents_on || f.calm > 0.7 {
+        let show_accent = show_fx.accent.as_deref().filter(|_| in_show).and_then(|n| r.accent_index(n));
+        if let Some(i) = show_accent {
+            // A show's Accent cue: over anything a light overlay suits.
+            let base = r.scene_name(dir.scene);
+            let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
+                && !base.starts_with("unity_")
+                && !base.starts_with("video_")
+                && !crate::ai::scene_meta(base).flight;
+            if base_ok {
+                accent_layer.force(i);
+            } else {
+                accent_layer.clear();
+            }
+        } else if !accents_on || f.calm > 0.7 {
             accent_layer.clear();
         } else if ev.cut || show_cut {
             let base = r.scene_name(dir.scene);
@@ -1763,7 +1801,8 @@ fn render_loop(
             let (roll, pick) = (dir.rand(), dir.rand());
             accent_layer.on_cut(r.accent_count(), base_ok, f.calm < 0.3, roll, pick);
         }
-        r.set_accent(accent_layer.tick(dt, s.accent_amt.clamp(0.0, 1.0)));
+        let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
+        r.set_accent(accent_layer.tick(dt, acc_amt.clamp(0.0, 1.0)));
         // Echo trails: Auto rolls on each cut and holds through breakdowns.
         if ev.cut {
             echo_fx.on_cut(dir.rand());
@@ -1782,7 +1821,13 @@ fn render_loop(
                 echo_mode = Tristate::On;
             }
         }
-        let echo_now = echo_fx.tick(dt, echo_mode, s.echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
+        // A show's Echo cue: builds from a third to its amount across the block.
+        let mut echo_amt = s.echo_amt;
+        if let (Some((a, p)), true) = (show_fx.echo, in_show) {
+            echo_mode = Tristate::On;
+            echo_amt = a * (0.35 + 0.65 * p);
+        }
+        let echo_now = echo_fx.tick(dt, echo_mode, echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
         r.set_echo(echo_now);
         // The lens and film finish (glare, flare, rays, dispersion, film,
         // leaks, glitch): off in transparent mode by the shaders themselves.
@@ -1799,7 +1844,14 @@ fn render_loop(
 
         // Tempo changes ease in; position only ever moves forward smoothly.
         flow_bpm += (f.bpm - flow_bpm) * (dt * 1.5).min(1.0);
-        let speed_target = 1.0 - 0.45 * f.calm;
+        // A show's Drive cue: scenes speed up across the block (a build),
+        // easing back after it.
+        let drive_target = match show_fx.drive {
+            Some((x, p)) if player.is_some() => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            _ => 1.0,
+        };
+        drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
+        let speed_target = (1.0 - 0.45 * f.calm) * drive_now;
         flow_speed += (speed_target - flow_speed) * (dt * 0.8).min(1.0);
         flow = (flow + dt as f64 * flow_bpm as f64 / 60.0 * flow_speed as f64) % 4096.0;
         // Energy clocks: whole mix, bass, mid, high (mid-high folds into
@@ -1812,7 +1864,8 @@ fn render_loop(
         for i in 0..4 {
             let target = if f.silent { 0.0 } else { src[i] };
             clock_lvl[i] += (target - clock_lvl[i]) * k;
-            let rate = crate::audio::clock_rate(clock_lvl[i], flow_bpm);
+            // Drive pushes the clocks too, never past the race cap.
+            let rate = (crate::audio::clock_rate(clock_lvl[i], flow_bpm) * drive_now).min(4.5 * 60.0 / flow_bpm.max(60.0));
             clock4[i] = (clock4[i] + dt as f64 * flow_bpm as f64 / 60.0 * rate as f64) % 4096.0;
         }
         let target = if blackout { 0.0 } else { 1.0 };
@@ -3994,6 +4047,7 @@ fn check_shaders() -> Result<()> {
     paths.push(dir.join("overlay.wgsl"));
     paths.push(dir.join("accent.wgsl"));
     paths.push(dir.join("echo.wgsl"));
+    paths.push(dir.join("trans.wgsl"));
     paths.push(dir.join("lens.wgsl"));
     paths.extend(render::accent_files(&dir));
     let mut bad = 0;

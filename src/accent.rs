@@ -38,6 +38,14 @@ impl Accent {
         }
     }
 
+    /// A show's Accent cue: this overlay, now (eased in by `tick`).
+    pub fn force(&mut self, idx: usize) {
+        self.want = Some(idx);
+        if self.show != Some(idx) {
+            self.show = Some(idx);
+        }
+    }
+
     /// Fade the accent out (a breakdown, Manual mode, a timeline show, the
     /// setting off).
     pub fn clear(&mut self) {
@@ -55,6 +63,35 @@ impl Accent {
         }
         self.show.map(|i| (i, self.amt))
     }
+}
+
+/// Every overlay's name (file stem) and what it is (the first line of its
+/// header comment), for the editor and the AI show builder.
+pub fn catalogue() -> Vec<(String, String)> {
+    static CAT: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    CAT.get_or_init(read_catalogue).clone()
+}
+
+fn read_catalogue() -> Vec<(String, String)> {
+    let Ok(dir) = crate::render::find_shader_dir() else { return Vec::new() };
+    crate::render::accent_files(&dir)
+        .into_iter()
+        .filter_map(|p| {
+            let name = p.file_stem()?.to_string_lossy().to_string();
+            let src = std::fs::read_to_string(&p).unwrap_or_default();
+            let about = src
+                .lines()
+                .take_while(|l| l.starts_with("//"))
+                .map(|l| l.trim_start_matches('/').trim())
+                .filter(|l| !l.starts_with('@') && !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let about = about.split(". ").next().unwrap_or("").trim_end_matches('.');
+            // "Bokeh (accent layer): big, soft…": the name is already given.
+            let about = about.split_once("): ").map_or(about, |(_, rest)| rest).to_string();
+            Some((name, about))
+        })
+        .collect()
 }
 
 #[cfg(test)]

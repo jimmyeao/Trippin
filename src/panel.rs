@@ -4098,7 +4098,10 @@ pub(crate) fn cue_color(k: &CueKind) -> egui::Color32 {
     // Colour = the lane the block lives on, so the strip reads at a glance.
     match k {
         CueKind::Scene(_) | CueKind::NextScene | CueKind::PrevScene => t::LANE_SCENE,
-        CueKind::Fx(_) | CueKind::FxAuto(_) => t::LANE_FX,
+        CueKind::Fx(_) | CueKind::FxAuto(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {
+            t::LANE_FX
+        }
+        CueKind::Transition(_) => t::LANE_SHOW,
         CueKind::Dancer(_)
         | CueKind::Clip(_)
         | CueKind::NextClip
@@ -4237,6 +4240,19 @@ pub(crate) fn cue_param_ui(
                 }
             }
             changed
+        }
+        CueKind::Transition(tr) => {
+            let mut changed = false;
+            for v in crate::timeline::Transition::ALL {
+                changed |= ui.selectable_value(tr, v, v.name()).changed();
+            }
+            changed
+        }
+        CueKind::Echo(a) => ui.add(egui::Slider::new(a, 0.1..=1.0).text("amount")).changed(),
+        CueKind::Drive(x) => ui.add(egui::Slider::new(x, 1.0..=1.8).text("speed at the end")).changed(),
+        CueKind::Accent(n) => {
+            let opts: Vec<String> = crate::accent::catalogue().into_iter().map(|(n, _)| n).collect();
+            pick_str(ui, id.with("acc"), n, &opts)
         }
         CueKind::Text(spec) => {
             use crate::text::{TextAnim, TextPos, TextStyle};

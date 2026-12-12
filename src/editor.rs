@@ -951,6 +951,22 @@ impl Editor {
                                         cmd.push(UiCommand::FireCue(kind));
                                     }
                                 }
+                                // Show moves: how scenes change, and builds.
+                                t::section_label(ui, "transitions & builds");
+                                let mut moves: Vec<(String, CueKind)> = crate::timeline::Transition::ALL
+                                    .into_iter()
+                                    .map(|t| (format!("transition: {}", t.name()), CueKind::Transition(t)))
+                                    .collect();
+                                moves.push(("echo build".into(), CueKind::Echo(0.7)));
+                                moves.push(("drive (speed up)".into(), CueKind::Drive(1.5)));
+                                for (n, _) in crate::accent::catalogue() {
+                                    moves.push((format!("accent: {n}"), CueKind::Accent(n)));
+                                }
+                                for (lbl, kind) in moves.into_iter().filter(|(l, _)| show(l)) {
+                                    if lib_item(ui, &lbl, &kind, None, &mut cmd, hover_lib) {
+                                        cmd.push(UiCommand::FireCue(kind));
+                                    }
+                                }
                                 t::section_label(ui, "lens & film finish");
                                 for (name, f) in crate::config::Finish::PRESETS
                                     .into_iter()
