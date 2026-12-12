@@ -22,8 +22,11 @@ pub struct Song {
     pub name: String,
     pub path: PathBuf,
     pub sr: u32,
-    /// Mono mix, source sample rate.
+    /// Mono mix, source sample rate (analysis).
     pub mono: Arc<Vec<f32>>,
+    /// Interleaved stereo (L, R) for playback, source rate, 16-bit to halve
+    /// the memory (a mono file is copied to both sides).
+    pub stereo: Arc<Vec<i16>>,
     pub duration: f64,
     pub bpm: f64,
     /// Seconds where the beat grid starts (the "one" nearest t=0).
@@ -47,7 +50,7 @@ pub fn is_audio_file(p: &Path) -> bool {
 }
 
 pub fn load(path: &Path) -> Result<Song> {
-    let (mono, sr) = decode(path)?;
+    let (mono, stereo, sr) = decode_full(path)?;
     if mono.len() < FFT_SIZE * 2 {
         return Err(anyhow!("too short to analyse"));
     }
@@ -84,6 +87,7 @@ pub fn load(path: &Path) -> Result<Song> {
         path: path.to_path_buf(),
         sr,
         mono: Arc::new(mono),
+        stereo: Arc::new(stereo),
         duration,
         bpm,
         first_beat,
@@ -94,6 +98,11 @@ pub fn load(path: &Path) -> Result<Song> {
 }
 
 pub(crate) fn decode(path: &Path) -> Result<(Vec<f32>, u32)> {
+    decode_full(path).map(|(m, _, sr)| (m, sr))
+}
+
+/// Mono (for analysis) and interleaved 16-bit stereo (for playback).
+fn decode_full(path: &Path) -> Result<(Vec<f32>, Vec<i16>, u32)> {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::errors::Error as SymphoniaError;
     use symphonia::core::formats::probe::Hint;
@@ -130,6 +139,8 @@ pub(crate) fn decode(path: &Path) -> Result<(Vec<f32>, u32)> {
         .context("unsupported codec")?;
 
     let mut mono = Vec::new();
+    let mut stereo: Vec<i16> = Vec::new();
+    let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
     let mut sr = 0u32;
     let mut interleaved = Vec::new();
     loop {
@@ -157,12 +168,16 @@ pub(crate) fn decode(path: &Path) -> Result<(Vec<f32>, u32)> {
         decoded.copy_to_vec_interleaved::<f32>(&mut interleaved);
         for frame in interleaved.chunks(channels) {
             mono.push(frame.iter().sum::<f32>() / channels as f32);
+            let l = frame[0];
+            let r = frame.get(1).copied().unwrap_or(l);
+            stereo.push(q(l));
+            stereo.push(q(r));
         }
     }
     if sr == 0 || mono.is_empty() {
         return Err(anyhow!("no decodable audio"));
     }
-    Ok((mono, sr))
+    Ok((mono, stereo, sr))
 }
 
 /// The same log spectral-flux the live analyser computes — the live-match
@@ -363,6 +378,95 @@ fn sample_at(regions: &[Region], t: f64) -> f32 {
             + m.get(i + 1).copied().unwrap_or(0.0) * f;
     }
     0.0
+}
+
+/// A windowed-sinc resampling kernel for one source -> device rate pair:
+/// `TAPS` taps at `PHASES` fractional positions, interpolated between
+/// phases. Playback used a straight line between neighbouring samples,
+/// which dulled the highs and aliased (owner: "the quality of audio is
+/// poor").
+struct Kernel {
+    table: Vec<f32>,
+}
+
+const TAPS: usize = 32;
+const PHASES: usize = 256;
+
+impl Kernel {
+    fn new(src_rate: f64, out_rate: f64) -> Kernel {
+        // Cutoff just under the lower Nyquist (anti-aliasing when the
+        // device runs slower than the file).
+        let fc = (out_rate / src_rate).min(1.0) * 0.96;
+        let half = (TAPS / 2) as f64;
+        let mut table = vec![0.0f32; (PHASES + 1) * TAPS];
+        for p in 0..=PHASES {
+            let frac = p as f64 / PHASES as f64;
+            let row = &mut table[p * TAPS..(p + 1) * TAPS];
+            let mut sum = 0.0;
+            for (k, h) in row.iter_mut().enumerate() {
+                // Tap k reads sample i - (half - 1) + k; it sits d samples
+                // from the read point i + frac.
+                let d = k as f64 - (half - 1.0) - frac;
+                let x = std::f64::consts::PI * fc * d;
+                let sinc = if x.abs() < 1e-9 { 1.0 } else { x.sin() / x };
+                // Blackman-Harris over +-half.
+                let w = if d.abs() >= half {
+                    0.0
+                } else {
+                    let a = std::f64::consts::PI * d / half;
+                    0.35875 + 0.48829 * a.cos() + 0.14128 * (2.0 * a).cos() + 0.01168 * (3.0 * a).cos()
+                };
+                let v = fc * sinc * w;
+                *h = v as f32;
+                sum += v;
+            }
+            for h in row.iter_mut() {
+                *h = (*h as f64 / sum) as f32;
+            }
+        }
+        Kernel { table }
+    }
+
+    /// The stereo frame at fractional source position `pos`.
+    fn frame(&self, st: &[i16], pos: f64) -> (f32, f32) {
+        let i = pos.floor() as i64;
+        let fp = (pos - i as f64) * PHASES as f64;
+        let p = (fp as usize).min(PHASES - 1);
+        let t = (fp - p as f64) as f32;
+        let (r0, r1) = (&self.table[p * TAPS..(p + 1) * TAPS], &self.table[(p + 1) * TAPS..(p + 2) * TAPS]);
+        let first = i - (TAPS as i64 / 2 - 1);
+        let frames = (st.len() / 2) as i64;
+        let (mut l, mut r) = (0.0f32, 0.0f32);
+        for k in 0..TAPS {
+            let j = first + k as i64;
+            if j < 0 || j >= frames {
+                continue;
+            }
+            let h = r0[k] + (r1[k] - r0[k]) * t;
+            l += st[j as usize * 2] as f32 * h;
+            r += st[j as usize * 2 + 1] as f32 * h;
+        }
+        (l / 32768.0, r / 32768.0)
+    }
+}
+
+/// Global seconds -> the stereo frame to play, resampled to the device.
+fn play_frame(regions: &[Region], kernels: &[(u32, Kernel)], t: f64) -> (f32, f32) {
+    for r in regions {
+        let local = t - r.offset_s;
+        if local < 0.0 {
+            break;
+        }
+        if local >= r.song.duration {
+            continue;
+        }
+        let Some((_, k)) = kernels.iter().find(|(sr, _)| *sr == r.song.sr) else {
+            let s = sample_at(std::slice::from_ref(r), t);
+            return (s, s);
+        };
+        return k.frame(&r.song.stereo, local * r.song.sr as f64);
+    }
+    (0.0, 0.0)
 }
 
 /// Plays a timeline's clip regions: a cpal output stream reads the regions
@@ -586,6 +690,13 @@ where
     let mut pos = f64::from_bits(seek_s.load(Ordering::Relaxed)).max(0.0) * rate;
     let mut seen_seek = seek_gen.load(Ordering::Relaxed);
     let total_frames = total_s * rate;
+    // One kernel per source rate on the timeline.
+    let mut kernels: Vec<(u32, Kernel)> = Vec::new();
+    for r in regions.iter() {
+        if !kernels.iter().any(|(sr, _)| *sr == r.song.sr) {
+            kernels.push((r.song.sr, Kernel::new(r.song.sr as f64, rate)));
+        }
+    }
     let stream = dev.build_output_stream::<T, _, _>(
         config.clone(),
         move |data: &mut [T], _| {
@@ -596,13 +707,21 @@ where
             }
             let on = playing.load(Ordering::Relaxed);
             for out in data.chunks_mut(channels) {
-                let s = if on && pos < total_frames {
-                    sample_at(&regions, pos / rate)
+                let (l, r) = if on && pos < total_frames {
+                    play_frame(&regions, &kernels, pos / rate)
                 } else {
-                    0.0
+                    (0.0, 0.0)
                 };
-                for o in out.iter_mut() {
-                    *o = T::from_sample(s);
+                match out.len() {
+                    1 => out[0] = T::from_sample(0.5 * (l + r)),
+                    _ => {
+                        out[0] = T::from_sample(l);
+                        out[1] = T::from_sample(r);
+                        // Any further channels (surround) stay silent.
+                        for o in out.iter_mut().skip(2) {
+                            *o = T::from_sample(0.0f32);
+                        }
+                    }
                 }
                 if on {
                     pos += 1.0;
@@ -624,6 +743,34 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The resampler passes a tone at the right level and keeps it clean:
+    /// a 10 kHz sine at 44.1 kHz played at 48 kHz, compared with the exact
+    /// sine at the output times. The old linear interpolation was ~-35 dB
+    /// here; the sinc kernel must be well under -60 dB.
+    #[test]
+    fn resampler_is_clean() {
+        let (src, out) = (44100.0, 48000.0);
+        let f = 10000.0;
+        let st: Vec<i16> = (0..44100)
+            .flat_map(|n| {
+                let v = ((2.0 * std::f64::consts::PI * f * n as f64 / src).sin() * 0.5 * 32767.0).round() as i16;
+                [v, v]
+            })
+            .collect();
+        let k = Kernel::new(src, out);
+        let (mut err, mut sig) = (0.0f64, 0.0f64);
+        for m in 4800..9600 {
+            let t = m as f64 / out;
+            let want = 0.5 * (2.0 * std::f64::consts::PI * f * t).sin();
+            let (l, r) = k.frame(&st, t * src);
+            assert_eq!(l, r);
+            err += (l as f64 - want).powi(2);
+            sig += want * want;
+        }
+        let db = 10.0 * (err / sig).log10();
+        assert!(db < -60.0, "error {db:.1} dB");
+    }
 
     /// A click track: a short bright burst every beat, quiet bed otherwise.
     /// Deterministic tempo should recover the BPM almost exactly.
