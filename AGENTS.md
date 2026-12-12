@@ -118,9 +118,10 @@ overlays.
 - **Add scenes; don't replace them.** Removing or reworking a scene is the
   owner's call.
 - **Removed or disliked scenes; don't bring them back:** event_horizon,
-  volcano and wave_lines; the Unity shows orbit_foundry, terrain, sparks,
+  volcano, wave_lines, confetti and bubble_room ("looks cheap"); the Unity shows orbit_foundry, terrain, sparks,
   bokeh, speaker ("does nothing"), stylus ("rubbish"), vortex, controller
-  ("too basic", cdj covers it), gold, highlands, paint, pool and scope.
+  ("too basic", cdj covers it), gold, highlands, paint, pool, scope and
+  confetti (its stub is gone from Trippin; the engine still carries the show).
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and
@@ -377,7 +378,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 | `src/packs.rs`, `packs/`, `tools/pack_build.py` | Effects packs: scenes shipped apart from the app (`pack.json`, `scenes/`, `videos/`, `scene_tags.json`, `scene_energy.json`), installed to `<data dir>/packs/<id>` (or `Settings::packs_dir`, a "Trippin Packs" folder the user picked, e.g. on another drive: `packs::move_packs` copies every pack there before deleting the old copies; the default folder is always scanned too) from the catalog or a `.trippinpack` file. Dev builds also read the repo's `packs/` (videos git-ignored; `TRIPPIN_NO_DEV_PACKS=1` hides them). Every scene lister goes through `packs::scene_files`/`scene_names`; tags and energy through `packs::merged_json`. |
 | `src/video.rs`, `tools/video_pack.py` | Video clip scenes (`video_<clip>.wgsl`, all in packs). Clips are packed offline into `.tvid` (JPEG frames + index; no codec at runtime) and read from each loaded pack's `videos/` or `TRIPPIN_VIDEOS`. A decoder thread feeds two stacked frames into `vid_tex` (binding 9); `vid()` / `vid_cam()` / `vid_streak()` / `vid_grade()` in common.wgsl blend and shape them. |
 | `src/showparams.rs` | Per-show controls for the `unity_*` shows (sidebar card): built-in Speed (clocks in `link.rs`, camera in the engine), Reactivity (engine-side, `TrippinLink.ApplyReact`) and Brightness/Saturation/Hue (`ext_look` on the returned frame, `Uniforms::look4`), plus `[TrippinParam]` knobs from the engine's manifest (`-trippinParams`). |
-| `src/engine.rs`, `src/link.rs`, `unity/` | Unity engine (shows `unity_stage`, `unity_crystals`, `unity_flow`, `unity_leviathan`, `unity_sculpture`, `unity_colossus`, `unity_tidal_cathedral`, `unity_lightstorm`, `unity_prism`, `unity_aurora`, `unity_basscore`, `unity_pillars`, `unity_helix`, `unity_tesseract`, `unity_polyhedra`, `unity_knot`, `unity_gyroscope`, `unity_lattice`, `unity_pendulum`, `unity_spectrum`, `unity_eclipse`, `unity_lightrain`, `unity_warp`, `unity_ledwall`, `unity_fountain`, `unity_galaxy`, `unity_nebula`, `unity_ocean`, `unity_chladni`, `unity_tunnel`, `unity_orb`, `unity_radar`, `unity_djbot`, `unity_robot_rave`, `unity_assembly`, `unity_robot_club`, `unity_robot_band`, `unity_dj_battle`, `unity_coaster`, `unity_fluid`, `unity_murmuration`, `unity_ribbons`, `unity_bloom`, `unity_marble`, and the HQ shows `unity_fireworks`, `unity_chrome`, `unity_kaleido`, `unity_confetti`, `unity_rain`, `unity_synthwave`, `unity_neon_portals`, `unity_fire`, `unity_ink`, `unity_fireflies`, `unity_winter`, `unity_bubbles`, `unity_halloween`, `unity_meteors`, `unity_lava`, `unity_jellyfish`, `unity_decks`, `unity_cdj`, `unity_movingheads`, `unity_groovebox`, `unity_lasers`, `unity_kinetic`, `unity_mirrors`, `unity_pixelbars`, `unity_fibres` (the last three before marble need engine v17, marble v18, the HQ shows v19, the gear shows from decks to lasers on v20, kinetic to fibres on v21: `engine::scene_supported`); any `unity_*` scene is gated on live frames and hidden from the AI builder). `engine.rs` launches the player headless and supervises it; frames come back through a memory-mapped file (seqlock, top row first) into `gfx::Statics::ext` (binding 8 `ext_tex`); `link.rs` sends the show state over UDP. Cross-platform, nothing to start by hand. See `unity/README.md`. |
+| `src/engine.rs`, `src/link.rs`, `unity/` | Unity engine (shows `unity_stage`, `unity_crystals`, `unity_flow`, `unity_leviathan`, `unity_sculpture`, `unity_colossus`, `unity_tidal_cathedral`, `unity_lightstorm`, `unity_prism`, `unity_aurora`, `unity_basscore`, `unity_pillars`, `unity_helix`, `unity_tesseract`, `unity_polyhedra`, `unity_knot`, `unity_gyroscope`, `unity_lattice`, `unity_pendulum`, `unity_spectrum`, `unity_eclipse`, `unity_lightrain`, `unity_warp`, `unity_ledwall`, `unity_fountain`, `unity_galaxy`, `unity_nebula`, `unity_ocean`, `unity_chladni`, `unity_tunnel`, `unity_orb`, `unity_radar`, `unity_djbot`, `unity_robot_rave`, `unity_assembly`, `unity_robot_club`, `unity_robot_band`, `unity_dj_battle`, `unity_coaster`, `unity_fluid`, `unity_murmuration`, `unity_ribbons`, `unity_bloom`, `unity_marble`, and the HQ shows `unity_fireworks`, `unity_chrome`, `unity_kaleido`, `unity_rain`, `unity_synthwave`, `unity_neon_portals`, `unity_fire`, `unity_ink`, `unity_fireflies`, `unity_winter`, `unity_bubbles`, `unity_halloween`, `unity_meteors`, `unity_lava`, `unity_jellyfish`, `unity_decks`, `unity_cdj`, `unity_movingheads`, `unity_groovebox`, `unity_lasers`, `unity_kinetic`, `unity_mirrors`, `unity_pixelbars`, `unity_fibres` (the last three before marble need engine v17, marble v18, the HQ shows v19, the gear shows from decks to lasers on v20, kinetic to fibres on v21: `engine::scene_supported`); any `unity_*` scene is gated on live frames and hidden from the AI builder). `engine.rs` launches the player headless and supervises it; frames come back through a memory-mapped file (seqlock, top row first) into `gfx::Statics::ext` (binding 8 `ext_tex`); `link.rs` sends the show state over UDP. Cross-platform, nothing to start by hand. See `unity/README.md`. |
 | `tools/*.py` | Offline pipelines: mocap and stock video to dancer clips, and so on. |
 
 ## 6. Writing a scene
@@ -1153,6 +1154,19 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   the Trippin logo (`gfx::app_logo`), only when that choice changes.
   `--snap-logo <image>` for snaps. A new group(0) bind group must pass
   `FrameRes::logo`.
+- **Text cues are signed distance fields** (`text::rasterize_sdf`, 160 px,
+  `SDF_SPREAD` 28 = `SPREAD` in text.wgsl): a 96 px coverage mask
+  stretched to a third of the frame was soft and blotchy (owner: "poor
+  quality"). The shader antialiases from the quad's on-screen size and
+  draws every style's rim, halo and the dark shadow behind from the field.
+  The field's wider margin is compensated in the quad (`TextState::grow`,
+  `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
+  `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
+  thumbnails and the title texture.
+- **AI text lands where it's sung:** any plan text whose words are a run
+  of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
+  bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
+  singer.
 - **Text effects** (`TextFx`, `text.wgsl`): punch/shake/strobe/bounce/
   shatter use the slot's former padding float (`TextSlotU::fx`), so the
   uniform layout didn't change. `TRIPPIN_TEXT_TEST="WORDS|fx"` fires one

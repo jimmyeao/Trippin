@@ -478,13 +478,21 @@ fn fire_cue(
             if spec.text.trim().is_empty() {
                 return;
             }
-            match text::rasterize(&spec.text, 96.0) {
+            match text::rasterize_sdf(&spec.text) {
                 Some(bmp) => {
                     let aspect = bmp.width as f32 / bmp.height.max(1) as f32;
+                    // The field's wider margin would shrink the letters:
+                    // size the quad as the old 12%-padded mask was.
+                    let glyph_h = bmp.height as f32 - 2.0 * bmp.pad;
+                    let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
+                    // The share of the width that is letters, not margin.
+                    let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
                     r.set_text_bitmap(lane, &bmp);
                     text_slots[lane] = Some(text::TextState {
                         spec: spec.clone(),
                         aspect,
+                        grow,
+                        fill_w,
                         born: now_t,
                         out_at: None,
                     });
@@ -2146,10 +2154,10 @@ fn render_loop(
             }
             // 11% of screen height; squeeze wider text to fit the screen.
             let screen_asp = w as f32 / h.max(1) as f32;
-            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5);
+            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow;
             let mut half_w = half_h * ts.aspect;
-            if half_w > screen_asp * 0.92 {
-                half_w = screen_asp * 0.92;
+            if half_w * ts.fill_w > screen_asp * 0.92 {
+                half_w = screen_asp * 0.92 / ts.fill_w;
                 half_h = half_w / ts.aspect;
             }
             text_u.slots[slot] = text::TextSlotU {
@@ -3510,9 +3518,15 @@ impl ApplicationHandler<AppEvent> for App {
 
         self.window = Some(window);
         if let Ok(v) = std::env::var("TRIPPIN_TEXT_TEST") {
-            let (w, fx) = v.split_once('|').unwrap_or((v.as_str(), "none"));
+            // "WORDS|fx|style|size|pos", the tail optional.
+            let mut it = v.split('|');
+            let w = it.next().unwrap_or("");
+            let fx = it.next().unwrap_or("none");
+            let style = it.next().unwrap_or("chrome");
+            let size: f32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(1.6);
+            let pos = it.next().unwrap_or("center");
             let spec: text::TextSpec = serde_json::from_value(serde_json::json!({
-                "text": w, "style": "chrome", "anim": "zoom", "fx": fx, "size": 1.6
+                "text": w, "style": style, "anim": "zoom", "fx": fx, "size": size, "pos": pos
             }))
             .unwrap();
             self.send(Msg::FireCue(timeline::CueKind::Text(spec)));

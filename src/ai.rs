@@ -1285,10 +1285,10 @@ fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> 
 }
 
 /// Text cues for a phrase placed word by word where it's sung: the run of
-/// lyric words matching `words` nearest `near` (within 8 beats), each word on
-/// screen from when it's sung until the next (at most 2 beats; the last 1.5).
-/// None when the lyrics don't hold the phrase there.
-fn sung_hits(base: &Value, words: &[&str], sung: &[(f64, String)], near: f64, end: f64) -> Option<Vec<Value>> {
+/// lyric words matching `words` nearest `near` (within `reach` beats), each
+/// word on screen from when it's sung until the next (at most 2 beats; the
+/// last 1.5). None when the lyrics don't hold the phrase there.
+fn sung_hits(base: &Value, words: &[&str], sung: &[(f64, String)], near: f64, reach: f64, end: f64) -> Option<Vec<Value>> {
     let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let want: Vec<String> = words.iter().map(|w| norm(w)).filter(|w| !w.is_empty()).collect();
     if want.is_empty() || sung.len() < want.len() {
@@ -1296,7 +1296,7 @@ fn sung_hits(base: &Value, words: &[&str], sung: &[(f64, String)], near: f64, en
     }
     let start = (0..=sung.len() - want.len())
         .filter(|&i| want.iter().enumerate().all(|(k, w)| norm(&sung[i + k].1) == *w))
-        .filter(|&i| (sung[i].0 - near).abs() <= 8.0)
+        .filter(|&i| (sung[i].0 - near).abs() <= reach)
         .min_by(|&x, &y| (sung[x].0 - near).abs().total_cmp(&(sung[y].0 - near).abs()))?;
     Some(
         (0..want.len())
@@ -2493,8 +2493,18 @@ fn expand_plan(
                     Some("bar") => Some(4.0),
                     _ => None,
                 };
-                let sung = (t["seq"].as_str() == Some("sung"))
-                    .then(|| sung_hits(t, &words, &a.words, beat + at, beat + span))
+                // Words that are sung land where they're sung, whatever the
+                // plan asked: in this block first, else within 16 bars (the
+                // model put "RED LIGHTS" 25 s before the singer got there).
+                // Text that isn't in the lyrics (a title, the DJ's name)
+                // stays put.
+                let sung = (words.len() <= 8)
+                    .then(|| {
+                        let block_mid = beat + span / 2.0;
+                        sung_hits(t, &words, &a.words, beat + at, 8.0, beat + span)
+                            .or_else(|| sung_hits(t, &words, &a.words, block_mid, span / 2.0 + 2.0, beat + span))
+                            .or_else(|| sung_hits(t, &words, &a.words, beat + at, 64.0, f64::MAX))
+                    })
                     .flatten();
                 let items: Vec<Value> = match step {
                     _ if sung.is_some() => sung.unwrap_or_default(),
@@ -3042,14 +3052,14 @@ mod tests {
             .collect();
         let base = json!({"text": "Money for nothing", "style": "neon"});
         // The run nearest the asked beat, not the first one.
-        let hits = sung_hits(&base, &["MONEY", "FOR", "NOTHIN'"], &sung, 38.0, 48.0).unwrap();
+        let hits = sung_hits(&base, &["MONEY", "FOR", "NOTHIN'"], &sung, 38.0, 8.0, 48.0).unwrap();
         assert_eq!(hits.len(), 3);
         assert_eq!(hits[0]["beat"], json!(40.0));
         assert_eq!(hits[1]["text"], json!("FOR"));
         assert!((hits[1]["beats"].as_f64().unwrap() - 0.6).abs() < 1e-9);
         // Too far from where it's asked for, or words that aren't sung: none.
-        assert!(sung_hits(&base, &["money"], &sung, 25.0, 30.0).is_none());
-        assert!(sung_hits(&base, &["chicks"], &sung, 10.0, 20.0).is_none());
+        assert!(sung_hits(&base, &["money"], &sung, 25.0, 8.0, 30.0).is_none());
+        assert!(sung_hits(&base, &["chicks"], &sung, 10.0, 8.0, 20.0).is_none());
     }
 
     #[test]

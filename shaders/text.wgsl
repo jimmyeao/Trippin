@@ -24,6 +24,11 @@ struct T {
 @group(1) @binding(1) var mask1: texture_2d<f32>;
 @group(1) @binding(2) var<uniform> t: T;
 
+// The masks are signed distance fields (`text::rasterize_sdf`): 0.5 on the
+// glyph edge, +-0.5 at SPREAD mask pixels inside / outside. Must match
+// `text::SDF_SPREAD`.
+const SPREAD: f32 = 28.0;
+
 fn mask_at(slot: i32, luv: vec2<f32>) -> f32 {
     if slot == 1 {
         return textureSampleLevel(mask1, samp, luv, 0.0).r;
@@ -38,8 +43,15 @@ fn mask_dim(slot: i32) -> vec2<f32> {
     return vec2<f32>(textureDimensions(mask0));
 }
 
-// Text colours sit on top of a darkened outline so they read on bright
-// scenes too.
+// Signed distance to the glyph edge in mask pixels (+ inside).
+fn dist(slot: i32, luv: vec2<f32>) -> f32 {
+    let inside = all(luv >= vec2<f32>(0.0)) && all(luv <= vec2<f32>(1.0));
+    return select(-SPREAD, (mask_at(slot, luv) - 0.5) * 2.0 * SPREAD, inside);
+}
+
+// Every style is drawn from the field: an antialiased fill sized to the
+// pixels on screen, a rim along the outline, a halo outside, and a soft
+// dark shadow behind so the words read on bright scenes too.
 fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
     let s = t.slots[slot];
     if s.opacity < 0.005 || s.aspect < 0.01 {
@@ -52,6 +64,7 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
 
     // Entrance animation (video-editor style): warps the sampled mask during
     // the first ~0.7 s. luv is mask-space, so +y shifts the glyph UP-screen.
+    var zoom = 1.0;
     if anim >= 1 && anim <= 4 {
         let e = 1.0 - pow(1.0 - clamp(lt / 0.7, 0.0, 1.0), 3.0);
         if anim == 1 { // rise: slides up into place
@@ -61,8 +74,8 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
         } else if anim == 3 { // slide: in from the left
             luv.x += (1.0 - e) * 0.7;
         } else { // zoom: pops from small to full
-            let sc = 0.3 + 0.7 * e;
-            luv = (luv - 0.5) / sc + 0.5;
+            zoom = 0.3 + 0.7 * e;
+            luv = (luv - 0.5) / zoom + 0.5;
         }
     }
 
@@ -70,6 +83,7 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
     let fx = i32(s.fx + 0.5);
     if fx == 1 { // punch: pops bigger on every beat
         let sc = 1.0 + 0.22 * beat_pulse(9.0);
+        zoom *= sc;
         luv = (luv - 0.5) / sc + 0.5;
     } else if fx == 2 { // shake: jolts on the kicks
         let k = floor(u.time * 30.0);
@@ -100,45 +114,57 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
     if style == 4 {
         // Pulse: the whole quad breathes with the beat.
         let sc = 1.0 + 0.14 * beat_pulse(7.0);
+        zoom *= sc;
         luv = (luv - 0.5) / sc + 0.5;
     }
 
-    let inside = all(luv >= vec2<f32>(0.0)) && all(luv <= vec2<f32>(1.0));
-    let m = select(0.0, mask_at(slot, luv), inside);
-    // Gradient of the mask → rim/edge mask (same trick as the dancers).
-    let texel = 2.0 / mask_dim(slot);
-    let gx = mask_at(slot, luv + vec2<f32>(texel.x, 0.0))
-           - mask_at(slot, luv - vec2<f32>(texel.x, 0.0));
-    let gy = mask_at(slot, luv + vec2<f32>(0.0, texel.y))
-           - mask_at(slot, luv - vec2<f32>(0.0, texel.y));
-    let edge = select(0.0, clamp(length(vec2<f32>(gx, gy)) * 1.8, 0.0, 1.0), inside);
+    // Mask pixels per screen pixel: the edge is antialiased over about one
+    // screen pixel whatever size the words are drawn at.
+    let px = mask_dim(slot).y / max(s.quad.w * u.res_y * zoom, 1.0);
+    let aa = max(px * 0.7, 0.05);
+    let d = dist(slot, luv);
+    let m = smoothstep(-aa, aa, d);
+    // Rim: a band along the outline, ~3 mask px (a 160 px cap) or a pixel.
+    let rw = max(3.0, px * 1.2);
+    let rim = exp(-(d * d) / (rw * rw));
+    // Halo: fades out over the spread beyond the edge.
+    let halo = exp(min(d, 0.0) * 4.5 / SPREAD) * (1.0 - m);
+    // Shadow: a soft dark pad round the letters, a little below them.
+    let ds = dist(slot, luv + vec2<f32>(0.0, -0.035));
+    let shadow = smoothstep(-SPREAD * 0.85, aa, ds) * 0.55;
 
     var col = vec3<f32>(0.0);
     var a = m;
     if style == 0 {
-        // Neon: hot core, saturated halo, faint mains flicker.
-        let flick = 0.9 + 0.1 * hash21(vec2(floor(lt * 24.0), s.hue));
-        let tint = palette(0.6 + s.hue + lt * 0.05);
-        col = vec3<f32>(1.4) * m + tint * edge * (1.4 + 2.2 * u.kick);
+        // Neon: a white-hot fill, a saturated tube along the outline and a
+        // glow that swells on the kicks; faint mains flicker.
+        let flick = 0.92 + 0.08 * hash21(vec2(floor(lt * 24.0), s.hue));
+        let pc = palette(0.6 + s.hue + lt * 0.05);
+        let tint = pc * pc * 1.6 + 0.05;
+        let glow = halo * (0.55 + 1.1 * u.kick);
+        col = mix(tint, vec3<f32>(1.0), 0.78) * 1.25 * m
+            + tint * rim * 1.6
+            + tint * glow;
         col *= flick;
-        a = max(m, edge * 0.55);
+        a = max(max(m, rim * 0.9), glow * 0.45);
     } else if style == 1 {
         // Fire: flame gradient scrolls up inside the letters.
         let n = noise(vec2(luv.x * 6.0, luv.y * 3.5 - lt * 2.4));
         let h = clamp(luv.y + n * 0.5, 0.0, 1.0);
         col = mix(vec3<f32>(1.6, 0.9, 0.1), vec3<f32>(1.2, 0.15, 0.02), h) * m;
-        col += vec3<f32>(1.4, 0.5, 0.05) * edge * 0.8;
-        a = max(m, edge * 0.4);
+        col += vec3<f32>(1.4, 0.5, 0.05) * (rim * 0.7 + halo * 0.5 * (0.6 + u.kick));
+        a = max(max(m, rim * 0.6), halo * 0.35);
     } else if style == 2 {
         // Wave: palette scrolls left-to-right through the letters.
         col = palette(luv.x * 0.6 + lt * 0.22 + s.hue) * m * 1.5;
-        col += palette(lt * 0.22 + s.hue + 0.4) * edge * 1.2;
-        a = max(m, edge * 0.45);
+        let pc = palette(lt * 0.22 + s.hue + 0.4);
+        col += pc * (rim * 1.1 + halo * 0.6);
+        a = max(max(m, rim * 0.6), halo * 0.35);
     } else if style == 3 {
         // Glitch: RGB split + burst inversion.
         let off = 0.012 + 0.01 * u.kick;
-        let mr = select(0.0, mask_at(slot, luv + vec2<f32>(off, 0.0)), inside);
-        let mb = select(0.0, mask_at(slot, luv - vec2<f32>(off, 0.0)), inside);
+        let mr = smoothstep(-aa, aa, dist(slot, luv + vec2<f32>(off, 0.0)));
+        let mb = smoothstep(-aa, aa, dist(slot, luv - vec2<f32>(off, 0.0)));
         col = vec3<f32>(mr * 1.5, m * 0.9, mb * 1.5);
         let invert = step(0.93, hash21(vec2(floor(lt * 9.0), 7.0 + s.hue)));
         col = mix(col, vec3<f32>(1.0) - col, invert);
@@ -147,16 +173,19 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
         // Pulse: white-hot core that slams on each beat.
         let pump = beat_pulse(7.0);
         col = mix(palette(s.hue + luv.y * 0.25), vec3<f32>(2.2), pump * 0.8) * m;
-        col += palette(s.hue + 0.5) * edge * (0.8 + 2.0 * u.kick);
-        a = max(m, edge * 0.5);
+        col += palette(s.hue + 0.5) * (rim + halo * 0.6) * (0.8 + 2.0 * u.kick);
+        a = max(max(m, rim * 0.6), halo * 0.4);
     } else {
-        // Chrome: brushed metal bands with a beat-brightened sheen.
+        // Chrome: brushed metal bands with a beat-brightened sheen, and a
+        // bevel: lit along the top of each stroke, dark along the bottom.
         let band = sin(luv.y * 16.0 + lt * 0.7) * 0.5 + 0.5;
         let sheen = smoothstep(0.2, 0.8, fract(luv.x - lt * 0.11));
-        let metal = mix(vec3<f32>(0.25), vec3<f32>(0.95, 1.0, 1.1), band * sheen);
-        col = metal * m * (0.8 + 0.6 * u.energy);
-        col += vec3<f32>(0.9, 0.95, 1.0) * edge * 0.9;
-        a = max(m, edge * 0.5);
+        let metal = mix(vec3<f32>(0.42), vec3<f32>(0.95, 1.0, 1.1), band * sheen);
+        let up = dist(slot, luv + vec2<f32>(0.0, 2.0 / mask_dim(slot).y)) - d;
+        let bevel = clamp(1.0 - up * 0.6, 0.4, 1.6) * smoothstep(SPREAD * 0.35, 0.0, d);
+        col = metal * m * (0.8 + 0.6 * u.energy) * mix(1.0, bevel, 0.6);
+        col += vec3<f32>(0.9, 0.95, 1.0) * (rim * 0.8 + halo * 0.25);
+        a = max(m, rim * 0.6);
     }
 
     // Typewriter: left-to-right reveal with a blinking caret. Runs on the
@@ -178,6 +207,8 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
         a *= on;
     }
 
+    // Under it all, the shadow (black, so only its alpha).
+    a = a + shadow * (1.0 - a);
     a *= s.opacity * u.master;
     return vec4<f32>(col * s.opacity * u.master, a);
 }
