@@ -42,6 +42,7 @@ mod lights;
 mod link;
 mod looks;
 mod lyrics;
+mod teach;
 mod config;
 mod dancer;
 mod director;
@@ -4306,6 +4307,15 @@ fn main() -> Result<()> {
     // builder sends to the model — the prompt-tuning / sanity-check path.
     if let Some(p) = arg_value(&args, "--analyze") {
         println!("{}", ai::analyze_file(std::path::Path::new(&p))?);
+        return Ok(());
+    }
+    // `--ai-learn show.json`: save a hand-made timeline show as an example
+    // the AI show builder learns from (teach.rs), and print what it saw.
+    if let Some(p) = arg_value(&args, "--ai-learn") {
+        let tl = timeline::Timeline::load(std::path::Path::new(&p))?;
+        let path = teach::learn(&tl, Settings::load().lyrics_online)?;
+        println!("{}", std::fs::read_to_string(&path)?);
+        println!("saved {}", path.display());
         return Ok(());
     }
     // `--lyrics track.mp3`: find the track's lyrics (tags, then LRCLIB),

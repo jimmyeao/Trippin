@@ -650,6 +650,53 @@ impl Editor {
                                 ui.small(&st);
                             }
                         });
+                        // Teach by example (teach.rs): a show made by hand
+                        // goes into every later build's prompt.
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    !busy && doc_opt.as_ref().is_some_and(|d| !d.cues.is_empty()),
+                                    egui::Button::new("Teach the AI from this show"),
+                                )
+                                .on_hover_text(
+                                    "save this show as an example of your style: later\n\
+                                     builds read what you did in each section, and how\n\
+                                     you put lyrics on screen (the newest two are used)",
+                                )
+                                .clicked()
+                            {
+                                let tl = doc_opt.as_ref().unwrap().clone();
+                                let online = conf.lyrics_online;
+                                let job = ai_job.clone();
+                                {
+                                    let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
+                                    j.busy = true;
+                                    j.status = "learning from this show…".into();
+                                }
+                                std::thread::spawn(move || {
+                                    let r = std::panic::catch_unwind(|| crate::teach::learn(&tl, online));
+                                    let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
+                                    j.busy = false;
+                                    j.status = match r {
+                                        Ok(Ok(_)) => format!(
+                                            "learned \"{}\": {} example show(s) now",
+                                            tl.name,
+                                            crate::teach::count()
+                                        ),
+                                        Ok(Err(e)) => format!("couldn't learn from it: {e:#}"),
+                                        Err(_) => "couldn't learn from it (crashed)".into(),
+                                    };
+                                });
+                            }
+                            let n = crate::teach::count();
+                            if n > 0 {
+                                ui.small(format!("{n} example show(s)"));
+                                if ui.small_button("Forget them").clicked() {
+                                    crate::teach::forget_all();
+                                }
+                            }
+                        });
                     });
                 *ai_open = open;
             }

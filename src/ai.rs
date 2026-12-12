@@ -188,6 +188,9 @@ pub struct ClipAnalysis {
     pub beat_onsets: Vec<f32>,
     /// Seconds into the file of beat 0 (the grid the bars count on).
     pub first_beat: f64,
+    /// Sung words placed on this file (beat from the clip's beat 0, word),
+    /// from its lyrics when they line up: text cues with "seq":"sung".
+    pub words: Vec<(f64, String)>,
 }
 
 /// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
@@ -566,6 +569,7 @@ fn finish_analysis(
         fills,
         beat_onsets: Vec::new(),
         first_beat: 0.0,
+        words: Vec::new(),
     }
 }
 
@@ -789,6 +793,16 @@ pub fn build_show(
                 let (env, fps) = vocal_curve(&song);
                 lyrics.push(match crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online) {
                     Ok(l) => {
+                        if let (Some(l), Some(a)) = (&l, analyses.last_mut()) {
+                            if l.placed {
+                                a.words = l
+                                    .lines
+                                    .iter()
+                                    .flat_map(|ln| ln.words.iter())
+                                    .map(|w| ((w.t - c.first_beat) * c.bpm / 60.0, w.text.clone()))
+                                    .collect();
+                            }
+                        }
                         if let Some(l) = &l {
                             notes.push(format!(
                                 "{}: lyrics from {}{}",
@@ -816,7 +830,7 @@ pub fn build_show(
         }
     }
     let energies = routine_energies(routines);
-    let system = system_prompt();
+    let system = system_prompt() + &crate::teach::prompt_examples();
     let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies);
     // `TRIPPIN_AI_DUMP=<file>`: write the request (system + user) there and
     // stop before sending it — to read what the model would get, at no cost.
@@ -886,7 +900,7 @@ order, covering EVERY block of every clip:\n\
   \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
   \"blackout\": true, // optional: 1-beat dip to black just before the block starts\n\
-  \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar\"}\n\
+  \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar|sung\"}\n\
 }\n\
 Omit optional fields when there's nothing to change — they all latch.\n\
 \n\
@@ -934,6 +948,12 @@ routine every new section while she's on; off for roughly a third of a track.\n\
 - Vocals (a block's \"vocal\" share, and v in the vocals map): a sung breakdown is the \
 dancer's moment — calm routine with \"look\":1 (neon). An instrumental breakdown or intro: \
 dancer off. When vocals come back in a groove, bring her back on.\n\
+- Musicians: routines whose \"title\" is an instrument player (drummer, guitarist, keys, \
+sax) are a band, not dancers. On songs with live instruments (rock, pop, funk, disco) use them \
+when that instrument is featured: the drummer over drum intros, fills and breaks (with a strobe \
+on the fill), the guitarist over riffs and solos, keys over keyboard parts, or when the words \
+name the instrument (\"play the guitar\"). Their pace label doesn't apply: they follow the \
+instrument. On electronic tracks keep to dancers.\n\
 - Drops are the big moments. On EVERY drop block change the scene AND at least one more \
 thing: \"blackout\":true, \"fx\":\"auto\" or a kaleido, a palette change, a look change, \
 or a text hit. Release the fx a block or two later (\"fx\":\"off\") so the next drop can \
@@ -947,9 +967,12 @@ dancer+trails+canon+fx everywhere.\n\
 big (\"size\":1.6), \"fx\":\"punch\" or \"shake\", \"anim\":\"zoom\" or \"drop\".\n\
   - vocal hooks: when a clip's lyrics are \"timed\", \"by_block\" lists each line sung in a \
 block with \"at\" (its beat offset in the block). Pick the moments that hit hardest (the \
-hook's key words, the title line, one striking word) and land them with that \"at\", \
-\"fx\":\"bounce\" or \"strobe\". Most lines stay off screen. Without timed lyrics, use the web \
-lookup's hook if you have it. Never more than four words of a lyric.\n\
+hook's key words, the title line, a striking word or name) and put the exact sung words in \
+\"text\" with \"seq\":\"sung\" and the line's \"at\": each word then appears as it is sung and \
+holds until the next. Sung words read best plain: \"fx\" left out, style \"neon\", \"anim\" \
+\"zoom\" or \"type\"; spread a three-word phrase over \"top\", \"middle\" and \"bottom\" with \
+separate entries in different blocks only if it fits. Most lines stay off screen. Without \
+timed lyrics, use the web lookup's hook if you have it. Never more than four words of a lyric.\n\
   - breakdowns: one quiet word or the artist, \"anim\":\"type\", style \"neon\" or \"wave\", \
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
@@ -1048,6 +1071,21 @@ pub fn routine_energies(routines: &[String]) -> Vec<f32> {
         .iter()
         .map(|r| known.iter().find(|(n, _)| n == r).map_or(0.5, |k| k.1))
         .collect()
+}
+
+/// A routine's display title from its clip.json ("Drummer", "Guitarist"…):
+/// the band clips are musicians, which a rock or pop track can use.
+fn routine_title(r: &str) -> String {
+    use std::sync::OnceLock;
+    static T: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    T.get_or_init(|| {
+        crate::dancer::find_dancer_dir()
+            .map(|d| crate::dancer::list_clips(&d).into_iter().map(|c| (c.name, c.title)).collect())
+            .unwrap_or_default()
+    })
+    .iter()
+    .find(|(n, _)| n == r)
+    .map_or_else(|| r.to_string(), |(_, t)| t.clone())
 }
 
 /// Routines at or below this energy count as calm (breakdown-safe).
@@ -1190,6 +1228,41 @@ fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> 
     (!c.is_empty()).then(|| c[salt % c.len()].0.clone())
 }
 
+/// Text cues for a phrase placed word by word where it's sung: the run of
+/// lyric words matching `words` nearest `near` (within 8 beats), each word on
+/// screen from when it's sung until the next (at most 2 beats; the last 1.5).
+/// None when the lyrics don't hold the phrase there.
+fn sung_hits(base: &Value, words: &[&str], sung: &[(f64, String)], near: f64, end: f64) -> Option<Vec<Value>> {
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let want: Vec<String> = words.iter().map(|w| norm(w)).filter(|w| !w.is_empty()).collect();
+    if want.is_empty() || sung.len() < want.len() {
+        return None;
+    }
+    let start = (0..=sung.len() - want.len())
+        .filter(|&i| want.iter().enumerate().all(|(k, w)| norm(&sung[i + k].1) == *w))
+        .filter(|&i| (sung[i].0 - near).abs() <= 8.0)
+        .min_by(|&x, &y| (sung[x].0 - near).abs().total_cmp(&(sung[y].0 - near).abs()))?;
+    Some(
+        (0..want.len())
+            .map(|k| {
+                let at = sung[start + k].0;
+                let next = sung.get(start + k + 1).map(|w| w.0);
+                let len = match next {
+                    Some(n) if k + 1 < want.len() => (n - at).clamp(0.25, 2.0),
+                    _ => 1.5f64.min((end - at).max(0.5)),
+                };
+                let mut t = base.clone();
+                t["kind"] = json!("text");
+                t["text"] = json!(words[k]);
+                t["beat"] = json!(at);
+                t["beats"] = json!(len);
+                t["lane"] = json!(k % 2);
+                t
+            })
+            .collect(),
+    )
+}
+
 /// Text cues for a phrase hit one word at a time — `step` beats each,
 /// alternating lanes so each word replaces the last, the final word holding
 /// to `end`.
@@ -1321,6 +1394,15 @@ fn title_of(name: &str) -> String {
     out.to_uppercase()
 }
 
+/// A block's mean energy (0..1).
+pub fn block_energy(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
+    if a.energy.is_empty() {
+        return 0.0;
+    }
+    let e = e.min(a.energy.len() - 1);
+    mean(&a.energy[s.min(e)..=e])
+}
+
 /// Fraction of a block's bars that are sung.
 fn block_vocal(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
     let e = e.min(a.vocal.len().saturating_sub(1));
@@ -1408,6 +1490,7 @@ fn user_prompt(
         "scenes": scene_catalogue(scenes),
         "routines": routines.iter().enumerate().map(|(i, r)| json!({
             "name": r,
+            "title": routine_title(r),
             "pace": pace_label(energies.get(i).copied().unwrap_or(0.5)),
         })).collect::<Vec<_>>(),
         // No `art`: a timeline show plays a song file, not the now-playing
@@ -2337,11 +2420,15 @@ fn expand_plan(
                 let at = t["at"].as_f64().unwrap_or(0.0).round().clamp(0.0, span - 1.0);
                 let words: Vec<&str> = t["text"].as_str().unwrap_or("").split_whitespace().collect();
                 let step = match t["seq"].as_str() {
-                    Some("beat") => Some(1.0),
+                    Some("beat") | Some("sung") => Some(1.0),
                     Some("bar") => Some(4.0),
                     _ => None,
                 };
+                let sung = (t["seq"].as_str() == Some("sung"))
+                    .then(|| sung_hits(t, &words, &a.words, beat + at, beat + span))
+                    .flatten();
                 let items: Vec<Value> = match step {
+                    _ if sung.is_some() => sung.unwrap_or_default(),
                     Some(st) if words.len() > 1 && words.len() <= 8 => {
                         word_hits(t, &words, beat + at, st, beat + span)
                     }
@@ -2816,6 +2903,7 @@ mod tests {
             fills: vec![],
             beat_onsets: vec![],
             first_beat: 0.0,
+            words: vec![],
         }
     }
 
@@ -2836,6 +2924,24 @@ mod tests {
         assert!(missing.is_empty(), "scenes missing from scene_catalog.json: {missing:?}");
         let m = scene_meta("desert_highway");
         assert!(m.see.contains("highway") && !m.tags.is_empty(), "{m:?}");
+    }
+
+    #[test]
+    fn sung_words_land_when_they_are_sung() {
+        let sung: Vec<(f64, String)> = [(10.0, "money"), (10.5, "for"), (11.25, "nothin'"), (40.0, "money"), (40.4, "for"), (41.0, "nothin'")]
+            .iter()
+            .map(|(b, w)| (*b, w.to_string()))
+            .collect();
+        let base = json!({"text": "Money for nothing", "style": "neon"});
+        // The run nearest the asked beat, not the first one.
+        let hits = sung_hits(&base, &["MONEY", "FOR", "NOTHIN'"], &sung, 38.0, 48.0).unwrap();
+        assert_eq!(hits.len(), 3);
+        assert_eq!(hits[0]["beat"], json!(40.0));
+        assert_eq!(hits[1]["text"], json!("FOR"));
+        assert!((hits[1]["beats"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+        // Too far from where it's asked for, or words that aren't sung: none.
+        assert!(sung_hits(&base, &["money"], &sung, 25.0, 30.0).is_none());
+        assert!(sung_hits(&base, &["chicks"], &sung, 10.0, 20.0).is_none());
     }
 
     #[test]

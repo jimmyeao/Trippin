@@ -400,6 +400,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   gradients (`palettes::describe`). Tests fail on a missing entry.
   `TRIPPIN_AI_DUMP=<file> trippin --ai-build <track>` writes the request
   without sending it.
+- **Teaching the AI by example** (`teach.rs`): the editor's "Teach the AI
+  from this show" (or `--ai-learn <timeline.json>`) writes a hand-made show
+  block by block next to the music (kind, energy, the lines sung) into
+  `<data dir>/ai_examples`; the newest two go into every build's system
+  prompt. Text cues with `"seq":"sung"` place each word where the lyrics
+  say it's sung (`ClipAnalysis::words`, `sung_hits`). LRCLIB line times can
+  run seconds off in fast choruses (Money for Nothing), so a hand-timed show
+  beats them.
 - **Header tags** go in the first 8 lines: `// @heavy`, `// @bloom 0.7`,
   `// @tonemap agx`, `// @title Display Name` and `// @no-dancer`. The
   dancer overlay stays off scenes with their own figures: `@no-dancer` for
