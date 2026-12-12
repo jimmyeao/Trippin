@@ -28,6 +28,7 @@
 #![recursion_limit = "256"]
 
 mod accent;
+mod livelyrics;
 mod albumart;
 mod artfind;
 mod camera;
@@ -215,7 +216,9 @@ enum Msg {
     ShowClip(usize),
     /// Decode an audio file and append it to the current timeline as a clip
     /// (a fresh doc is created when none is loaded).
-    LoadSong(std::path::PathBuf),
+    /// A song for the timeline: appended, or (true) as a new set that
+    /// replaces the timeline (File > Open…).
+    LoadSong(std::path::PathBuf, bool),
     /// Open a saved timeline `.json` — decodes every clip's audio file.
     LoadTimeline(std::path::PathBuf),
     /// Fire a cue's effect immediately (editor preview).
@@ -743,6 +746,11 @@ fn render_loop(
     let mut show_fx = timeline::ShowFx::default();
     let mut drive_now = 1.0f32;
     let mut trans_scene = usize::MAX;
+    // Live lyrics: the now-playing track (refreshed when its serial moves)
+    // and the line on screen (when it goes, its text).
+    let mut live_ly = livelyrics::LiveLyrics::default();
+    let mut live_np: (u64, Option<nowplaying::Track>) = (u64::MAX, None);
+    let mut live_text: Option<(f32, String)> = None;
     // Dev aid: TRIPPIN_TRANS_TEST=<cut|dissolve|zoom|whip|flash> moves every
     // scene change that way, show or not (to look at a transition).
     let trans_test = std::env::var("TRIPPIN_TRANS_TEST").ok().and_then(|n| timeline::Transition::from_name(&n));
@@ -880,8 +888,49 @@ fn render_loop(
                     &shared,
                     a,
                 ),
-                Msg::LoadSong(path) => {
-                    eprintln!("Timeline: load song {}", path.display());
+                Msg::LoadSong(path, fresh) => {
+                    eprintln!("Timeline: load song {}{}", path.display(), if fresh { " (new set)" } else { "" });
+                    if fresh {
+                        // A new set: keep the old show (saved if it has
+                        // changes), stop it, and start an empty timeline.
+                        let saved = {
+                            let mut tl = lock(&shared.timeline);
+                            let saved = match tl.doc.as_ref() {
+                                Some(d) if tl.dirty && !d.clips.is_empty() => match d.save(&config::timelines_dir()) {
+                                    Ok(p) => Some(format!("saved {} first; ", p.file_stem().unwrap_or_default().to_string_lossy())),
+                                    Err(e) => Some(format!("couldn't save the old show ({e:#}); ")),
+                                },
+                                _ => None,
+                            };
+                            tl.doc = Some(timeline::Timeline::default());
+                            tl.mode = PlayMode::Stopped;
+                            tl.pos_s = 0.0;
+                            tl.cursor_s = 0.0;
+                            tl.dirty = false;
+                            saved
+                        };
+                        // Songs still decoding for the old set stay out of this one.
+                        pending_adds.clear();
+                        matcher.reset();
+                        was_locked = false;
+                        fired_past = f64::MIN;
+                        end_show(
+                            &mut player,
+                            &mut audio,
+                            &audio_cfg,
+                            &shared,
+                            &mut pre_show,
+                            &mut dir,
+                            &mut dancer,
+                            &mut text_slots,
+                            &mut blackout,
+                            started,
+                        );
+                        if let Some(m) = saved {
+                            eprintln!("Timeline: {m}");
+                            lock(&shared.timeline).message = m;
+                        }
+                    }
                     // Already decoded? Append the clip straight away.
                     if let Some(sg) = songs.get(&path) {
                         let mut tl = lock(&shared.timeline);
@@ -2190,6 +2239,48 @@ fn render_loop(
                 check = Some(chk);
             }
         }
+        // Live lyrics (no timeline show playing): the now-playing track's
+        // lines as they're sung, on the second text lane (livelyrics.rs).
+        {
+            let (np_serial, pos, dur, since) = {
+                let np = lock(&shared.np);
+                let t = np.track.as_ref();
+                (np.serial, t.and_then(|t| t.pos), t.map_or(0.0, |t| t.duration), np.since)
+            };
+            if np_serial != live_np.0 {
+                let t = lock(&shared.np).track.clone();
+                live_np = (np_serial, t);
+            }
+            if let Some(t) = live_np.1.as_mut() {
+                t.pos = pos;
+                t.duration = dur;
+            }
+            let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
+            let now_t = (now - started).as_secs_f32();
+            if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
+                let words = show.text.split_whitespace().count();
+                let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
+                let spec = text::TextSpec {
+                    text: show.text.clone(),
+                    style: text::TextStyle::Neon,
+                    pos: text::TextPos::Bottom,
+                    lane: 1,
+                    anim: text::TextAnim::Rise,
+                    fx: text::TextFx::None,
+                    size: Some(size),
+                };
+                fire_cue(&CueKind::Text(spec), &mut r, &mut dir, &mut dancer, &mut text_slots, now_t, &mut blackout, &shared, &[], false);
+                live_text = Some((now_t + show.secs as f32, show.text));
+            }
+            if let Some((end, txt)) = &live_text {
+                if now_t >= *end || !mode.on() {
+                    if let Some(ts) = text_slots[1].as_mut().filter(|ts| ts.spec.text == *txt) {
+                        ts.out_at.get_or_insert(now_t);
+                    }
+                    live_text = None;
+                }
+            }
+        }
         // Text overlays: fade in over 0.35 s, out over 0.5 s; a faded-out
         // slot drops off (its texture stays bound but the shader skips it).
         let now_t = u.time;
@@ -3326,7 +3417,8 @@ impl App {
                 }
                 self.send(Msg::ShowClip(i));
             }
-            UiCommand::AddSong(p) => self.send(Msg::LoadSong(p)),
+            UiCommand::AddSong(p) => self.send(Msg::LoadSong(p, false)),
+            UiCommand::OpenSong(p) => self.send(Msg::LoadSong(p, true)),
             UiCommand::LoadTimeline(p) => self.send(Msg::LoadTimeline(p)),
             UiCommand::OpenEditor => self.open_editor(event_loop),
             // A preview that's also a live action gets recorded like a hotkey.
@@ -3628,7 +3720,7 @@ impl ApplicationHandler<AppEvent> for App {
             {
                 self.send(Msg::LoadTimeline(p));
             } else {
-                self.send(Msg::LoadSong(p));
+                self.send(Msg::LoadSong(p, true));
             }
         }
         if self.settings.show_panel && !self.no_panel {
@@ -3669,7 +3761,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
                 WindowEvent::DroppedFile(path) => {
                     if song::is_audio_file(path) {
-                        self.send(Msg::LoadSong(path.clone()));
+                        self.send(Msg::LoadSong(path.clone(), false));
                     } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
                         self.send(Msg::LoadTimeline(path.clone()));
                     }
@@ -3821,7 +3913,7 @@ impl ApplicationHandler<AppEvent> for App {
                 // Drop an audio file or a timeline .json anywhere on the
                 // visuals to load it.
                 if song::is_audio_file(&path) {
-                    self.send(Msg::LoadSong(path));
+                    self.send(Msg::LoadSong(path, false));
                 } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
                     self.send(Msg::LoadTimeline(path));
                 }

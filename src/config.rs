@@ -704,6 +704,9 @@ pub struct Settings {
     /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
     /// none: artist, title, album and length are sent (lyrics.rs).
     pub lyrics_online: bool,
+    /// Lyrics on screen in live shows (no timeline): off, choruses, or
+    /// every line (`livelyrics.rs`).
+    pub live_lyrics: crate::livelyrics::LiveLyricsMode,
     /// Neural beat/downbeat tracking (Beat This!) for song grids — the
     /// model downloads on first use.
     pub beat_model: bool,
@@ -909,6 +912,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_web_search: true,
             lyrics_online: true,
+            live_lyrics: Default::default(),
             beat_model: true,
             unity_link: false,
             disabled_packs: Vec::new(),

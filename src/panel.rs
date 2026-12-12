@@ -157,6 +157,8 @@ pub enum UiCommand {
     ShowClip(usize),
     /// Decode an audio file and append it as a clip region on the timeline.
     AddSong(PathBuf),
+    /// File > Open… on an audio file: a new set with just this song.
+    OpenSong(PathBuf),
     /// Open a saved timeline `.json`.
     LoadTimeline(PathBuf),
     /// Open the dedicated timeline editor window.
@@ -3008,6 +3010,31 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
             });
             grow(ui, "Card size", |ui| {
                 ui.add(egui::Slider::new(&mut s.np_size, 0.5..=2.0));
+            });
+            grow(ui, "Lyrics", |ui| {
+                egui::ComboBox::from_id_salt("live_lyrics")
+                    .width(110.0)
+                    .selected_text(s.live_lyrics.label())
+                    .show_ui(ui, |ui| {
+                        for m in crate::livelyrics::LiveLyricsMode::ALL {
+                            ui.selectable_value(&mut s.live_lyrics, m, m.label());
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Put the playing track's lyrics on screen as they're sung (outside timeline shows). \
+                         Looks the artist and title up on LRCLIB. Spotify, browsers and Music say where they are \
+                         in the track; with DJ software Trippin places the lyrics by matching the singing it hears, \
+                         and shows nothing until it's sure.",
+                    );
+                ui.checkbox(&mut s.lyrics_online, "Look up online").on_hover_text(
+                    "Ask LRCLIB for lyrics (sends the artist and title). Also used by the timeline editor and the AI show builder.",
+                );
+                let st = crate::livelyrics::STATUS.lock().map(|g| g.clone()).unwrap_or_default();
+                if s.live_lyrics.on() && !st.is_empty() {
+                    let short: String = if st.chars().count() > 42 { st.chars().take(40).chain("…".chars()).collect() } else { st };
+                    ui.small(egui::RichText::new(short).color(MUTED));
+                }
             });
             });
         // Per-source status: compact dot + text grid under a collapse

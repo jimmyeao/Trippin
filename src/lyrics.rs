@@ -492,6 +492,27 @@ pub fn align(lines: &[Line], env: &[f32], fps: f64) -> (f64, f32, bool) {
     if lines.is_empty() || env.len() < 16 || fps <= 0.0 {
         return (0.0, 0.0, false);
     }
+    // Only shifts that keep every line inside the file.
+    let first = lines.iter().map(|l| l.t0).fold(f64::MAX, f64::min);
+    let last = lines.iter().map(|l| l.t1).fold(0.0f64, f64::max);
+    let file_s = env.len() as f64 / fps;
+    let lo = -(30.0f64.min(first.max(0.0)));
+    let hi = 240.0f64.min(file_s - last.min(file_s));
+    align_in(lines, env, fps, lo, hi, false, 1.0)
+}
+
+/// `align` for audio heard live (`livelyrics.rs`): the envelope starts
+/// when the track came on and ends now, so what lies outside it is
+/// unknown, not silence. Shifts in `lo_s..=hi_s`; at least `min_sung_s`
+/// of sung lines must fall inside the envelope.
+pub fn align_live(lines: &[Line], env: &[f32], fps: f64, lo_s: f64, hi_s: f64, min_sung_s: f64) -> (f64, f32, bool) {
+    if lines.is_empty() || env.len() < 16 || fps <= 0.0 {
+        return (0.0, 0.0, false);
+    }
+    align_in(lines, env, fps, lo_s, hi_s, true, min_sung_s)
+}
+
+fn align_in(lines: &[Line], env: &[f32], fps: f64, lo_s: f64, hi_s: f64, open: bool, min_sung_s: f64) -> (f64, f32, bool) {
     // 10 values a second is plenty for a line-level fit.
     let step = (fps / 10.0).max(1.0) as usize;
     let e: Vec<f32> = env.chunks(step).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect();
@@ -522,7 +543,7 @@ pub fn align(lines: &[Line], env: &[f32], fps: f64) -> (f64, f32, bool) {
             // A sung frame off either end of the file is silence (shifting
             // lines out of the song must cost); an unsung one doesn't count.
             let off = j < 0 || j >= n as i64;
-            if off && !s {
+            if off && (!s || open) {
                 continue;
             }
             let v = if off { -mean } else { e[j as usize] - mean };
@@ -534,14 +555,11 @@ pub fn align(lines: &[Line], env: &[f32], fps: f64) -> (f64, f32, bool) {
                 nout += 1;
             }
         }
-        (nin >= 10).then(|| sin / nin as f32 - if nout > 0 { sout / nout as f32 } else { 0.0 })
+        (nin as f64 >= (min_sung_s * efps).max(10.0)).then(|| sin / nin as f32 - if nout > 0 { sout / nout as f32 } else { 0.0 })
     };
     let debug = std::env::var_os("TRIPPIN_LYRICS_DEBUG").is_some();
-    // Only shifts that keep every line inside the file.
-    let first = lines.iter().map(|l| l.t0).fold(f64::MAX, f64::min);
-    let file_s = n as f64 / efps;
-    let lo = (-(30.0f64.min(first.max(0.0))) * efps) as i64;
-    let hi = ((240.0f64).min(file_s - last.min(file_s)) * efps) as i64;
+    let lo = (lo_s * efps).round() as i64;
+    let hi = (hi_s * efps).round() as i64;
     let mut all: Vec<(i64, f32)> = (lo..=hi).filter_map(|k| score(k).map(|s| (k, s))).collect();
     if all.len() < 20 {
         return (0.0, 0.0, false);

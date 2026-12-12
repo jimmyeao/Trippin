@@ -1167,6 +1167,24 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
   bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
   singer.
+- **Live lyrics** (`livelyrics.rs`, Settings `live_lyrics`: Off /
+  Choruses / Every line, on the Stream page's now-playing card): outside
+  timeline shows, the now-playing track's LRCLIB lines go up on text lane
+  1 as they're sung. Position: `Track::pos` where the source reports one
+  (SMTC `GetTimelineProperties`, run on from `LastUpdatedTime`; macOS
+  `player position`), else by ear: a vocal curve from the analyser's 32
+  spectrum bins since the track came on (`NowPlayingState::since`) is
+  matched with `lyrics::align_live`, where outside the heard stretch is
+  *unknown*, not silence. A fit counts once two fits in a row agree
+  within 1 s; a strictly repeating song has no clear fit and shows
+  nothing, by design. `Track` equality ignores `pos`/`duration`, so the
+  now-playing thread copies them onto the shown track every poll. The
+  trippin-agent doesn't send a position yet (a remote track places by
+  ear).
+- **Editor File > Open… on audio starts a new set** (`Msg::LoadSong(p,
+  true)`): the old show is saved first if it has changes, stopped, and
+  the timeline replaced. Open and Add song once shared one pick slot and
+  both appended, so a newly opened track played after the old show.
 - **Show moves** (`CueKind::Transition/Echo/Accent/Drive`,
   `timeline::ShowFx`): positional like FadeOut, read each frame through
   `Timeline::show_fx_at` (Transition latches; the others span their cue).

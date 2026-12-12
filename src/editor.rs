@@ -53,7 +53,9 @@ pub struct Editor {
     /// body runs later frames too, when the pointer is over menu buttons.
     menu_at: Option<egui::Pos2>,
     /// File-picked audio or timeline path, written by a dialog thread.
-    file_pick: Arc<Mutex<Option<PathBuf>>>,
+    /// A file picked in the native dialog, and whether it came from Open
+    /// (a new set) rather than Add song (append).
+    file_pick: Arc<Mutex<Option<(PathBuf, bool)>>>,
     /// Set by the toolbar's "fit" button; consumed by the canvas.
     zoom_fit: bool,
     /// Scrubbing the playhead by dragging on the ruler.
@@ -233,9 +235,10 @@ impl Editor {
             .unwrap_or_else(|e| e.into_inner())
             .take()
         {
+            let (p, open) = p;
             eprintln!("Editor: picked {}", p.display());
             if crate::song::is_audio_file(&p) {
-                cmd.push(UiCommand::AddSong(p));
+                cmd.push(if open { UiCommand::OpenSong(p) } else { UiCommand::AddSong(p) });
             } else if p.extension().and_then(|e| e.to_str()) == Some("json") {
                 cmd.push(UiCommand::LoadTimeline(p));
             }
@@ -325,7 +328,7 @@ impl Editor {
                                                 ],
                                             )
                                             .pick_file();
-                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p;
+                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p.map(|p| (p, true));
                                     });
                                     ui.close();
                                 }
@@ -345,7 +348,7 @@ impl Editor {
                                                 ],
                                             )
                                             .pick_file();
-                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p;
+                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p.map(|p| (p, false));
                                     });
                                     ui.close();
                                 }

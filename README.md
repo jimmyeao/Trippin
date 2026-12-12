@@ -952,6 +952,15 @@ the connection status and the track it sees locally. Build it with
   the dots swell with the mids, the tape frays with the highs. With no
   image set it uses the Trippin logo.
 - **Ticker**: a message scrolling along the bottom.
+- **Lyrics** (Stream page, under the now-playing card; off by default): the
+  playing track's choruses, or every line, go up on screen as they're sung,
+  outside timeline shows. Trippin looks the artist and title up on LRCLIB
+  (**Look up online**, next to it). Spotify, browsers and Apple Music report
+  where they are in the track, so their lyrics land exactly. DJ software
+  doesn't, so Trippin places the lyrics by matching the singing it hears:
+  it needs about half a minute of the track and shows nothing until two
+  matches agree. Loops, cue jumps and big pitch changes lose it until it
+  matches again.
 
 The branding, the ticker and the now-playing card are drawn by the renderer,
 so Spout and NDI carry them, and so do recorded clips.
