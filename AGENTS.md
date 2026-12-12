@@ -285,6 +285,19 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   eq_round) as stickers. Many tiny sparks read as noise and a full-frame grid
   of motes as blue static: give overlays few, soft, big lights, or a shape
   (the swarm's cloud). Off by default.
+- **Lens & film finish** (`config::Finish`, `shaders/lens.wgsl`,
+  present.wgsl): group(0) **binding 7 is no longer the raw bloom** but the
+  lens pass's half-res output (`gfx::Bloom::view()` = its `post` target).
+  `lens.wgsl` reads the chain (`Bloom::chain_view()`, bound at 7 in the
+  renderer's/snap's own `lens_bgs`) and writes the scene's bloom
+  *pre-weighted* plus the Anamorphic streaks, glare, flare, rays and film
+  halation; present does `col * (1 - w) + post` only when `u.post4.w` says
+  the pass ran (`render::finish_wants_chain`). Dispersion, film print,
+  weave, grain, leaks and glitch are present-only (`u.lens4.w`,
+  `u.post4.xyz`). Every light is keyed to the frame's own average: ghosting
+  a big lit LED screen (stage_rig) filled the frame with coloured fog until
+  the flare keyed at 2.5x the glare's threshold. Snaps: `--snap-lens` /
+  `--snap-film`.
 - **Echo stretches radial strokes into spikes:** its outward drift turned the
   comic look's action lines into long white spikes, so `comic_lines` fades
   out with `u.misc4.w` (the echo amount, readable by any shader).

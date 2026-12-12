@@ -39,7 +39,9 @@
 //!      a camera scene's controls, else the rotoscope look, else the Unity
 //!      show's; send `{"cmd":"set","key":"scene_ctl:2","value":0.5}` as 0..1
 //!      of the k-th range. The layers: `accent_auto`, `accent_amt`, `echo`
-//!      ("Auto"/"On"/"Off"), `echo_amt`, `camera_set`, `camera_live`,
+//!      ("Auto"/"On"/"Off"), `echo_amt`, `finish` (lens & film: an object
+//!      of glare/flare/rays/dispersion/film/leaks/glitch, set each with
+//!      `finish_<name>`), `camera_set`, `camera_live`,
 //!      `camera_layer`, `camera_key`, `camera_amt`, `camera_tol`,
 //!      `camera_roto`; their amounts take `set` keys of the same names
 //!      (`roto_*` too). All absent before 0.29.2.
@@ -115,6 +117,8 @@ pub enum SetKey {
     ShowParamsReset,
     AccentAmt(f32),
     EchoAmt(f32),
+    /// A lens & film finish control (`Finish::KEYS` index), 0..1.
+    Finish(u8, f32),
     CameraAmt(f32),
     CameraTol(f32),
     RotoAmt(f32),
@@ -786,6 +790,14 @@ pub(crate) fn parse_set(key: &str, value: Value) -> Result<SetKey> {
         "show_params_reset" => SetKey::ShowParamsReset,
         "accent_amt" => SetKey::AccentAmt(f(0.0..=1.0)?),
         "echo_amt" => SetKey::EchoAmt(f(0.0..=1.0)?),
+        k if k.starts_with("finish_") => {
+            let name = &k["finish_".len()..];
+            let i = crate::config::Finish::KEYS
+                .iter()
+                .position(|n| *n == name)
+                .ok_or_else(|| anyhow!("{key}: expected finish_<{}>", crate::config::Finish::KEYS.join("|")))?;
+            SetKey::Finish(i as u8, f(0.0..=1.0)?)
+        }
         "camera_amt" => SetKey::CameraAmt(f(0.0..=1.0)?),
         "camera_tol" => SetKey::CameraTol(f(0.0..=1.0)?),
         "roto_amt" => SetKey::RotoAmt(f(0.0..=1.0)?),
@@ -1010,6 +1022,13 @@ mod tests {
         s.read_to_string(&mut body).unwrap();
         assert!(body.starts_with("HTTP/1.1 200"));
         assert!(body.contains("Trippin remote"));
+    }
+
+    #[test]
+    fn finish_keys_parse() {
+        assert!(matches!(parse_set("finish_glare", serde_json::json!(0.5)).unwrap(), SetKey::Finish(0, v) if v == 0.5));
+        assert!(matches!(parse_set("finish_glitch", serde_json::json!(3.0)).unwrap(), SetKey::Finish(6, v) if v == 1.0));
+        assert!(parse_set("finish_sparkle", serde_json::json!(0.5)).is_err());
     }
 
     #[test]

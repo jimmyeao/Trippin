@@ -55,6 +55,11 @@ struct U {
     // x: palette colour, yzw spare.
     roto4: vec4<f32>,
     roto5: vec4<f32>,
+    // The lens and film finish (lens.wgsl, present.wgsl), each 0..1:
+    // glare, flare, rays, dispersion; then film, light leaks, glitch, and
+    // w = 1 when the lens pass ran this frame.
+    lens4: vec4<f32>,
+    post4: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;

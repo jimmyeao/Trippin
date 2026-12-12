@@ -710,6 +710,10 @@ pub struct Bloom {
     /// per frame since the ping-pong target alternates).
     down_bgs: Vec<wgpu::BindGroup>,
     up_bgs: Vec<wgpu::BindGroup>,
+    /// The lens pass's output (lens.wgsl): the bloom pre-weighted plus every
+    /// light present adds from the highlights, at the chain's top level size.
+    /// This, not the chain, is what group(0) binding(7) shows present.
+    post: (wgpu::Texture, wgpu::TextureView),
 }
 
 const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -798,6 +802,7 @@ impl Bloom {
             levels: Vec::new(),
             down_bgs: Vec::new(),
             up_bgs: Vec::new(),
+            post: Self::level_tex(device, "lens post", 1, 1),
         };
         b.resize(device, w, h);
         b
@@ -809,24 +814,9 @@ impl Bloom {
         for i in 0..BLOOM_LEVELS {
             lw = (lw / 2).max(1);
             lh = (lh / 2).max(1);
-            let t = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(&format!("bloom {i}")),
-                size: wgpu::Extent3d {
-                    width: lw,
-                    height: lh,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: BLOOM_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let v = t.create_view(&Default::default());
-            self.levels.push((t, v));
+            self.levels.push(Self::level_tex(device, &format!("bloom {i}"), lw, lh));
         }
+        self.post = Self::level_tex(device, "lens post", (w / 2).max(1), (h / 2).max(1));
         // down_bgs[i] (i ≥ 1) samples level i-1; up_bgs[i] samples level i+1.
         self.down_bgs = (0..BLOOM_LEVELS)
             .map(|i| self.bg(device, &self.levels[i.saturating_sub(1)].1))
@@ -834,6 +824,25 @@ impl Bloom {
         self.up_bgs = (0..BLOOM_LEVELS - 1)
             .map(|i| self.bg(device, &self.levels[i + 1].1))
             .collect();
+    }
+
+    fn level_tex(device: &wgpu::Device, label: &str, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
+        let t = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: BLOOM_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let v = t.create_view(&Default::default());
+        (t, v)
     }
 
     fn bg(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -853,9 +862,37 @@ impl Bloom {
         })
     }
 
-    /// The finished half-res bloom, bound at group(0) binding(7).
+    /// What present reads at group(0) binding(7): the lens pass's output
+    /// (bloom pre-weighted + glare, flare, rays...), half res.
     pub fn view(&self) -> &wgpu::TextureView {
+        &self.post.1
+    }
+
+    /// The chain's finished sum, half res: binding(7) of the lens pass's own
+    /// bind groups (lens.wgsl reads it as bloom_tex).
+    pub fn chain_view(&self) -> &wgpu::TextureView {
         &self.levels[0].1
+    }
+
+    /// Run the lens pass (lens.wgsl, compiled against the frame layout by
+    /// the caller) into the post target. `bg` must bind `chain_view` at 7.
+    pub fn lens(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup) {
+        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("lens"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.post.1,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        p.set_pipeline(pipe);
+        p.set_bind_group(0, bg, &[]);
+        p.draw(0..3, 0..1);
     }
 
     /// Record the down/up chain reading `scene` (the frame just rendered).

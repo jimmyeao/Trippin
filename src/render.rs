@@ -98,6 +98,13 @@ pub struct Uniforms {
     pub roto4: [f32; 4],
     /// x: palette colour 0..1 (or a camera scene's fifth control); yzw spare.
     pub roto5: [f32; 4],
+    /// Lens light (lens.wgsl / present.wgsl): glare, flare, rays,
+    /// dispersion, each 0..1. The renderer fills it (`set_finish`).
+    pub lens4: [f32; 4],
+    /// Film finish: film (grain, weave, print curve, halation), light
+    /// leaks, glitch, each 0..1; w = 1 when the lens pass ran this frame
+    /// (present reads binding 7 only then). The renderer fills it.
+    pub post4: [f32; 4],
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -113,6 +120,8 @@ enum Kind {
     AccentMix,
     /// The echo post effect's feedback pass (echo.wgsl).
     Echo,
+    /// The lens light pass (lens.wgsl) into the bloom chain's post target.
+    Lens,
     /// The logo's Disintegrate particles: overlay.wgsl's `vs_logo` /
     /// `fs_logo`, added over the finished frame in the present pass.
     LogoParticles,
@@ -215,7 +224,18 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
     (heavy, bloom, tonemap)
 }
 
+/// Whether a frame needs the bloom chain and the lens pass (lens.wgsl):
+/// the scene's bloom, the Anamorphic effect, glare/flare/rays, or film
+/// (its halation). Dispersion and leaks are present-only.
+pub fn finish_wants_chain(bloom: f32, fx: f32, lens4: &[f32; 4], post4: &[f32; 4]) -> bool {
+    bloom > 0.0
+        || (fx - crate::config::Fx::Anamorphic.index()).abs() < 0.5
+        || lens4[..3].iter().any(|&v| v > 0.0)
+        || post4[0] > 0.0
+}
+
 /// Everything group(0) binds besides the uniforms and the feedback texture.
+#[derive(Clone, Copy)]
 pub struct FrameRes<'a> {
     pub pal: &'a wgpu::TextureView,
     pub noise3: &'a wgpu::TextureView,
@@ -469,6 +489,13 @@ pub struct Renderer {
     echo: f32,
     /// Echo ran last frame (its pair holds a live echo).
     echo_live: bool,
+    /// The lens light pass (lens.wgsl): reads the bloom chain, writes its
+    /// post target. `lens_bgs` bind the chain (not the post) at 7.
+    lens_pass: Scene,
+    lens_bgs: [wgpu::BindGroup; 2],
+    /// Lens and film amounts for the next frame (`set_finish`).
+    lens4: [f32; 4],
+    post4: [f32; 4],
     dancer_layout: wgpu::BindGroupLayout,
     dancer_pipeline_layout: wgpu::PipelineLayout,
     dancer_buf: wgpu::Buffer,
@@ -954,6 +981,27 @@ impl Renderer {
             )
         };
 
+        let lens_bgs = Self::make_bind_groups(
+            &device,
+            &layout,
+            &uniform_buf,
+            &sampler,
+            &targets,
+            &FrameRes {
+                pal: &pal_view,
+                noise3: &statics.noise3_view,
+                blue: &statics.blue_view,
+                repeat: &statics.repeat,
+                bloom: bloom.chain_view(),
+                ext: &statics.ext_view,
+                vid: &statics.vid_view,
+                title: &statics.title_view,
+                logo: &statics.logo_view,
+                cam: &statics.cam_view,
+                lum: &statics.lum,
+            },
+        );
+
         let lum_view = device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("safe lum"),
@@ -969,6 +1017,7 @@ impl Renderer {
         let shader_dir = find_shader_dir()?;
         println!("Shaders: {}", shader_dir.display());
         let echo_path = shader_dir.join("echo.wgsl");
+        let lens_path = shader_dir.join("lens.wgsl");
         let accent_path = shader_dir.join("accent.wgsl");
         let present_path = shader_dir.join("present.wgsl");
         let dancer_path = shader_dir.join("dancer.wgsl");
@@ -1036,6 +1085,15 @@ impl Renderer {
             echo_cur: 0,
             echo: 0.0,
             echo_live: false,
+            lens_pass: Scene {
+                kind: Kind::Lens,
+                name: "lens".into(),
+                path: lens_path,
+                ..Default::default()
+            },
+            lens_bgs,
+            lens4: [0.0; 4],
+            post4: [0.0; 4],
             dancer_layout,
             dancer_pipeline_layout,
             dancer_buf,
@@ -1281,6 +1339,18 @@ impl Renderer {
             &res,
         );
         self.echo_live = false;
+        let lres = FrameRes {
+            bloom: self.bloom.chain_view(),
+            ..res
+        };
+        self.lens_bgs = Self::make_bind_groups(
+            &self.device,
+            &self.layout,
+            &self.uniform_buf,
+            &self.sampler,
+            &self.targets,
+            &lres,
+        );
         if let Some(o) = self.out.as_mut() {
             let t = [
                 &self.targets[0],
@@ -1509,6 +1579,14 @@ impl Renderer {
         self.echo = amt;
     }
 
+    /// The lens and film finish for the next frame: `lens` = glare, flare,
+    /// rays, dispersion; `post` = film, light leaks, glitch (w is ignored:
+    /// the renderer sets it). Each 0..1, 0 = off.
+    pub fn set_finish(&mut self, lens: [f32; 4], post: [f32; 4]) {
+        self.lens4 = lens;
+        self.post4 = post;
+    }
+
     /// The scene leaves its own trails (reads `prev()`).
     pub fn scene_feedback(&self, i: usize) -> bool {
         self.scenes.get(i).is_some_and(|s| s.feedback)
@@ -1590,6 +1668,7 @@ impl Renderer {
         let mut particles = std::mem::take(&mut self.particles);
         let mut accent_mix = std::mem::take(&mut self.accent_mix);
         let mut echo_pass = std::mem::take(&mut self.echo_pass);
+        let mut lens_pass = std::mem::take(&mut self.lens_pass);
         let mut text = std::mem::take(&mut self.text);
         let mut overlay = std::mem::take(&mut self.overlay);
         let mut logo_particles = std::mem::take(&mut self.logo_particles);
@@ -1603,6 +1682,7 @@ impl Renderer {
                 &mut particles,
                 &mut accent_mix,
                 &mut echo_pass,
+                &mut lens_pass,
                 &mut text,
                 &mut overlay,
                 &mut logo_particles,
@@ -1726,6 +1806,7 @@ impl Renderer {
         self.particles = particles;
         self.accent_mix = accent_mix;
         self.echo_pass = echo_pass;
+        self.lens_pass = lens_pass;
         self.text = text;
         self.overlay = overlay;
         self.logo_particles = logo_particles;
@@ -1761,7 +1842,7 @@ impl Renderer {
         let (format, layout, blend) = match kind {
             Kind::Particles | Kind::LogoParticles => unreachable!(),
             Kind::AccentMix => (SCENE_FORMAT, &self.pipeline_layout, Some(ADD_BLEND)),
-            Kind::Echo => (SCENE_FORMAT, &self.pipeline_layout, None),
+            Kind::Echo | Kind::Lens => (SCENE_FORMAT, &self.pipeline_layout, None),
             Kind::Scene => (SCENE_FORMAT, &self.pipeline_layout, None),
             Kind::Present => (self.config.format, &self.pipeline_layout, None),
             Kind::Dancer => (
@@ -2040,6 +2121,13 @@ impl Renderer {
         uu.misc4[2] = acc.map_or(0.0, |(_, a)| a);
         let echo_on = self.echo > 0.004 && !self.transparent && self.echo_pass.pipeline.is_some();
         uu.misc4[3] = if echo_on { self.echo } else { 0.0 };
+        uu.lens4 = self.lens4.map(|v| v.clamp(0.0, 1.0));
+        uu.post4 = self.post4.map(|v| v.clamp(0.0, 1.0));
+        // The bloom chain and the lens pass run for the scene's bloom, the
+        // Anamorphic effect, and any lens light or film halation.
+        let lens_on = self.lens_pass.pipeline.is_some()
+            && finish_wants_chain(uu.bloom, uu.fx, &uu.lens4, &uu.post4);
+        uu.post4[3] = if lens_on { 1.0 } else { 0.0 };
         if acc.is_none() {
             self.acc_scene = None;
         }
@@ -2242,10 +2330,11 @@ impl Renderer {
             }
             drop(pass);
             self.current = next;
-            // The bloom chain also feeds the Anamorphic effect's flares.
-            if self.bloom_amt > 0.0 || (u.fx - crate::config::Fx::Anamorphic.index()).abs() < 0.5 {
+            // The bloom chain, then the lens light from it (lens.wgsl).
+            if let (true, Some(lp)) = (lens_on, self.lens_pass.pipeline.as_ref()) {
                 let src = self.targets[next].create_view(&Default::default());
                 self.bloom.encode(&self.device, &mut enc, &src);
+                self.bloom.lens(&mut enc, lp, &self.lens_bgs[next]);
             }
         }
 
@@ -2597,6 +2686,8 @@ impl Renderer {
             // Camera scenes' own controls at their defaults (camera.rs).
             roto4: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).0,
             roto5: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).1,
+            lens4: [0.0; 4],
+            post4: [0.0; 4],
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));

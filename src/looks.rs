@@ -9,7 +9,7 @@
 //! (switching the scene, recording cues) is `App::apply_look` in main.rs, which
 //! calls [`apply`] for the settings half.
 
-use crate::config::{Fx, Settings};
+use crate::config::{Finish, Settings, Fx};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -53,6 +53,8 @@ pub struct SavedLook {
     pub palette: Option<String>,
     pub fx: Option<LookFx>,
     pub dancer: Option<LookDancer>,
+    /// The lens & film finish (None: leave it; older Looks have none).
+    pub finish: Option<Finish>,
     /// Pack ids this Look's scene needs (informational: shown when the scene
     /// is missing so the DJ knows why).
     pub requires: Vec<String>,
@@ -113,6 +115,7 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
         scene: scene.map(str::to_string),
         palette: Some(palette),
         fx: Some(LookFx { mode: s.fx, amt: s.fx_amt, auto: s.fx_auto }),
+        finish: Some(s.finish),
         dancer: Some(LookDancer {
             enabled: s.dancer_enabled,
             style: s.dancer_style,
@@ -131,7 +134,11 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
 /// everything it can.
 pub fn apply(look: &SavedLook, s: &mut Settings, scenes: &[String], clips: &[String]) -> Applied {
     let mut out = Applied::default();
-    let before = (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size);
+    let before = (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size, s.finish);
+    if let Some(f) = &look.finish {
+        // Through set(): a hand-edited file's values are clamped to 0..1.
+        s.finish = Finish::lerp(f, f, 0.0);
+    }
 
     if let Some(p) = &look.palette {
         if crate::palettes::is_valid(p) {
@@ -168,7 +175,7 @@ pub fn apply(look: &SavedLook, s: &mut Settings, scenes: &[String], clips: &[Str
         Some(sc) => out.skipped_scene = Some(sc.clone()),
         None => {}
     }
-    out.changed = before != (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size);
+    out.changed = before != (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size, s.finish);
     out
 }
 
@@ -208,6 +215,7 @@ pub struct GlideFrom {
     pub dancer_enabled: bool,
     pub dancer_style: Option<usize>,
     pub dancer_size: f32,
+    pub finish: Finish,
 }
 
 impl GlideFrom {
@@ -219,6 +227,7 @@ impl GlideFrom {
             dancer_enabled: s.dancer_enabled,
             dancer_style: s.dancer_style,
             dancer_size: s.dancer_size,
+            finish: s.finish,
         }
     }
 }
@@ -274,6 +283,7 @@ pub fn glide_overlay(s: &mut Settings, from: &GlideFrom, p: f32) {
         s.dancer_style = from.dancer_style;
     }
     s.dancer_size = from.dancer_size + (s.dancer_size - from.dancer_size) * e;
+    s.finish = Finish::lerp(&from.finish, &s.finish, e);
 }
 
 // ---- storage ----------------------------------------------------------------
@@ -400,7 +410,7 @@ mod tests {
         target.fx_amt = 0.8;
         target.dancer_size = 2.0;
         target.dancer_enabled = true;
-        let from = GlideFrom { fx: Fx::Off, fx_amt: 0.6, fx_auto: false, dancer_enabled: false, dancer_style: None, dancer_size: 1.0 };
+        let from = GlideFrom { fx: Fx::Off, fx_amt: 0.6, fx_auto: false, dancer_enabled: false, dancer_style: None, dancer_size: 1.0, finish: Finish::default() };
         let at = |p: f32| {
             let mut s = target.clone();
             glide_overlay(&mut s, &from, p);
@@ -421,6 +431,35 @@ mod tests {
         let mut s = target.clone();
         glide_overlay(&mut s, &from2, 0.5);
         assert!((s.fx_amt - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn looks_carry_the_lens_and_film_finish() {
+        let mut s = Settings::default();
+        s.finish.glare = 0.6;
+        s.finish.leaks = 0.3;
+        let look = capture("Glow", &s, None, None, None);
+        assert_eq!(look.finish, Some(s.finish));
+        let mut live = Settings::default();
+        let out = apply(&look, &mut live, &[], &[]);
+        assert!(out.changed);
+        assert_eq!(live.finish, s.finish);
+        // A Look without one (older files) leaves the finish alone.
+        let old: SavedLook = serde_json::from_str(r#"{"version":1,"id":"x","name":"x"}"#).unwrap();
+        assert!(old.finish.is_none());
+        apply(&old, &mut live, &[], &[]);
+        assert_eq!(live.finish, s.finish);
+        // A hand-edited value is clamped.
+        let wild: SavedLook = serde_json::from_str(r#"{"version":1,"id":"w","finish":{"flare":7.0}}"#).unwrap();
+        apply(&wild, &mut live, &[], &[]);
+        assert_eq!(live.finish.flare, 1.0);
+        assert_eq!(live.finish.glare, 0.0, "fields left out are off");
+        // Glides ease it.
+        let from = GlideFrom::of(&Settings::default());
+        let mut t = Settings::default();
+        t.finish.rays = 1.0;
+        glide_overlay(&mut t, &from, 0.5);
+        assert!((t.finish.rays - 0.5).abs() < 1e-6);
     }
 
     #[test]

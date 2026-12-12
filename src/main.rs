@@ -1763,6 +1763,12 @@ fn render_loop(
         }
         let echo_now = echo_fx.tick(dt, echo_mode, s.echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
         r.set_echo(echo_now);
+        // The lens and film finish (glare, flare, rays, dispersion, film,
+        // leaks, glitch): off in transparent mode by the shaders themselves.
+        {
+            let (lens, post) = s.finish.uniforms();
+            r.set_finish(lens, post);
+        }
 
         // Tempo changes ease in; position only ever moves forward smoothly.
         flow_bpm += (f.bpm - flow_bpm) * (dt * 1.5).min(1.0);
@@ -1993,6 +1999,9 @@ fn render_loop(
             // The rotoscope look, or a scene's own controls (camera_*, Now Playing).
             roto4: cam_ctl.0,
             roto5: cam_ctl.1,
+            // The renderer fills these (set_finish).
+            lens4: [0.0; 4],
+            post4: [0.0; 4],
             cam4: if cam_layer {
                 [
                     s.camera_layer.index() + if s.camera_roto && !own_ctl { 4.0 } else { 0.0 },
@@ -2924,6 +2933,7 @@ impl App {
                         }
                         SetKey::AccentAmt(v) => s.accent_amt = v,
                         SetKey::EchoAmt(v) => s.echo_amt = v,
+                        SetKey::Finish(k, v) => s.finish.set(k as usize, v),
                         SetKey::CameraAmt(v) => s.camera_amt = v,
                         SetKey::CameraTol(v) => s.camera_tol = v,
                         SetKey::RotoAmt(v) => s.roto_amt = v,
@@ -3048,6 +3058,7 @@ impl App {
                     "accent_amt": s.accent_amt,
                     "echo": s.echo,
                     "echo_amt": s.echo_amt,
+                    "finish": s.finish,
                     "camera_set": !s.camera.is_empty(),
                     "camera_live": camera::LIVE.load(Ordering::Relaxed),
                     "camera_layer": s.camera_layer,
@@ -3949,6 +3960,7 @@ fn check_shaders() -> Result<()> {
     paths.push(dir.join("overlay.wgsl"));
     paths.push(dir.join("accent.wgsl"));
     paths.push(dir.join("echo.wgsl"));
+    paths.push(dir.join("lens.wgsl"));
     paths.extend(render::accent_files(&dir));
     let mut bad = 0;
     for p in &paths {

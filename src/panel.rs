@@ -3432,7 +3432,34 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
                     });
             }
         });
-        r.response.rect.height()
+        ui.add_space(8.0);
+        let r2 = card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_label(ui, "lens & film");
+            ui.small("Light the frame's own highlights throw, and a film finish. Works over every scene and effect; 0 is off.");
+            ui.add_space(4.0);
+            let tips = [
+                ("Glare", "A six-point star filter and glow off the lights. The star turns over 16 bars; its points reach further with the bass and stretch on kicks."),
+                ("Flare", "Lens ghosts and a halo ring mirrored through the centre, from the brightest lights only. The ghosts spread with the bass; the halo swells on kicks."),
+                ("Rays", "Light shafts streaming out of the lights, away from a source drifting over 16 bars. Their reach swings with the phrase."),
+                ("Dispersion", "The spectrum fanned out toward the edges, as through a prism. The fan widens with the bass and on kicks."),
+                ("Film", "A film print: richer curve, grain in the mid-tones, a hair of gate weave and red halation round highlights."),
+                ("Leaks", "Warm light leaking in from the edges, sliding round the frame over 8 and 12 bars."),
+                ("Glitch", "Digital tears: slices of the frame shoved sideways with a colour split, at the end of every two bars and on big fills."),
+            ];
+            for (k, (label, tip)) in tips.iter().enumerate() {
+                let mut v = s.finish.get(k);
+                ctl_row(ui, label, |ui| {
+                    if ui.add(egui::Slider::new(&mut v, 0.0..=1.0)).on_hover_text(*tip).changed() {
+                        s.finish.set(k, v);
+                    }
+                });
+            }
+            if s.finish != crate::config::Finish::default() && ui.small_button("All off").clicked() {
+                s.finish = crate::config::Finish::default();
+            }
+        });
+        r.response.rect.height() + 8.0 + r2.response.rect.height()
     };
     let h2 = {
         let ui = &mut mk_col(col_w + 12.0);
