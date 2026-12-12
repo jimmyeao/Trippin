@@ -390,6 +390,16 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `cargo test` fails until you add it, and on any tag outside the vocabulary.
   Styles (docs/design/looks-styles-packs.md) pick scene pools by these tags, so
   tag by what the scene looks and moves like, not by who made it.
+- **Scene catalogue:** every scene the AI builder can plan (not `unity_*` or
+  `camera_*`) also needs an entry in `shaders/scene_catalog.json` (a pack's in
+  its own `scene_catalog.json`): `see` (what's on screen, the words a lyric
+  could point at), `mood`, and `colour` ("palette ..." when the global
+  palette colours it, else its fixed colours). `ai::scene_catalogue` sends it
+  with the energy and `about` line so the model picks scenes by a song's
+  meaning (lyrics via `lyrics.rs`); palettes are described from their
+  gradients (`palettes::describe`). Tests fail on a missing entry.
+  `TRIPPIN_AI_DUMP=<file> trippin --ai-build <track>` writes the request
+  without sending it.
 - **Header tags** go in the first 8 lines: `// @heavy`, `// @bloom 0.7`,
   `// @tonemap agx`, `// @title Display Name` and `// @no-dancer`. The
   dancer overlay stays off scenes with their own figures: `@no-dancer` for

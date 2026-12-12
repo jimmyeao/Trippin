@@ -1,0 +1,47 @@
+{
+  "video_club_drummer": {
+    "see": "drummer on a hazy stage",
+    "mood": "live, driving, raw",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_mixer": {
+    "see": "DJ mixer VU meters and knobs",
+    "mood": "technical, DJ culture",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_movingheads": {
+    "see": "moving-head beams over an empty dance floor",
+    "mood": "anticipation, empty club, waiting",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_vinyl": {
+    "see": "vinyl record spinning under the needle",
+    "mood": "nostalgic, classic, analogue, old records",
+    "colour": "palette-tinted footage"
+  },
+  "video_dance_bboy": {
+    "see": "b-boy breakdancing, spins, freeze",
+    "mood": "street, hip-hop, confident",
+    "colour": "violet and amber haze"
+  },
+  "video_dance_feet": {
+    "see": "dancers stepping on an LED floor, feet",
+    "mood": "dance, disco, footwork",
+    "colour": "palette-tinted footage"
+  },
+  "video_dance_poi": {
+    "see": "performer spinning LED poi, light trails",
+    "mood": "hypnotic, flowing, festival",
+    "colour": "palette-tinted footage"
+  },
+  "video_dance_popper": {
+    "see": "dancer popping and locking",
+    "mood": "funky, sharp, groovy",
+    "colour": "neon haze"
+  },
+  "video_dance_solo": {
+    "see": "lone dancer in neon haze",
+    "mood": "free, alone, lost in music, expressive",
+    "colour": "neon haze"
+  }
+}

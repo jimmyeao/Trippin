@@ -1,0 +1,22 @@
+{
+  "video_club_lasers": {
+    "see": "lasers over a dancing crowd, club haze",
+    "mood": "euphoric, club night, together",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_lights": {
+    "see": "moving-head beams in club fog",
+    "mood": "club, dark, driving",
+    "colour": "palette-tinted footage"
+  },
+  "video_fpv_club": {
+    "see": "flying over a club crowd toward the DJ booth",
+    "mood": "rush, arrival, party",
+    "colour": "palette-tinted footage"
+  },
+  "video_fpv_warehouse": {
+    "see": "flying through a warehouse rave roof",
+    "mood": "underground, rush, raw",
+    "colour": "palette-tinted footage"
+  }
+}

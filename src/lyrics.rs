@@ -72,11 +72,6 @@ impl Lyrics {
     pub fn timed(&self) -> bool {
         !self.lines.is_empty()
     }
-
-    /// The lines sung within [t0, t1) seconds of the file.
-    pub fn between(&self, t0: f64, t1: f64) -> impl Iterator<Item = &Line> {
-        self.lines.iter().filter(move |l| l.t0 < t1 && l.t1 > t0)
-    }
 }
 
 /// What a file says about itself.

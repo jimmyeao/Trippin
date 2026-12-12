@@ -110,6 +110,8 @@ pub struct AiConf {
     pub key: String,
     /// Offer the provider's web search (Anthropic only for now).
     pub web_search: bool,
+    /// Look lyrics up on LRCLIB when a file's tags have none (lyrics.rs).
+    pub lyrics_online: bool,
 }
 
 impl AiConf {
@@ -144,6 +146,7 @@ impl AiConf {
             },
             key,
             web_search: s.ai_web_search,
+            lyrics_online: s.lyrics_online,
         }
     }
 }
@@ -183,6 +186,8 @@ pub struct ClipAnalysis {
     /// Onset density per beat, 0..1 — where a fill's hits actually are
     /// (rolls start mid-bar and cross the bar line).
     pub beat_onsets: Vec<f32>,
+    /// Seconds into the file of beat 0 (the grid the bars count on).
+    pub first_beat: f64,
 }
 
 /// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
@@ -237,6 +242,7 @@ pub fn analyze_song(
     norm_inplace(&mut voc);
     let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids);
     a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, first_beat, bpm, beats);
+    a.first_beat = first_beat;
     a
 }
 
@@ -559,6 +565,7 @@ fn finish_analysis(
         vocals,
         fills,
         beat_onsets: Vec::new(),
+        first_beat: 0.0,
     }
 }
 
@@ -765,6 +772,7 @@ pub fn build_show(
     let mut notes = Vec::new();
     let mut analyses = Vec::new();
     let mut grids = Vec::new();
+    let mut lyrics: Vec<Option<crate::lyrics::Lyrics>> = Vec::new();
     let mut clips = clips.to_vec();
     for (i, c) in clips.iter_mut().enumerate() {
         match crate::song::load(&c.song) {
@@ -778,9 +786,28 @@ pub fn build_show(
                     c.first_beat = song.first_beat;
                 }
                 analyses.push(analyze_song(i, &song, c.bpm, c.first_beat));
+                let (env, fps) = vocal_curve(&song);
+                lyrics.push(match crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online) {
+                    Ok(l) => {
+                        if let Some(l) = &l {
+                            notes.push(format!(
+                                "{}: lyrics from {}{}",
+                                c.name,
+                                l.source,
+                                if l.timed() && !l.placed { " (not lined up with this mix)" } else { "" }
+                            ));
+                        }
+                        l
+                    }
+                    Err(e) => {
+                        notes.push(format!("{}: no lyrics ({e:#})", c.name));
+                        None
+                    }
+                });
             }
             Err(e) => {
                 analyses.push(analyze_cached(i, c));
+                lyrics.push(None);
                 notes.push(format!(
                     "{}: audio unreadable ({e:#}); used cached strip",
                     c.name
@@ -790,9 +817,25 @@ pub fn build_show(
     }
     let energies = routine_energies(routines);
     let system = system_prompt();
-    let user = user_prompt(&analyses, scenes, routines, &energies);
+    let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies);
+    // `TRIPPIN_AI_DUMP=<file>`: write the request (system + user) there and
+    // stop before sending it — to read what the model would get, at no cost.
+    if let Some(p) = std::env::var_os("TRIPPIN_AI_DUMP") {
+        std::fs::write(&p, format!("{system}\n\n===== user =====\n{user}"))?;
+        return Err(anyhow!("request written to {} (TRIPPIN_AI_DUMP), not sent", p.to_string_lossy()));
+    }
     let text = request_json(conf, &system, &user)
         .with_context(|| format!("{} request failed", conf.provider.label()))?;
+    // The model's reading of each song (what it's about, and how that set
+    // the look), shown with the build's note so the choices can be checked.
+    if let Ok(v) = extract_json(&text) {
+        for t in v["themes"].as_array().into_iter().flatten() {
+            if let Some(th) = t["theme"].as_str().filter(|s| !s.trim().is_empty()) {
+                let name = t["clip"].as_u64().and_then(|i| clips.get(i as usize)).map_or("", |c| c.name.as_str());
+                notes.insert(0, format!("{name}: {}", th.trim()));
+            }
+        }
+    }
     let (cues, mut warnings) =
         parse_response(&text, &clips, &analyses, scenes, routines, &energies)?;
     if !grids.is_empty() {
@@ -827,8 +870,10 @@ peak / breakdown / outro / silent with mean energy and vocal share. `section_sta
 block that opens a new section; `fill_bars` lists fill bars inside it (0 = its first bar). \
 You direct the show BLOCK BY BLOCK, and inside blocks when the music calls for it.\n\
 \n\
-Output ONLY a JSON object {\"plan\":[...]} — no prose, no markdown. One entry per block, \
-in order, covering EVERY block of every clip:\n\
+Output ONLY a JSON object {\"themes\":[...],\"plan\":[...]} — no prose, no markdown. \
+\"themes\" has one entry per clip: {\"clip\":0,\"theme\":\"one sentence: what the song is \
+about and how that sets the look (scenes, colours)\"}. \"plan\" has one entry per block, in \
+order, covering EVERY block of every clip:\n\
 {\n\
   \"clip\": 0,       // clip index, optional (default 0)\n\
   \"block\": 3,      // the block's \"i\" from the table — required\n\
@@ -857,6 +902,22 @@ peaks, and for an accelerating run of quick cuts across a build (e.g. cuts at be
 - Match scene ENERGY (1 calm .. 5 intense, in the scene list) to the block: 1-2 for intro, \
 breakdown and outro; 3 for groove; 4-5 for drop and peak; rising through a build. Use the \
 \"about\" line for character (mellow, festival, tunnel…).\n\
+- MEANING. Each scene lists what's on screen (\"see\"), its \"mood\" and its \"colour\"; each \
+palette its \"colours\". First decide what the song is about (from its lyrics when the clip \
+has them, else its title and sound) and write it in \"themes\". Then build the show round it:\n\
+  - Imagery: when the words point at something a scene shows, use that scene where it's \
+sung: \"driving home\" means a night drive or highway scene; rain, the sea, fire, stars, a \
+city at night, flying, dancing mean the scenes that show them. Hold the song's key image for \
+its hook or chorus, and come back to it when the hook returns.\n\
+  - Mood: let the song's feeling pick among scenes of the right energy (longing and \
+loneliness: rain, empty roads, the night sea; euphoria and togetherness: stages, crowds, \
+sunbursts; love: warm, soft, blooming scenes) and choose palettes whose colours fit it \
+(warm for love and summer, cool for loss and night, vivid for euphoria, dark for menace). A \
+scene whose \"colour\" doesn't start with \"palette\" keeps its own colours whatever the palette.\n\
+  - Energy still sets the pace: never put a calm scene on a drop because of a word, or an \
+intense one in a breakdown. Pick the fitting scene among those of the right energy.\n\
+  - The words are for meaning: don't make every block literal, and don't hold one scene \
+for a whole track.\n\
 - Fills: a fill bar into a new section or a drop gets a \"fill\" hit — \"strobe\" (the \
 picture goes black and flashes on each drum hit of the fill, wherever the roll actually \
 falls), \"stutter\" (flips to the next block's scene and back across the fill), or \
@@ -884,20 +945,28 @@ dancer+trails+canon+fx everywhere.\n\
 - text is a performance, not a caption. 3-6 text moments per track, each designed:\n\
   - drops: the title (or its key words) as a \"seq\":\"beat\" hit — one word per beat, \
 big (\"size\":1.6), \"fx\":\"punch\" or \"shake\", \"anim\":\"zoom\" or \"drop\".\n\
-  - vocal hooks (from the web lookup, if you have it): a few hook words landed with \"at\" \
-on the beat they're sung, \"fx\":\"bounce\" or \"strobe\". Never more than four words of a lyric.\n\
+  - vocal hooks: when a clip's lyrics are \"timed\", \"by_block\" lists each line sung in a \
+block with \"at\" (its beat offset in the block). Pick the moments that hit hardest (the \
+hook's key words, the title line, one striking word) and land them with that \"at\", \
+\"fx\":\"bounce\" or \"strobe\". Most lines stay off screen. Without timed lyrics, use the web \
+lookup's hook if you have it. Never more than four words of a lyric.\n\
   - breakdowns: one quiet word or the artist, \"anim\":\"type\", style \"neon\" or \"wave\", \
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
-whole song.\n\
+whole song. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
+kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
+refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
+anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
+down (woozy); pixels pixelates it (retro, digital); tiles breaks it into tiles (glitchy); \
+twist swirls it round the centre (dizzy, falling); auto picks for you.\n\
 - palette: recolours the WHOLE look — mark section shifts (drop, breakdown) with it. 2-4 \
 switches per track.\n\
 \n\
 Example excerpt (blocks 0-7: intro, groove, groove, build with a fill on its last bar, drop, \
 peak, sung breakdown, instrumental breakdown):\n\
-{\"plan\":[\n\
+{\"themes\":[{\"clip\":0,\"theme\":\"A house anthem about letting go on the dance floor: festival stages and lasers on the drops, a warm fire palette, soft lights for the sung break.\"}],\"plan\":[\n\
  {\"block\":0,\"scene\":\"aurora\",\"dancer\":\"off\",\"text\":{\"text\":\"KRUSH\",\"style\":\"neon\",\"anim\":\"type\",\"size\":0.8,\"pos\":\"bottom\"}},\n\
  {\"block\":1,\"scene\":\"levels\"},\n\
  {\"block\":2,\"scene\":\"pulse_grid\",\"dancer\":\"stock_disco\",\"cuts\":[{\"beat\":8,\"scene\":\"led_wall\"}]},\n\
@@ -1023,6 +1092,12 @@ pub struct SceneMeta {
     /// `unity_*` shows can't be snapped, so they never are.
     pub rated: bool,
     pub flight: bool,
+    /// From scene_catalog.json: what's on screen, its mood, its colours.
+    pub see: String,
+    pub mood: String,
+    pub colour: String,
+    /// Its tags (scene_tags.json), comma-separated.
+    pub tags: String,
 }
 
 pub fn scene_meta(name: &str) -> SceneMeta {
@@ -1030,6 +1105,8 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<String, SceneMeta>>> = OnceLock::new();
     static ENERGY: OnceLock<HashMap<String, f32>> = OnceLock::new();
+    static CATALOG: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
+    static TAGS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(m) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
         return m.clone();
@@ -1062,7 +1139,27 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     ]
     .iter()
     .any(|k| low.contains(k));
-    let m = SceneMeta { about, energy: e, rated, flight };
+    let cat = CATALOG.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_catalog.json")).unwrap_or_default()
+    });
+    let tags = TAGS.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_tags.json")).unwrap_or_default()
+    });
+    let field = |k: &str| cat.get(name).and_then(|c| c[k].as_str()).unwrap_or("").to_string();
+    let m = SceneMeta {
+        about,
+        energy: e,
+        rated,
+        flight,
+        see: field("see"),
+        mood: field("mood"),
+        colour: field("colour"),
+        tags: tags
+            .get(name)
+            .and_then(|t| t.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
+            .unwrap_or_default(),
+    };
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1123,11 +1220,18 @@ fn scene_catalogue(scenes: &[String]) -> Vec<Value> {
         .iter()
         .map(|s| {
             let m = scene_meta(s);
-            json!({
+            let mut v = json!({
                 "name": s,
                 "energy": (1.0 + m.energy * 4.0).round() as u32,
                 "about": m.about,
-            })
+            });
+            // What a lyric or a mood can point at (empty fields left out).
+            for (k, x) in [("see", &m.see), ("mood", &m.mood), ("colour", &m.colour), ("tags", &m.tags)] {
+                if !x.is_empty() {
+                    v[k] = json!(x);
+                }
+            }
+            v
         })
         .collect()
 }
@@ -1226,8 +1330,47 @@ fn block_vocal(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
     a.vocal[s..=e].iter().filter(|&&v| v > 0.65).count() as f32 / (e - s + 1) as f32
 }
 
+/// A clip's lyrics for the model: the words (for meaning), and when they're
+/// placed on this file, each sung line by block with its beat offset in the
+/// block (for text cues on the words).
+fn lyrics_json(a: &ClipAnalysis, l: &crate::lyrics::Lyrics) -> Value {
+    let mut text = l.plain.trim().to_string();
+    if text.chars().count() > 3000 {
+        text = text.chars().take(3000).collect::<String>() + "…";
+    }
+    let mut v = json!({
+        "source": l.source,
+        "instrumental": l.instrumental,
+        "timed": l.timed() && l.placed,
+        "text": text,
+    });
+    if l.timed() && l.placed {
+        let first_beat = a.first_beat;
+        let beat_of = |t: f64| (t - first_beat) * a.bpm / 60.0;
+        let mut by_block: Vec<Value> = Vec::new();
+        for (i, (_, s, e)) in a.blocks.iter().enumerate() {
+            let (b0, b1) = (*s as f64 * 4.0, (*e + 1) as f64 * 4.0);
+            let lines: Vec<Value> = l
+                .lines
+                .iter()
+                .filter(|ln| {
+                    let b = beat_of(ln.t0);
+                    b >= b0 && b < b1
+                })
+                .map(|ln| json!({"at": ((beat_of(ln.t0) - b0) * 2.0).round() / 2.0, "line": ln.text}))
+                .collect();
+            if !lines.is_empty() {
+                by_block.push(json!({"block": i, "sung": lines}));
+            }
+        }
+        v["by_block"] = json!(by_block);
+    }
+    v
+}
+
 fn user_prompt(
     analyses: &[ClipAnalysis],
+    lyrics: &[Option<crate::lyrics::Lyrics>],
     scenes: &[String],
     routines: &[String],
     energies: &[f32],
@@ -1235,7 +1378,7 @@ fn user_prompt(
     let clips: Vec<Value> = analyses
         .iter()
         .map(|a| {
-            json!({
+            let mut c = json!({
                 "clip": a.clip, "name": a.name, "title": title_of(&a.name),
                 "bpm": (a.bpm * 10.0).round() / 10.0,
                 "bars": a.bars,
@@ -1254,7 +1397,11 @@ fn user_prompt(
                 "fills": a.fills,
                 "drops": a.drops, "builds": a.builds.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
                 "vocal_spans": a.vocals.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
-            })
+            });
+            if let Some(Some(l)) = lyrics.get(a.clip) {
+                c["lyrics"] = lyrics_json(a, l);
+            }
+            c
         })
         .collect();
     serde_json::to_string(&json!({
@@ -1265,7 +1412,14 @@ fn user_prompt(
         })).collect::<Vec<_>>(),
         // No `art`: a timeline show plays a song file, not the now-playing
         // track, so the cover palette would follow the wrong music.
-        "palettes": crate::palettes::all_names().filter(|p| *p != crate::palettes::ART).collect::<Vec<_>>(),
+        "palettes": crate::palettes::all_names()
+            .filter(|p| *p != crate::palettes::ART)
+            .map(|p| if p == crate::palettes::AUTO {
+                json!({"name": p, "colours": "follows the music's mood by itself"})
+            } else {
+                json!({"name": p, "colours": crate::palettes::describe(p)})
+            })
+            .collect::<Vec<_>>(),
         "note": "flow/vocals are one char per bar: energy . - + * # and v for vocals. \
                  blocks are the ~4-bar phrases you plan against — every block needs an \
                  entry; a block's vocal is the share of its bars that are sung (0-1).",
@@ -1372,6 +1526,7 @@ useful, plan from the analysis alone.",
             "input_schema": {
                 "type": "object",
                 "properties": {
+                    "themes": {"type": "array", "items": {"type": "object"}},
                     "plan": {"type": "array", "items": {"type": "object"}},
                     "cues": {"type": "array", "items": {"type": "object"}}
                 },
@@ -2660,6 +2815,35 @@ mod tests {
             vocals: vec![],
             fills: vec![],
             beat_onsets: vec![],
+            first_beat: 0.0,
+        }
+    }
+
+    /// Every scene the AI can plan has a catalogue entry (what it shows, its
+    /// mood, its colours), built in or in its pack's scene_catalog.json.
+    #[test]
+    fn every_plannable_scene_is_catalogued() {
+        let dir = crate::render::find_shader_dir().expect("shaders dir");
+        let cat = crate::packs::merged_json(&dir, "scene_catalog.json");
+        let missing: Vec<String> = crate::packs::scene_names_all(&dir)
+            .into_iter()
+            .filter(|s| !s.starts_with("unity_") && !s.starts_with("camera_"))
+            .filter(|s| {
+                let e = &cat.get(s.as_str());
+                !e.is_some_and(|e| ["see", "mood", "colour"].iter().all(|k| e[*k].as_str().is_some_and(|v| !v.is_empty())))
+            })
+            .collect();
+        assert!(missing.is_empty(), "scenes missing from scene_catalog.json: {missing:?}");
+        let m = scene_meta("desert_highway");
+        assert!(m.see.contains("highway") && !m.tags.is_empty(), "{m:?}");
+    }
+
+    #[test]
+    fn palettes_describe_their_colours() {
+        let d = crate::palettes::describe("fire");
+        assert!(d.contains("warm"), "{d}");
+        for p in crate::palettes::names() {
+            assert!(!crate::palettes::describe(p).starts_with(';'), "{p}");
         }
     }
 

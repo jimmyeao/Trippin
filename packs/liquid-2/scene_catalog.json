@@ -1,0 +1,47 @@
+{
+  "video_fluid_ferro": {
+    "see": "black ferrofluid spikes",
+    "mood": "dark, alien, tense",
+    "colour": "black and palette"
+  },
+  "video_fluid_ferropulse": {
+    "see": "ferrofluid crown of spikes pulsing",
+    "mood": "dark, powerful, alien",
+    "colour": "violet and cyan"
+  },
+  "video_fluid_gold": {
+    "see": "molten gold ribbons",
+    "mood": "luxury, rich, golden, glamour",
+    "colour": "gold"
+  },
+  "video_fluid_inkdrop": {
+    "see": "ink drops blooming like flowers in water",
+    "mood": "delicate, blooming, calm",
+    "colour": "palette-tinted footage"
+  },
+  "video_fluid_jelly": {
+    "see": "glowing jellyfish in deep water, ocean",
+    "mood": "calm, deep sea, dreamy, floating",
+    "colour": "deep blue with glow"
+  },
+  "video_fluid_marble": {
+    "see": "marbled paint filaments",
+    "mood": "artistic, swirling, colourful",
+    "colour": "multicolour paint"
+  },
+  "video_fluid_oilwater": {
+    "see": "rainbow oil bubbles on water",
+    "mood": "dreamy, psychedelic, gentle",
+    "colour": "rainbow on dark"
+  },
+  "video_fluid_powder": {
+    "see": "burst of coloured powder, holi",
+    "mood": "explosive, joyful, celebration",
+    "colour": "multicolour powder"
+  },
+  "video_fluid_speakerpaint": {
+    "see": "paint leaping off a speaker cone",
+    "mood": "bass, playful, colourful",
+    "colour": "magenta, cyan, yellow"
+  }
+}
