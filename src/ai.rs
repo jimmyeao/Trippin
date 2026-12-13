@@ -205,6 +205,9 @@ pub struct ClipAnalysis {
     /// The lyric lines those words make, in order: sung text goes up a whole
     /// line at a time (owner: words went missing off the end of a line).
     pub lines: Vec<SungLine>,
+    /// Every lyric word (normalised), placed or not: a phrase from the
+    /// lyrics that isn't where a placed line is sung has no place to go.
+    pub lyric_words: Vec<String>,
     /// Stutters (`stutter_spans`): (first beat, beats, slices per beat).
     pub stutters: Vec<(f64, f64, u32)>,
 }
@@ -607,6 +610,7 @@ fn finish_analysis(
         beat_times: Vec::new(),
         words: Vec::new(),
         lines: Vec::new(),
+        lyric_words: Vec::new(),
         stutters: Vec::new(),
     }
 }
@@ -998,6 +1002,7 @@ pub fn build_show(
                             if l.placed {
                                 (a.words, a.lines) = sung_lines(&l.lines, |t| c.beat_at(t));
                             }
+                            a.lyric_words = l.plain.split_whitespace().map(norm_word).filter(|w| !w.is_empty()).collect();
                         }
                         if let Some(l) = &l {
                             notes.push(format!(
@@ -1553,6 +1558,17 @@ fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> 
     c.sort_by(|a, b| a.1.total_cmp(&b.1));
     c.truncate(4);
     (!c.is_empty()).then(|| c[salt % c.len()].0.clone())
+}
+
+fn norm_word(w: &str) -> String {
+    w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+/// `words` (2+ of them) are a run in the lyrics. One word alone (a title
+/// like "SILENCE") may be the song's name, not a line.
+fn in_lyrics(lyric: &[String], words: &[&str]) -> bool {
+    let want: Vec<String> = words.iter().map(|w| norm_word(w)).filter(|w| !w.is_empty()).collect();
+    want.len() >= 2 && lyric.windows(want.len()).any(|w| w == want.as_slice())
 }
 
 /// The words and lines of placed lyrics, in beats (`beat_at` maps file
@@ -3268,9 +3284,16 @@ fn expand_plan(
                             .or_else(|| sung_hits(t, &words, &a.words, &a.lines, beat + at, 64.0, f64::MAX))
                     })
                     .flatten();
-                // Sung somewhere else in the song but not near here: no card
-                // (it would go up over music where nobody sings it).
-                let sung_elsewhere = sung.is_none() && words.len() <= 8 && sung_hits(t, &words, &a.words, &a.lines, 0.0, f64::MAX, f64::MAX).is_some();
+                // Sung somewhere else in the song but not near here, or a lyric
+                // whose singing wasn't placed (not heard): no card, it would
+                // go up where nobody sings it (owner: only what we're sure of).
+                // (The song's title is a title card, not a lyric.)
+                let title_words: Vec<String> = a.name.split(|c: char| !c.is_alphanumeric() && c != '\'').map(norm_word).filter(|w| !w.is_empty()).collect();
+                let is_title = !words.is_empty() && words.iter().all(|w| title_words.contains(&norm_word(w)));
+                let sung_elsewhere = sung.is_none()
+                    && !is_title
+                    && words.len() <= 8
+                    && (sung_hits(t, &words, &a.words, &a.lines, 0.0, f64::MAX, f64::MAX).is_some() || in_lyrics(&a.lyric_words, &words));
                 if sung_elsewhere {
                     warnings.push(format!("plan: {:?} isn't sung near block {bi}: left out", t["text"].as_str().unwrap_or("")));
                 }
@@ -5222,6 +5245,7 @@ mod tests {
             beat_times: Vec::new(),
             words: vec![],
             lines: vec![],
+            lyric_words: vec![],
             stutters: vec![],
         }
     }
