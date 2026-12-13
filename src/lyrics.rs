@@ -902,8 +902,30 @@ fn place_by_ear_marked(lines: &[Line], heard: &[crate::whisper::Heard], keep_unh
         ds.sort_by(f64::total_cmp);
         let d = ds[ds.len() / 2];
         delta[i] = Some(d);
-        for &(k, h) in &pairs[i] {
-            if (heard[h].t0 - lead(k) - l.t0 - d).abs() > 2.0 {
+        // A drawn-out line ("Comfort me ... I can't hold it all in", 9 s)
+        // strays from the median at its ends: words in order and within
+        // 4.5 s of a counted neighbour count too.
+        let ts: Vec<f64> = pairs[i].iter().map(|&(_, h)| heard[h].t0).collect();
+        let mut ok: Vec<bool> = pairs[i].iter().map(|&(k, h)| (heard[h].t0 - lead(k) - l.t0 - d).abs() <= 2.0).collect();
+        loop {
+            let mut grew = false;
+            for x in 0..ok.len() {
+                if ok[x] {
+                    continue;
+                }
+                let near_prev = x > 0 && ok[x - 1] && (0.0..=4.5).contains(&(ts[x] - ts[x - 1]));
+                let near_next = x + 1 < ok.len() && ok[x + 1] && (0.0..=4.5).contains(&(ts[x + 1] - ts[x]));
+                if near_prev || near_next {
+                    ok[x] = true;
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        for (x, &(k, h)) in pairs[i].iter().enumerate() {
+            if !ok[x] {
                 continue;
             }
             if k != usize::MAX && word_hit[i][k].is_none() {
@@ -1124,7 +1146,21 @@ pub fn with_ear(base: Option<Lyrics>, ear: &crate::whisper::Ear) -> Option<Lyric
     let runs = vocal_runs(&ear.vocal, ear.hop);
     match base {
         Some(mut ly) if ly.timed() => {
-            let (lines, fit) = place_by_ear(&ly.lines, heard, true);
+            let (marked, fit) = place_by_ear_marked(&ly.lines, heard, true);
+            // An unheard line riding with the line before keeps its place
+            // only where the vocal is sung: this edit of Silence skips the
+            // first "In this white wave" verse, and it was put over 12 s of
+            // no vocal at all.
+            let sung_at = |t: f64| runs.is_empty() || runs.iter().any(|r| t >= r.0 - 0.6 && t <= r.1);
+            let mut lines: Vec<Line> = marked.into_iter().filter(|(_, h, l)| *h || sung_at(l.t0)).map(|(_, _, l)| l).collect();
+            // A line ends with the singing, not at the next line: held to the
+            // next one, a card stayed up through 6 s of no vocal.
+            for l in &mut lines {
+                let last = l.words.last().map_or(l.t0, |w| w.t);
+                if let Some(r) = runs.iter().find(|r| last >= r.0 - 0.6 && last <= r.1 + 0.3) {
+                    l.t1 = l.t1.min(r.1 + 0.5).max(last + 0.3);
+                }
+            }
             let share = fit.heard as f64 / fit.lines.max(1) as f64;
             let trust = ly.placed && ly.fits_file && ly.source.contains("(words)") && fit.median_abs < 1.0;
             // Do the times as they are start lines where the vocal is?
