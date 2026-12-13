@@ -224,6 +224,11 @@ overlays.
   "Bump version to X.Y.Z", then push an annotated tag `vX.Y.Z`. Pushing a
   `v*` tag triggers `.github/workflows/release.yml`, which builds the
   Windows installer and publishes the release. Only when asked.
+- **The iOS remote archives on every push to master** (Xcode Cloud), even with no iOS change.
+  Once a version is on App Store Connect, re-archiving it fails ("Preparing build for App Store
+  Connect failed", the check shows action_required) until `MARKETING_VERSION` and
+  `CURRENT_PROJECT_VERSION` are bumped in both `project.yml` and the committed `project.pbxproj`
+  (master failed from 1.1 build 3 until 1.2 build 4).
 - **Never commit:** `trippin.json` (user settings), `snaps/`, `target/`,
   recordings, or API keys.
 - **Timeline editor:** cue blocks draw clamped to the next same-track cue's
