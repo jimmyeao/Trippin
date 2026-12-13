@@ -1233,8 +1233,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   stacked "DON'T" on "YOU".
 - **The neon sign** (`unity_neon_wall`): while it's on air, timeline text
   goes to the sign over the link's `text` and the text overlay is held off
-  (main.rs `NEON_SIGN_SCENE`); a word stays until the next, and leaving the
-  scene returns the sign to the title line. During a timeline show the title
+  (main.rs `NEON_SIGN_SCENE`); words outlive their cue by `SIGN_GRACE_S`
+  (1.5 s) only, then the sign spells the title line again (held until the
+  next text, a hook stayed lit where nothing was sung). During a timeline show the title
   line names the show's song from its file's tags (`show_track`), not the
   live now-playing source, which still reports what played before. The
   model used the sign twice at the start of a song and never again, so

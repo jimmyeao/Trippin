@@ -813,6 +813,7 @@ fn render_loop(
     // unity_neon_wall spells timeline text on its sign (see the link below).
     let mut sign_text: Option<String> = None;
     let mut sign_scene = usize::MAX;
+    let mut sign_seen = 0.0f32;
     let mut title_frac = 0.0f32;
     // The image in the logo scene's texture (gfx::Statics::logo starts as
     // the Trippin logo, which is "").
@@ -2215,10 +2216,12 @@ fn render_loop(
                 let scene = r.scene_name(dir.scene);
                 // unity_neon_wall spells the timeline's text on its sign
                 // instead of the overlay drawing it (no clash: the overlay
-                // is held off below while it's on air). A word stays on the
-                // sign until the next one, else the sign would flick back to
-                // the title between sung words; it falls back to the title
-                // line when the scene changes.
+                // is held off below while it's on air). The words outlive
+                // their cue by `SIGN_GRACE_S` only, enough to bridge sung
+                // words without the sign flicking to the title between them;
+                // held until the next text, "BUY TIME" stayed lit through
+                // a whole 8-bar sign block where nothing was sung (owner).
+                // Then, and on a scene change, it's the title line again.
                 if scene == NEON_SIGN_SCENE {
                     if dir.scene != sign_scene {
                         sign_scene = dir.scene;
@@ -2232,6 +2235,9 @@ fn render_loop(
                         .collect();
                     if !live.is_empty() {
                         sign_text = Some(live.join(" "));
+                        sign_seen = u.time;
+                    } else if u.time - sign_seen > SIGN_GRACE_S {
+                        sign_text = None;
                     }
                 } else {
                     sign_scene = usize::MAX;
@@ -4266,6 +4272,8 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
 
 /// The Unity show that spells timeline text on a neon sign (link `text`).
 const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
+/// Seconds the sign keeps words after their cue ends (gaps between sung words).
+const SIGN_GRACE_S: f32 = 1.5;
 
 fn main() -> Result<()> {
     // Panics on the render thread must be visible — a silent death leaves the
