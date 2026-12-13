@@ -43,6 +43,7 @@ mod lights;
 mod link;
 mod looks;
 mod lyrics;
+mod whisper;
 mod teach;
 mod config;
 mod dancer;
@@ -2335,6 +2336,7 @@ fn render_loop(
             }
             let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
             let now_t = (now - started).as_secs_f32();
+            whisper::set_enabled(s.lyrics_by_ear);
             if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
                 let words = show.text.split_whitespace().count();
                 let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
@@ -4789,6 +4791,11 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
     let song = song::load(path)?;
     let (env, fps) = ai::vocal_curve(&song);
     let t0 = std::time::Instant::now();
+    // By ear when the setting is on (or TRIPPIN_WHISPER=1) and the helper is here.
+    whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
+    if whisper::enabled() && whisper::cached(path).is_none() {
+        println!("listening (Whisper on the separated vocal)…");
+    }
     let Some(ly) = lyrics::for_song(path, &env, fps, true)? else {
         println!("no lyrics found");
         return Ok(());

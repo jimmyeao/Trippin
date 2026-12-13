@@ -1148,6 +1148,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   pulse of the same visible size, because the drift back after each kick
   is motion too: check sims with frame strips across a kick
   (`--snap-at 6.2,6.25,6.33,6.45,6.65` with `--snap-track`) as well.
+- **Lyrics by ear** (`whisper.rs`, `lyrics::with_ear`, `Settings::lyrics_by_ear`, a development
+  bridge): Trippin runs `tools/lyrics_whisper.py` (Demucs vocals, then Whisper word timestamps)
+  with this machine's Python and caches the words per file in `<data dir>/lyrics/heard`. The
+  lyric words are matched to them in order (LCS); each heard line moves by the median of its
+  words' shifts (a stray early "we" dragged a line otherwise), unheard lines ride with the
+  heard line before. Measured on the owner's tracks (`tools/lyrics_whisper_test.py`): LRCLIB
+  word timings for this very cut are tighter than Whisper, so they are only *checked*; line
+  timings and other cuts are re-placed (the one-offset slide put Proper Education's club mix
+  ~95 s early); under 40% of lines heard keeps only the heard ones; no lyrics at all makes
+  lines from confident heard words (Whisper hears "thank you" in silence: dropped). The
+  setting shows only when the helper script is found. Not shippable as is.
 - **Look glide** (`Settings::look_glide`, `looks::Glide`): `apply_look` still
   writes the Look's settings at once, and under the same settings lock puts a
   `GlideReq` (the old values, the scene/routine indices) in `Shared::glide`;

@@ -711,6 +711,9 @@ pub struct Settings {
     /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
     /// none: artist, title, album and length are sent (lyrics.rs).
     pub lyrics_online: bool,
+    /// Place lyrics where they're heard sung (whisper.rs): a development
+    /// bridge to a Python helper (Demucs + Whisper) on this machine.
+    pub lyrics_by_ear: bool,
     /// Lyrics on screen in live shows (no timeline): off, choruses, or
     /// every line (`livelyrics.rs`).
     pub live_lyrics: crate::livelyrics::LiveLyricsMode,
@@ -919,6 +922,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_web_search: true,
             lyrics_online: true,
+            lyrics_by_ear: false,
             live_lyrics: Default::default(),
             beat_model: true,
             unity_link: false,

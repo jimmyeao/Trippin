@@ -68,6 +68,10 @@ pub struct Lyrics {
     /// found a clear offset. False: the words are for meaning only (a remix
     /// or edit that couldn't be placed) until the user lines them up.
     pub placed: bool,
+    /// The source's times are for this very cut (same length, or the
+    /// file's own tags), so they needed no slide.
+    #[serde(default)]
+    pub fits_file: bool,
 }
 
 impl Lyrics {
@@ -659,8 +663,26 @@ pub fn refine_lines(lines: &mut [Line], env: &[f32], fps: f64) -> f64 {
 
 /// The lyrics of the song at `path`, placed on it: tags first, then LRCLIB
 /// (when `online`), aligned to the file's vocals (`env`/`fps` from
-/// `ai::vocal_curve`). None: none found.
+/// `ai::vocal_curve`), then by ear when that's on (`whisper.rs`). None:
+/// none found.
 pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Option<Lyrics>> {
+    for_song_opts(path, env, fps, online, crate::whisper::enabled())
+}
+
+/// `for_song`, choosing whether to listen (`by_ear`): the editor shows the
+/// lyrics first without, then again once the song has been heard.
+pub fn for_song_opts(path: &Path, env: &[f32], fps: f64, online: bool, by_ear: bool) -> Result<Option<Lyrics>> {
+    let base = for_song_base(path, env, fps, online)?;
+    if !by_ear || base.as_ref().is_some_and(|l| l.instrumental) {
+        return Ok(base);
+    }
+    let Some(heard) = crate::whisper::heard(path) else {
+        return Ok(base);
+    };
+    Ok(with_ear(base, &heard))
+}
+
+fn for_song_base(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Option<Lyrics>> {
     let meta = track_meta(path);
     let mut ly = Lyrics::default();
     let mut src_len = 0.0;
@@ -716,13 +738,14 @@ pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opti
                 ly.plain = f.plain;
                 ly.instrumental = f.instrumental;
             }
-            (None, None) => return Ok(None),
+            (None, None) => {}
         }
     }
     if ly.timed() {
         // Synced to this very length (LRCLIB matches the length we send, and
         // tag lyrics belong to their file): the times stand as they are.
         let same = src_len > 0.0 && (src_len - meta.duration).abs() < 3.0;
+        ly.fits_file = same;
         let (off, fit, placed) = if same { (0.0, 0.0, true) } else { align(&ly.lines, env, fps) };
         ly.placed = placed;
         let off = if placed { off } else { 0.0 };
@@ -740,7 +763,306 @@ pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opti
         ly.offset_s = off + fine;
         fill_words(&mut ly.lines);
     }
-    Ok(Some(ly))
+    let any = ly.timed() || !ly.plain.trim().is_empty() || ly.instrumental;
+    Ok(any.then_some(ly))
+}
+
+// ---- by ear (whisper.rs) ---------------------------------------------------
+
+/// How the lyrics matched what was heard: lines heard (half their words or
+/// more, in order), of how many, and the median shift of the heard lines.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EarFit {
+    pub heard: usize,
+    pub lines: usize,
+    pub median_abs: f64,
+}
+
+fn ear_norm(w: &str) -> String {
+    w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn ear_tokens(s: &str) -> Vec<String> {
+    s.split(|c: char| c.is_whitespace() || matches!(c, '-' | '\u{2013}' | '/'))
+        .map(ear_norm)
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// For each of `a`, the `b` it matches in a longest common subsequence
+/// (words matched in order; repeats and gaps on either side allowed).
+fn lcs(a: &[String], b: &[String]) -> Vec<Option<usize>> {
+    let (n, m) = (a.len(), b.len());
+    let w = m + 1;
+    let mut dp = vec![0u16; (n + 1) * w];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i * w + j] = if a[i] == b[j] { dp[(i + 1) * w + j + 1] + 1 } else { dp[(i + 1) * w + j].max(dp[i * w + j + 1]) };
+        }
+    }
+    let mut out = vec![None; n];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if a[i] == b[j] {
+            out[i] = Some(j);
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * w + j] >= dp[i * w + j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// Each line put where it's heard sung. A heard line moves so its first
+/// heard word lands on the singing, and its heard words take the times they
+/// were heard at; a line not heard (Whisper missed it, or this mix cuts it)
+/// moves with the heard line before it (the next one at the start), or is
+/// dropped when `keep_unheard` is off or it would crowd a heard line. On a
+/// remix that repeats or drops sections, that is a slide per section rather
+/// than one slide for the whole song.
+pub fn place_by_ear(lines: &[Line], heard: &[crate::whisper::Heard], keep_unheard: bool) -> (Vec<Line>, EarFit) {
+    let mut a = Vec::new();
+    let mut a_own: Vec<(usize, usize)> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if l.words.is_empty() {
+            for t in ear_tokens(&l.text) {
+                a.push(t);
+                a_own.push((i, usize::MAX));
+            }
+        } else {
+            for (k, w) in l.words.iter().enumerate() {
+                for t in ear_tokens(&w.text) {
+                    a.push(t);
+                    a_own.push((i, k));
+                }
+            }
+        }
+    }
+    let mut b = Vec::new();
+    let mut b_own = Vec::new();
+    for (j, h) in heard.iter().enumerate() {
+        for t in ear_tokens(&h.text) {
+            b.push(t);
+            b_own.push(j);
+        }
+    }
+    let hits = lcs(&a, &b);
+    // Per line: tokens, tokens heard, and each word's first heard word.
+    let mut tokens = vec![0usize; lines.len()];
+    let mut got = vec![0usize; lines.len()];
+    let mut word_hit: Vec<Vec<Option<usize>>> = lines.iter().map(|l| vec![None; l.words.len()]).collect();
+    let mut pairs: Vec<Vec<(usize, usize)>> = vec![Vec::new(); lines.len()];
+    for (x, &(i, k)) in a_own.iter().enumerate() {
+        tokens[i] += 1;
+        if let Some(y) = hits[x] {
+            got[i] += 1;
+            pairs[i].push((k, b_own[y]));
+        }
+    }
+    let is_heard = |i: usize| tokens[i] > 0 && got[i] * 2 >= tokens[i] && got[i] >= tokens[i].min(2);
+    // The shift of each heard line: the median over its heard words of
+    // (heard time - the word's place in the line), so one stray match (a
+    // "we" from a line before) can't drag it; words more than 2 s from that
+    // shift don't count as heard.
+    let mut delta: Vec<Option<f64>> = vec![None; lines.len()];
+    let mut last_t1: Vec<f64> = vec![f64::NEG_INFINITY; lines.len()];
+    for (i, l) in lines.iter().enumerate() {
+        if !is_heard(i) {
+            continue;
+        }
+        let lead = |k: usize| if k == usize::MAX { 0.0 } else { (l.words[k].t - l.t0).max(0.0) };
+        let mut ds: Vec<f64> = pairs[i].iter().map(|&(k, h)| heard[h].t0 - lead(k) - l.t0).collect();
+        ds.sort_by(f64::total_cmp);
+        let d = ds[ds.len() / 2];
+        delta[i] = Some(d);
+        for &(k, h) in &pairs[i] {
+            if (heard[h].t0 - lead(k) - l.t0 - d).abs() > 2.0 {
+                continue;
+            }
+            if k != usize::MAX && word_hit[i][k].is_none() {
+                word_hit[i][k] = Some(h);
+            }
+            last_t1[i] = last_t1[i].max(heard[h].t1);
+        }
+    }
+    let mut ds: Vec<f64> = delta.iter().flatten().map(|d| d.abs()).collect();
+    ds.sort_by(f64::total_cmp);
+    let fit = EarFit {
+        heard: ds.len(),
+        lines: lines.iter().filter(|l| !l.text.trim().is_empty()).count(),
+        median_abs: ds.get(ds.len() / 2).copied().unwrap_or(0.0),
+    };
+    // Unheard lines ride with the heard line before (the next one, at the start).
+    let first_d = delta.iter().flatten().next().copied();
+    let mut prev = first_d;
+    let mut out: Vec<(Line, bool)> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let h = delta[i].is_some();
+        if !h && (!keep_unheard || l.text.trim().is_empty()) {
+            continue;
+        }
+        let Some(d) = delta[i].or(prev) else { continue };
+        if h {
+            prev = Some(d);
+        }
+        let mut words = Vec::with_capacity(l.words.len());
+        let mut last = f64::NEG_INFINITY;
+        for (k, w) in l.words.iter().enumerate() {
+            let (t, timed) = match word_hit[i][k] {
+                Some(hh) if h => (heard[hh].t0, true),
+                _ => (w.t + d, w.timed),
+            };
+            let t = t.max(last + 0.05);
+            last = t;
+            words.push(Word { text: w.text.clone(), t, timed });
+        }
+        let t0 = words.first().map_or(l.t0 + d, |w| w.t.min(l.t0 + d));
+        let mut t1 = (l.t1 + d).max(last + 0.3);
+        if h && last_t1[i].is_finite() {
+            t1 = t1.max(last_t1[i] + 0.2);
+        }
+        out.push((Line { t0, t1, text: l.text.clone(), words }, h));
+    }
+    // Unheard lines that would crowd a heard one aren't in this cut.
+    let mut kept: Vec<Line> = Vec::new();
+    for idx in 0..out.len() {
+        let (l, h) = &out[idx];
+        if !h {
+            let next_heard = out[idx + 1..].iter().find(|x| x.1).map(|x| x.0.t0);
+            let crowds_prev = kept.last().is_some_and(|p| l.t0 < p.t0 + 0.3);
+            let crowds_next = next_heard.is_some_and(|n| l.t0 > n - 0.3);
+            if crowds_prev || crowds_next {
+                continue;
+            }
+        }
+        kept.push(l.clone());
+    }
+    for i in 0..kept.len() {
+        if let Some(n) = kept.get(i + 1).map(|n| n.t0) {
+            let l = &mut kept[i];
+            l.t1 = l.t1.min(n).max(l.t0 + 0.3);
+        }
+    }
+    (kept, fit)
+}
+
+/// Lines from words alone (no lyrics to be found): confident words, a new
+/// line at a breath (0.8 s) or after 7 words, without filler-only lines and
+/// Whisper's habit of hearing "thank you" in the quiet.
+pub fn lines_from_heard(heard: &[crate::whisper::Heard]) -> Vec<Line> {
+    const FILLER: &[&str] = &["oh", "ah", "ooh", "uh", "yeah", "la", "na", "hey", "mm", "hmm", "woah", "whoa", "ha"];
+    // A line ends at a breath, a full stop, after 7 words, or (3 words in)
+    // where Whisper starts a sentence with a capital or ended on a comma.
+    let mut groups: Vec<Vec<&crate::whisper::Heard>> = Vec::new();
+    for h in heard.iter().filter(|h| h.p >= 0.5) {
+        let joins = groups.last().is_some_and(|g| {
+            let p = g.last().unwrap();
+            let pt = p.text.trim_end();
+            let cap = h.text.trim().chars().next().is_some_and(char::is_uppercase) && !h.text.trim().starts_with("I ") && h.text.trim() != "I" && !h.text.trim().starts_with("I'");
+            g.len() < 7
+                && h.t0 - p.t1 <= 0.8
+                && !pt.ends_with(['.', '?', '!'])
+                && !(g.len() >= 3 && (cap || pt.ends_with(',')))
+        });
+        match groups.last_mut() {
+            Some(g) if joins => g.push(h),
+            _ => groups.push(vec![h]),
+        }
+    }
+    groups
+        .into_iter()
+        .filter_map(|g| {
+            let toks: Vec<String> = g.iter().flat_map(|h| ear_tokens(&h.text)).collect();
+            if toks.is_empty() {
+                return None;
+            }
+            let filler = toks.iter().filter(|t| FILLER.contains(&t.as_str())).count();
+            let joined = toks.join(" ");
+            if filler * 10 > toks.len() * 6 || matches!(joined.as_str(), "thank you" | "thanks for watching" | "thank you for watching" | "you") {
+                return None;
+            }
+            let text = g.iter().map(|h| h.text.trim()).collect::<Vec<_>>().join(" ");
+            Some(Line {
+                t0: g[0].t0,
+                t1: g.last().unwrap().t1 + 0.2,
+                text,
+                words: g.iter().map(|h| Word { text: h.text.trim().to_string(), t: h.t0, timed: true }).collect(),
+            })
+        })
+        .collect()
+}
+
+/// The found lyrics placed by ear, or lyrics made from the words heard
+/// when none were found. Timed lyrics whose word times are for this very
+/// cut and agree with the ear (median within a second) keep their own
+/// times, which were the tighter of the two on the owner's tracks; any
+/// other timing is replaced when at least 40% of the lines were heard.
+pub fn with_ear(base: Option<Lyrics>, heard: &[crate::whisper::Heard]) -> Option<Lyrics> {
+    match base {
+        Some(mut ly) if ly.timed() => {
+            let (lines, fit) = place_by_ear(&ly.lines, heard, true);
+            let share = fit.heard as f64 / fit.lines.max(1) as f64;
+            let trust = ly.placed && ly.fits_file && ly.source.contains("(words)") && fit.median_abs < 1.0;
+            if share >= 0.4 && !trust && !lines.is_empty() {
+                ly.lines = lines;
+                ly.placed = true;
+                ly.source = format!("{} · placed by ear ({}/{} lines heard)", ly.source, fit.heard, fit.lines);
+            } else if !trust && fit.heard >= 3 {
+                // Few lines heard (a club mix that uses a few lines of the
+                // song: Proper Education's club mix, 6 of 29, all ~95 s
+                // after the slide put them): only those, where they're sung.
+                let (lines, _) = place_by_ear(&ly.lines, heard, false);
+                ly.lines = lines;
+                ly.placed = true;
+                ly.source = format!("{} · placed by ear, heard lines only ({}/{})", ly.source, fit.heard, fit.lines);
+            } else {
+                ly.source = format!("{} · checked by ear ({}/{} lines heard)", ly.source, fit.heard, fit.lines);
+            }
+            Some(ly)
+        }
+        Some(mut ly) if !ly.plain.trim().is_empty() => {
+            // Text without times: each line where it's heard; unheard lines
+            // have nowhere to go (the text still reads for meaning).
+            let lines: Vec<Line> = ly
+                .plain
+                .lines()
+                .map(str::trim)
+                .filter(|t| !t.is_empty() && !t.starts_with('['))
+                .map(|t| Line {
+                    t0: 0.0,
+                    t1: 0.0,
+                    text: t.to_string(),
+                    words: t.split_whitespace().enumerate().map(|(k, w)| Word { text: w.into(), t: 0.3 * k as f64, timed: false }).collect(),
+                })
+                .collect();
+            let (placed, fit) = place_by_ear(&lines, heard, false);
+            if fit.heard >= 3 {
+                ly.lines = placed;
+                ly.placed = true;
+                ly.source = format!("{} · placed by ear ({}/{} lines heard)", ly.source, fit.heard, fit.lines);
+            }
+            Some(ly)
+        }
+        other => {
+            let lines = lines_from_heard(heard);
+            if lines.len() < 3 {
+                return other;
+            }
+            let plain = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+            Some(Lyrics { source: "heard by ear (no lyrics found)".into(), lines, plain, placed: true, ..Default::default() })
+        }
+    }
+}
+
+/// Forget the editor's lyrics, so they're looked up again (the by-ear
+/// setting changed).
+pub fn forget_editor() {
+    if let Ok(mut g) = EDITOR.lock() {
+        *g = None;
+    }
 }
 
 #[cfg(test)]
@@ -757,6 +1079,58 @@ mod tests {
         assert_eq!(l[1].words.len(), 2);
         assert!((l[1].words[1].t - 13.6).abs() < 1e-9);
         assert!((l[2].t0 - 60.0).abs() < 1e-9, "a repeated stamp repeats the line");
+    }
+
+    fn said(words: &[(&str, f64)]) -> Vec<crate::whisper::Heard> {
+        words.iter().map(|&(w, t)| crate::whisper::Heard { t0: t, t1: t + 0.3, text: w.into(), p: 0.9 }).collect()
+    }
+
+    fn line(t0: f64, text: &str) -> Line {
+        let words = text.split_whitespace().enumerate().map(|(k, w)| Word { text: w.into(), t: t0 + 0.4 * k as f64, timed: true }).collect();
+        Line { t0, t1: t0 + 2.0, text: text.into(), words }
+    }
+
+    #[test]
+    fn lines_move_to_where_they_are_heard_section_by_section() {
+        // The released timing: three lines 3 s apart. This mix sings the
+        // first two 20 s later, then the third 50 s later (a longer break).
+        let lines = vec![line(10.0, "we don't need no education"), line(13.0, "teacher leave them kids alone"), line(16.0, "another brick in the wall"), line(18.5, "hey teacher")];
+        let heard = said(&[
+            ("We", 30.0), ("don't", 30.4), ("need", 30.8), ("no", 31.2), ("education", 31.6),
+            ("Teacher", 33.0), ("leave", 33.4), ("them", 33.8), ("kids", 34.2), ("alone", 34.6),
+            ("Another", 66.0), ("brick", 66.4), ("in", 66.8), ("the", 67.2), ("wall", 67.6),
+        ]);
+        let (placed, fit) = place_by_ear(&lines, &heard, true);
+        assert_eq!((fit.heard, fit.lines), (3, 4));
+        assert!((placed[0].t0 - 30.0).abs() < 0.01 && (placed[1].t0 - 33.0).abs() < 0.01 && (placed[2].t0 - 66.0).abs() < 0.01, "{placed:?}");
+        // The unheard last line rides with the heard line before it.
+        assert!((placed[3].t0 - 68.5).abs() < 0.01, "{placed:?}");
+        // Heard words take the times they were heard at.
+        assert!((placed[2].words[1].t - 66.4).abs() < 1e-9);
+        // Without unheard lines, only the three heard ones.
+        assert_eq!(place_by_ear(&lines, &heard, false).0.len(), 3);
+    }
+
+    #[test]
+    fn a_stray_early_match_does_not_drag_a_line() {
+        let lines = vec![line(10.0, "we could just run them red lights")];
+        // A "we" heard 40 s early, then the line itself at 60 s.
+        let heard = said(&[("we", 20.0), ("could", 60.4), ("just", 60.8), ("run", 61.2), ("them", 61.6), ("red", 62.0), ("lights", 62.4)]);
+        let (placed, _) = place_by_ear(&lines, &heard, true);
+        assert!((placed[0].t0 - 60.0).abs() < 0.01, "{placed:?}");
+    }
+
+    #[test]
+    fn heard_words_make_lines_without_filler_or_thanks() {
+        let heard = said(&[
+            ("Thank", 1.0), ("you.", 1.3),
+            ("When", 10.0), ("she", 10.4), ("was", 10.8), ("just", 11.2), ("a", 11.5), ("girl", 11.8),
+            ("Oh,", 20.0), ("oh,", 20.4), ("oh,", 20.8), ("oh", 21.2),
+            ("Para,", 30.0), ("para,", 30.4), ("paradise", 30.8),
+        ]);
+        let ls = lines_from_heard(&heard);
+        let texts: Vec<&str> = ls.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["When she was just a girl", "Para, para, paradise"]);
     }
 
     #[test]
@@ -887,19 +1261,33 @@ pub fn for_editor(path: &Path, online: bool, repaint: impl Fn() + Send + 'static
     map.insert(path.to_path_buf(), EditorLyrics::Loading);
     let p = path.to_path_buf();
     std::thread::spawn(move || {
-        let found = std::panic::catch_unwind(|| {
-            let song = crate::song::load(&p).ok()?;
-            let (env, fps) = crate::ai::vocal_curve(&song);
-            for_song(&p, &env, fps, online).ok().flatten()
-        })
-        .ok()
-        .flatten();
-        let v = match found {
-            Some(l) if !l.lines.is_empty() => EditorLyrics::Found(Arc::new(l)),
-            _ => EditorLyrics::None,
+        let publish = |found: Option<Lyrics>| {
+            let v = match found {
+                Some(l) if !l.lines.is_empty() => EditorLyrics::Found(Arc::new(l)),
+                _ => EditorLyrics::None,
+            };
+            let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+            g.get_or_insert_with(HashMap::new).insert(p.clone(), v);
         };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let song = crate::song::load(&p).ok();
+            let (env, fps) = song.as_ref().map(crate::ai::vocal_curve).unwrap_or_default();
+            // What's known at once, then (by ear) where it's really sung.
+            let ear = crate::whisper::enabled();
+            let first = song.is_some().then(|| for_song_opts(&p, &env, fps, online, false).ok().flatten()).flatten();
+            let skip_ear = first.as_ref().is_some_and(|l| l.instrumental);
+            publish(first.clone());
+            repaint();
+            if ear && !skip_ear && song.is_some() {
+                if let Some(heard) = crate::whisper::heard(&p) {
+                    publish(with_ear(first, &heard));
+                }
+            }
+        }));
         let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
-        g.get_or_insert_with(HashMap::new).insert(p, v);
+        if matches!(g.get_or_insert_with(HashMap::new).get(&p), Some(EditorLyrics::Loading)) {
+            g.get_or_insert_with(HashMap::new).insert(p.clone(), EditorLyrics::None);
+        }
         drop(g);
         repaint();
     });

@@ -1674,7 +1674,8 @@ fn canvas(
             }
             crate::lyrics::EditorLyrics::None => {
                 let x = r.left().max(rect.left());
-                painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, "no lyrics found", FontId::proportional(11.0), faint);
+                let msg = if crate::whisper::listening(&c.song) { "listening for the words…" } else { "no lyrics found" };
+                painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, msg, FontId::proportional(11.0), faint);
             }
             crate::lyrics::EditorLyrics::Found(l) => {
                 let sh = c.lyrics_shift_s;
@@ -1741,13 +1742,31 @@ fn canvas(
                         );
                     }
                 }
-                if !placed {
+                if crate::whisper::listening(&c.song) {
+                    painter.text(
+                        pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
+                        Align2::RIGHT_TOP,
+                        "listening for where the lyrics are sung…",
+                        FontId::proportional(11.0),
+                        t::ACCENT,
+                    );
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                } else if !placed {
                     painter.text(
                         pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
                         Align2::RIGHT_TOP,
                         "lyrics not lined up: drag them into place",
                         FontId::proportional(11.0),
                         t::WARN,
+                    );
+                } else if l.source.contains("by ear") {
+                    let what = if l.source.contains("placed by ear") { "lyrics placed by ear" } else { "lyrics checked by ear" };
+                    painter.text(
+                        pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
+                        Align2::RIGHT_TOP,
+                        what,
+                        FontId::proportional(11.0),
+                        faint,
                     );
                 }
             }
