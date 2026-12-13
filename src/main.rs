@@ -814,6 +814,10 @@ fn render_loop(
     let mut sign_text: Option<String> = None;
     let mut sign_scene = usize::MAX;
     let mut sign_seen = 0.0f32;
+    // `born` of each text slot the sign spelled: the overlay never draws
+    // those, not even fading out after the cut away from the sign (owner:
+    // the neon words came back as plain text for a moment).
+    let mut sign_born = [f32::NAN; text::TEXT_SLOTS];
     let mut title_frac = 0.0f32;
     // The image in the logo scene's texture (gfx::Statics::logo starts as
     // the Trippin logo, which is "").
@@ -2227,6 +2231,11 @@ fn render_loop(
                         sign_scene = dir.scene;
                         sign_text = None;
                     }
+                    for (k, t) in text_slots.iter().enumerate() {
+                        if let Some(t) = t {
+                            sign_born[k] = t.born;
+                        }
+                    }
                     let live: Vec<&str> = text_slots
                         .iter()
                         .flatten()
@@ -2355,8 +2364,14 @@ fn render_loop(
         let now_t = u.time;
         let mut text_u = text::TextUniforms::default();
         let mut any_text = false;
+        // On the neon sign the words are the scene: no overlay on top.
+        let on_sign = s.unity_link && r.scene_name(dir.scene) == NEON_SIGN_SCENE;
         for (slot, st) in text_slots.iter_mut().enumerate() {
             let Some(ts) = st else { continue };
+            if !on_sign && ts.born == sign_born[slot] {
+                *st = None;
+                continue;
+            }
             let mut opacity = ((now_t - ts.born) / 0.35).min(1.0);
             if let Some(o) = ts.out_at {
                 opacity *= (1.0 - (now_t - o) / 0.5).max(0.0);
@@ -2391,8 +2406,6 @@ fn render_loop(
             };
             any_text = true;
         }
-        // On the neon sign the words are the scene: no overlay on top.
-        let on_sign = s.unity_link && r.scene_name(dir.scene) == NEON_SIGN_SCENE;
         let text_arg = (any_text && !on_sign).then_some(&text_u);
         // Stream overlays: now-playing card, branding, ticker.
         if shared.np_replay.swap(false, Ordering::Relaxed) {

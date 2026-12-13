@@ -1241,9 +1241,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   model used the sign twice at the start of a song and never again, so
   `sign_moments` puts 3-6 text moments (one per ~96 beats) on it, spread
   over the song (the title always opens on it, added over the intro if the
-  plan has none), each from the bar its words start to the first phrase
-  boundary after they end, the phrase held after its last word so the sign
-  never falls back to the title, then the scene due there (4-12 bars; an
+  plan has none), each from the bar its words start to the first 2-bar
+  line (from that bar) 2+ beats after they end (the next 8-bar phrase held
+  a line up to 25 beats), the phrase held after its last word so the sign
+  never falls back to the title, then the scene due there. Text the sign
+  spelled is never drawn by the overlay, even fading out after the cut
+  (`sign_born`; it flashed up as plain text). (2-12 bars; an
   empty sign spells the title, which outstayed a fixed 8 bars). It runs
   after `pace_show` and `text_off_other_words` (so neither can split
   them); `spread_scenes` lets it visit `SIGN_MAX` times.

@@ -1233,7 +1233,7 @@ one in each later section that has words, i.e. each chorus or hook, a breakdown'
 the last drop, the outro. Each is a block whose scene is unity_neon_wall with the text on it: \
 the title, or the hook's key words where they are sung (\"seq\":\"sung\" works: each sung \
 word replaces the last on the sign). Open the show with the title on the sign. End \
-each sign block on the first phrase boundary after its words, then cut to another scene. A few words at a time (13 letters a line, 4 lines). Sign moments may be most of the \
+each sign block on the first 2-bar line after its words, then cut to another scene. A few words at a time (13 letters a line, 4 lines). Sign moments may be most of the \
 track's text moments.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
@@ -4017,7 +4017,7 @@ const SIGN_MAX: usize = 6;
 /// Beats a sign moment holds at least (the words write in) and at most
 /// (with no words up the sign spells the title, which outstayed its
 /// welcome over a fixed 8 bars: owner).
-const SIGN_MIN: f64 = 16.0;
+const SIGN_MIN: f64 = 8.0;
 const SIGN_HOLD: f64 = 48.0;
 
 /// The neon sign gets the words (owner: the model used it twice at the
@@ -4026,8 +4026,10 @@ const SIGN_HOLD: f64 = 48.0;
 /// beats), the ones furthest from the sign's other moments first, and
 /// always the song's title at the opening (added over the intro when the
 /// plan has none early). Each runs on unity_neon_wall from the bar its words
-/// start to the first phrase (block) boundary after they end (at least
-/// `SIGN_MIN` beats, at most `SIGN_HOLD`), then cuts to the scene the plan
+/// start to the first 2-bar line (counted from that bar) at least 2 beats
+/// after they end (at least `SIGN_MIN` beats, at most `SIGN_HOLD`): running
+/// on to the next 8-bar phrase held one line up to 25 beats (owner: "still
+/// holding on to the text too long"). Then it cuts to the scene the plan
 /// had due there; scene cuts inside are dropped. After its last word the
 /// sign holds the moment's whole phrase up to the cut, so it never falls
 /// back to the title in between (owner: show the text, then cut away on
@@ -4088,18 +4090,10 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
             _ => runs.push((b, e, vec![t])),
         }
     }
-    // Phrase boundaries: where each block starts, and the song's end.
-    let mut bounds: Vec<f64> = a.blocks.iter().map(|b| b.1 as f64 * 4.0).collect();
-    bounds.push(a.beats);
     let span = |r: &(f64, f64, Vec<String>)| {
         let start = (r.0 / 4.0).floor() * 4.0;
-        let from = (r.1 - 0.5).max(start + SIGN_MIN);
-        let mut end = bounds.iter().copied().filter(|&b| b >= from).fold(a.beats, f64::min);
-        if end > start + SIGN_HOLD {
-            // No phrase boundary in reach: a bar after the words.
-            end = (((r.1 + 4.0) / 4.0).ceil() * 4.0).clamp(start + SIGN_MIN, start + SIGN_HOLD);
-        }
-        (start, end.min(a.beats))
+        let end = start + ((r.1 + 2.0 - start) / 8.0).ceil() * 8.0;
+        (start, end.clamp(start + SIGN_MIN, start + SIGN_HOLD).min(a.beats))
     };
     let want = ((a.beats / 96.0).round() as usize).clamp(3, SIGN_MAX);
     let mut on: Vec<f64> = runs
@@ -4973,7 +4967,7 @@ mod tests {
         sign_moments(&a, &mut cues, &list, &mut w);
         assert_eq!(scene_at(&cues, 0, 0.5).as_deref(), Some(NEON_SIGN), "{w:?}");
         assert!(cues.iter().any(|c| c.beat < 16.0 && matches!(&c.kind, CueKind::Text(t) if t.text == "BUY TIME")));
-        // The sung words: sign from their bar to the next phrase boundary,
+        // The sung words: sign from their bar to the 2-bar line after them,
         // the phrase held after the last word, then the scene due there.
         assert_eq!(scene_at(&cues, 0, 64.5).as_deref(), Some(NEON_SIGN), "{w:?}");
         let end = cues
@@ -4981,7 +4975,7 @@ mod tests {
             .filter(|c| c.beat > 64.0 && matches!(&c.kind, CueKind::Scene(s) if s != NEON_SIGN))
             .map(|c| c.beat)
             .fold(f64::INFINITY, f64::min);
-        assert!(a.blocks.iter().any(|b| b.1 as f64 * 4.0 == end), "cut at {end} is not a phrase boundary");
+        assert_eq!(end, 72.0, "the cut lands on the 2-bar line after the words");
         assert_eq!(scene_at(&cues, 0, end + 0.5).as_deref(), Some("pulse_grid"));
         assert!(cues.iter().any(|c| (c.beat - 68.0).abs() < 1e-6 && matches!(&c.kind, CueKind::Text(t) if t.text == "LOSE IT")));
     }
