@@ -202,6 +202,8 @@ pub struct ClipAnalysis {
     /// Sung words placed on this file (beat from the clip's beat 0, word),
     /// from its lyrics when they line up: text cues with "seq":"sung".
     pub words: Vec<(f64, String)>,
+    /// Stutters (`stutter_spans`): (first beat, beats, slices per beat).
+    pub stutters: Vec<(f64, f64, u32)>,
 }
 
 /// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
@@ -257,6 +259,7 @@ pub fn analyze_song(
     norm_inplace(&mut voc);
     let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids);
     a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
+    a.stutters = stutter_spans(&stutter_curve(song, &time_of, beats));
     a.first_beat = first_beat;
     a.beat_times = times.to_vec();
     a
@@ -587,6 +590,7 @@ fn finish_analysis(
         first_beat: 0.0,
         beat_times: Vec::new(),
         words: Vec::new(),
+        stutters: Vec::new(),
     }
 }
 
@@ -745,6 +749,113 @@ fn quantile(v: &[f32], q: f32) -> f32 {
     let mut s = v.to_vec();
     s.sort_by(|a, b| a.total_cmp(b));
     s[((s.len() - 1) as f32 * q).round() as usize]
+}
+
+/// Log energy in 12 bands from 250 Hz to 5 kHz, one row per HOP (the
+/// voice and the instruments' body, not the hats).
+fn mid_bands(mono: &[f32], sr: u32) -> Vec<[f32; 12]> {
+    let fft = FftPlanner::new().plan_fft_forward(FFT_SIZE);
+    let window: Vec<f32> = (0..FFT_SIZE)
+        .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / FFT_SIZE as f32).cos())
+        .collect();
+    let hz = sr as f32 / FFT_SIZE as f32;
+    let edges: Vec<usize> = (0..=12)
+        .map(|k| ((250.0 * (5000.0f32 / 250.0).powf(k as f32 / 12.0)) / hz).round() as usize)
+        .collect();
+    let n = mono.len() / HOP;
+    let mut out = Vec::with_capacity(n);
+    let mut spec = vec![Complex::new(0.0f32, 0.0); FFT_SIZE];
+    for h in 0..n {
+        let frame = &mono[h * HOP..(h * HOP + FFT_SIZE).min(mono.len())];
+        for (i, (&s, &w)) in frame.iter().zip(&window).enumerate() {
+            spec[i] = Complex::new(s * w, 0.0);
+        }
+        for c in &mut spec[frame.len()..] {
+            *c = Complex::new(0.0, 0.0);
+        }
+        fft.process(&mut spec);
+        let mut row = [0.0f32; 12];
+        for k in 0..12 {
+            let e: f32 = spec[edges[k]..edges[k + 1].max(edges[k] + 1)].iter().map(|c| c.norm_sqr()).sum();
+            row[k] = (e + 1e-6).ln();
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Stutter spans from `stutter_curve`: beats scoring well over the track's
+/// own run (a re-trigger stands out from the song's usual sound; The
+/// Reflex's gated "re-re-re" intro scored 3.1 against a median of 0.9),
+/// joined across one quiet beat. (first beat, beats, slices per beat).
+pub fn stutter_spans(curve: &[(f64, f32, u32)]) -> Vec<(f64, f64, u32)> {
+    let mut v: Vec<f32> = curve.iter().map(|c| c.1).filter(|&x| x > 0.0).collect();
+    if v.len() < 32 {
+        return Vec::new();
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    let med = v[v.len() / 2];
+    let line = (1.5 * med).max(1.35);
+    // (first beat, beats, slices, peak score)
+    let mut out: Vec<(f64, f64, u32, f32)> = Vec::new();
+    for &(b, s, div) in curve {
+        if s < line {
+            continue;
+        }
+        match out.last_mut() {
+            Some(l) if b <= l.0 + l.1 + 1.0 => {
+                l.1 = b + 1.0 - l.0;
+                l.3 = l.3.max(s);
+            }
+            _ => out.push((b, 1.0, div, s)),
+        }
+    }
+    // A lone beat must stand right out (Pure Shores and Creep scattered
+    // single beats just over the line).
+    out.retain(|l| l.1 >= 2.0 || l.3 >= 2.0 * med);
+    out.into_iter().map(|l| (l.0, l.1, l.2)).collect()
+}
+
+/// Stutters: a slice of the sound re-triggered several times in a row (a
+/// vocal "re-re-re-reflex", a chopped guitar), the sharpest moments to cut
+/// or strobe on. Per beat: how much more alike the mid band is one slice
+/// apart than half a slice apart (a held note is alike at both; real
+/// music changes from slice to slice), and the slice (1/8, 1/16 or 1/32
+/// of a beat) that scores most. Returns (beat, score, slices per beat).
+pub fn stutter_curve(song: &crate::song::Song, time_of: &dyn Fn(f64) -> f64, beats: f64) -> Vec<(f64, f32, u32)> {
+    let f = mid_bands(&song.mono, song.sr);
+    let fps = song.sr as f64 / HOP as f64;
+    let dist = |a: usize, b: usize| -> f32 { f[a].iter().zip(&f[b]).map(|(x, y)| (x - y).abs()).sum::<f32>() / 12.0 };
+    let loud = |a: usize| f[a].iter().sum::<f32>() / 12.0;
+    let mut out = Vec::new();
+    for b in 0..beats.floor().max(0.0) as usize {
+        let s = (time_of(b as f64) * fps).max(0.0) as usize;
+        let e = (time_of(b as f64 + 1.0) * fps).max(0.0) as usize;
+        let p = e.saturating_sub(s);
+        if p < 16 || e + p >= f.len() {
+            continue;
+        }
+        let mut best = (0.0f32, 0u32);
+        for div in [2u32, 4, 8] {
+            let l = ((p as f64 / div as f64).round() as usize).max(2);
+            let h = (l / 2).max(1);
+            let (mut dl, mut dh, mut n) = (0.0f32, 0.0f32, 0);
+            for i in s..e {
+                dl += dist(i, i + l);
+                dh += dist(i, i + h);
+                n += 1;
+            }
+            let (dl, dh) = (dl / n as f32, dh / n as f32);
+            let r = dh / (dl + 0.05);
+            if r > best.0 {
+                best = (r, div);
+            }
+        }
+        // Quiet beats can't stutter.
+        let lv = (s..e).map(loud).sum::<f32>() / p as f32;
+        out.push((b as f64, if lv > -6.0 { best.0 } else { 0.0 }, best.1));
+    }
+    out
 }
 
 fn mean(v: &[f32]) -> f32 {
@@ -959,6 +1070,7 @@ order, covering EVERY block of every clip:\n\
   \"scene\": \"name\", // REQUIRED: scene at the block start (ONLY names from the scene list)\n\
   \"cuts\": [{\"beat\":4,\"scene\":\"name\"}], // optional: more scene changes INSIDE the block, beat = offset from its start (1..last beat)\n\
   \"fill\": \"strobe\"|\"stutter\"|\"flash\", // optional: hit on the block's fill bar\n\
+  \"stutter\": \"cuts\"|\"strobe\"|\"flash\", // optional: how to hit the block's stutters (see STUTTERS)\n\
   \"dancer\": \"off\" | \"on\" | \"ROUTINE_NAME\",  // optional; routine name implies on\n\
   \"look\": 0|1|2|3|4,   // optional: 0=shadow, 1=neon, 2=strobe, 3=comic (pencil sketch), 4=wire (neon CGI)\n\
   \"trails\": true|false, \"canon\": \"auto\"|\"on\"|\"off\", // optional dancer extras\n\
@@ -1031,6 +1143,13 @@ scene whose \"colour\" doesn't start with \"palette\" keeps its own colours what
 intense one in a breakdown. Pick the fitting scene among those of the right energy.\n\
   - The words are for meaning: don't make every block literal, and don't hold one scene \
 for a whole track.\n\
+- STUTTERS: a block's \"stutter_beats\" lists [beat offset, beats] where the record \
+re-triggers a slice of itself (a vocal \"re-re-re-\", a chopped guitar or synth) — the \
+catchiest, sharpest moments in the song, and what the crowd waits for. Hit EVERY one: \
+\"stutter\":\"cuts\" flips between two scenes on each slice (the picture stutters with \
+the record), \"strobe\" flashes the picture on each re-trigger, \"flash\" hits only the \
+end. Vary them across the song; keep text off them (words take the screen and the hit is \
+lost). Tunnel and flight scenes: cuts only.
 - Fills: a fill bar into a new section or a drop gets a \"fill\" hit — \"strobe\" (the \
 picture goes black and flashes on each drum hit of the fill, wherever the roll actually \
 falls), \"stutter\" (flips to the next block's scene and back across the fill), or \
@@ -1133,6 +1252,7 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
         "builds": a.builds.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
         "vocal_spans": a.vocals.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
         "fills": a.fills,
+        "stutters": a.stutters.iter().map(|st| json!([st.0, st.1, st.2])).collect::<Vec<_>>(),
         "fill_spans": a.fills.iter().map(|&f| { let (s, e) = fill_span(&a, f); json!([s, e]) }).collect::<Vec<_>>(),
         "energy": r2(&a.energy), "onsets": r2(&a.onsets),
         "vocal": r2(&a.vocal), "air": r2(&a.air),
@@ -1611,7 +1731,13 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
         let mut stand_in: Vec<(String, String)> = Vec::new();
         // The scene on before, and what it was planned as.
         let (mut prev, mut prev_plan) = (String::new(), String::new());
-        for (_, s, i) in &sc {
+        for (k, (b, s, i)) in sc.iter().enumerate() {
+            // Under a beat on screen (a stutter's flips) isn't a visit.
+            if sc.get(k + 1).is_some_and(|n| n.0 - b < 1.0) {
+                prev = s.clone();
+                prev_plan = s.clone();
+                continue;
+            }
             let mut now = s.clone();
             if s != "void" && count(&visits, s) >= cap(s) {
                 let kept = stand_in
@@ -1851,6 +1977,10 @@ fn user_prompt(
                     "vocal": (block_vocal(a, *s, *e) * 10.0).round() / 10.0,
                     "section_start": a.sections.iter().any(|(_, ss, _)| ss == s),
                     "fill_bars": a.fills.iter().filter(|&&f| f >= *s && f <= *e).map(|f| f - s).collect::<Vec<_>>(),
+                    "stutter_beats": a.stutters.iter()
+                        .filter(|st| st.0 >= (*s * 4) as f64 && st.0 < ((*e + 1) * 4) as f64)
+                        .map(|st| json!([st.0 - (*s * 4) as f64, st.1]))
+                        .collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
                 "sections": a.sections.iter().map(|(k, s, e)| json!({"kind": k, "bars": [s, e]})).collect::<Vec<_>>(),
                 "fills": a.fills,
@@ -2356,6 +2486,7 @@ fn expand_plan(
         let mut swapped = 0usize; // scene picks moved for energy
         let mut n_cuts = 0usize;
         let mut n_fills = 0usize;
+        let mut n_stutters = 0usize;
         let sec_start: Vec<bool> = a
             .blocks
             .iter()
@@ -2564,6 +2695,56 @@ fn expand_plan(
                     }
                 }
                 n_fills += 1;
+            }
+
+            // --- stutters: every one gets a hit (the plan's kind, else
+            // cuts and strobes in turn); cuts flip to another scene and
+            // back on each slice (at most every half beat).
+            let (b0, b1) = ((*from_bar * 4) as f64, ((*to_bar + 1) * 4) as f64);
+            for &(s0, len, div) in a.stutters.iter().filter(|st| st.0 >= b0 && st.0 < b1) {
+                let flight = scene_meta(&scene).flight;
+                let mut hit = match it["stutter"].as_str() {
+                    Some(k @ ("cuts" | "strobe" | "flash")) => k,
+                    _ => {
+                        if n_stutters % 2 == 0 { "cuts" } else { "strobe" }
+                    }
+                };
+                if flight {
+                    hit = "cuts";
+                }
+                let s1 = s0 + len;
+                match hit {
+                    "strobe" => cues.push(Cue { clip: a.clip, beat: s0, beats: len, kind: CueKind::Strobe(true) }),
+                    "flash" => cues.push(Cue { clip: a.clip, beat: s1 - 0.5, beats: 0.5, kind: CueKind::Strobe(true) }),
+                    _ => {
+                        let mut avoid = recent.clone();
+                        avoid.push(scene.clone());
+                        let other = chosen
+                            .iter()
+                            .rev()
+                            .find(|c| **c != scene && c.as_str() != "void" && scene_meta(c).flight == flight)
+                            .cloned()
+                            .or_else(|| pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi));
+                        if let Some(other) = other {
+                            let step = (1.0 / div.max(1) as f64).max(0.5);
+                            let flips = ((len / step) as usize).clamp(2, 16);
+                            for k in 0..flips {
+                                let s = if k % 2 == 0 { &other } else { &scene };
+                                cues.push(Cue {
+                                    clip: a.clip,
+                                    beat: s0 + k as f64 * step,
+                                    beats: step,
+                                    kind: CueKind::Scene(s.clone()),
+                                });
+                            }
+                            // Back on the block's scene after it.
+                            if flips % 2 == 1 {
+                                cues.push(Cue { clip: a.clip, beat: s0 + flips as f64 * step, beats: 1.0, kind: CueKind::Scene(scene.clone()) });
+                            }
+                        }
+                    }
+                }
+                n_stutters += 1;
             }
 
             // A drop-time auto-fx burst ends after two blocks unless the
@@ -3748,6 +3929,16 @@ mod tests {
     }
 
     #[test]
+    fn stutters_stand_out_from_the_song() {
+        let mut c: Vec<(f64, f32, u32)> = (0..64).map(|b| (b as f64, 0.9 + 0.05 * (b % 3) as f32, 2)).collect();
+        c[10].1 = 3.0;
+        c[12].1 = 2.4; // joined across one quiet beat
+        c[30].1 = 1.5; // a lone beat just over the line: no
+        c[50].1 = 2.6; // a lone beat that stands right out: yes
+        assert_eq!(stutter_spans(&c), vec![(10.0, 3.0, 2), (50.0, 1.0, 2)]);
+    }
+
+    #[test]
     fn no_scene_comes_on_more_than_four_times() {
         // Three drops each ping-ponging stage_rig and beam_sweep.
         let mut cues: Vec<Cue> = (0..18)
@@ -3886,6 +4077,7 @@ mod tests {
             first_beat: 0.0,
             beat_times: Vec::new(),
             words: vec![],
+            stutters: vec![],
         }
     }
 

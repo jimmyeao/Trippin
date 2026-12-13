@@ -4495,6 +4495,24 @@ fn main() -> Result<()> {
     }
     // `--lyrics track.mp3`: find the track's lyrics (tags, then LRCLIB),
     // place them on the file and print the lines with their bars.
+    // `--stutters track.mp3`: the stutter detector's per-beat score.
+    if let Some(p) = arg_value(&args, "--stutters") {
+        let song = song::load(std::path::Path::new(&p))?;
+        let time_of = |b: f64| timeline::grid_time(song.bpm, song.first_beat, &song.beat_times, b);
+        let beats = timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration);
+        let c = ai::stutter_curve(&song, &time_of, beats);
+        let mut v: Vec<f32> = c.iter().map(|x| x.1).filter(|&x| x > 0.0).collect();
+        v.sort_by(|a, b| a.total_cmp(b));
+        let med = v.get(v.len() / 2).copied().unwrap_or(0.0);
+        let p90 = v.get(v.len() * 9 / 10).copied().unwrap_or(0.0);
+        println!("median {med:.2} p90 {p90:.2}");
+        for (b, sc, div) in &c {
+            let t = time_of(*b);
+            let bar = "#".repeat(((sc / med.max(1e-3) - 1.0).max(0.0) * 20.0) as usize);
+            println!("{t:7.2}s beat {b:5.0} x{div:<2} {sc:5.2} {bar}");
+        }
+        return Ok(());
+    }
     if let Some(p) = arg_value(&args, "--lyrics") {
         return lyrics_test(std::path::Path::new(&p));
     }

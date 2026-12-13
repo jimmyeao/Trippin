@@ -1171,6 +1171,18 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
   bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
   singer.
+- **Stutters** (`ai.rs` `stutter_curve`/`stutter_spans`, `--stutters
+  <file>`): a re-triggered slice (The Reflex's gated "re-re-re" intro, the
+  chops in U Got 2 Know) is found per beat as how much more alike the
+  250 Hz-5 kHz bands are one slice apart (1/2, 1/4 or 1/8 beat) than half
+  a slice apart: a held note is alike at both, ordinary music changes
+  slice to slice. Spans are beats over 1.5x the track's median (min
+  1.35), joined across a beat; a lone beat needs 2x (Pure Shores and
+  Creep scattered false singles). The AI gets `stutter_beats` per block
+  and a `"stutter":"cuts|strobe|flash"` field; every stutter gets a hit
+  (cuts and strobes in turn when the plan names none; flips at most every
+  half beat). Scene changes under a beat long don't count as visits in
+  `spread_scenes`.
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its
