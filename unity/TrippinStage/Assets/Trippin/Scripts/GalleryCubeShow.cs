@@ -83,7 +83,7 @@ namespace TrippinStage
             GearDraw.Draw(_ceil, mConcrete, GearDraw.T(new Vector3(0f, 6.9f, 2f)));
             GearDraw.Draw(_plinth, mConcrete, GearDraw.T(new Vector3(0f, 0.15f, Zc)));
             // A soft fill from the camera side, so the concrete reads.
-            LineLights.Add(new Vector3(-4f, 5.5f, -4f), new Vector3(4f, 5.5f, -4f), colB * (0.25f * cast), 2f);
+            LineLights.Add(new Vector3(-4f, 5.5f, -4f), new Vector3(4f, 5.5f, -4f), colB * (0.9f * cast), 2f);
             float bz = 1.2f;
             GearDraw.Draw(_seat, mBlack, GearDraw.T(new Vector3(0f, 0.48f, bz)));
             for (int l = 0; l < 4; l++)
@@ -97,7 +97,7 @@ namespace TrippinStage
             for (int k = 0; k < 4; k++)
             {
                 float y = 0.9f + k * 1.25f;
-                LineLights.Add(new Vector3(-4.5f, y, WallZ - 0.15f), new Vector3(4.5f, y, WallZ - 0.15f), wc * (_wallLv * cast * 0.8f), 1.2f);
+                LineLights.Add(new Vector3(-4.5f, y, WallZ - 0.15f), new Vector3(4.5f, y, WallZ - 0.15f), wc * (_wallLv * cast * 2.2f), 1.4f);
             }
             // The bar over it: a level meter.
             float ph = b - Mathf.Floor(b);
@@ -106,11 +106,15 @@ namespace TrippinStage
             GearDraw.Draw(_bar, mNeon, GearDraw.T(new Vector3(0f, 5.55f, WallZ - 0.3f)), Emit(colA, barLv, _barShare));
             LineLights.Add(new Vector3(-3.6f, 5.55f, WallZ - 0.3f), new Vector3(-3.6f + 7.2f * _barShare, 5.55f, WallZ - 0.3f), colA * (barLv * cast * 0.4f), 0.05f);
             // A soft top light, so the chrome and spheres keep their form.
-            LineLights.Add(new Vector3(-1.5f, 6.6f, Zc - 1f), new Vector3(1.5f, 6.6f, Zc - 1f), new Color(0.35f, 0.37f, 0.4f) * (0.6f + 0.3f * calm), 0.6f);
+            LineLights.Add(new Vector3(-1.5f, 6.6f, Zc - 1f), new Vector3(1.5f, 6.6f, Zc - 1f), new Color(0.35f, 0.37f, 0.4f) * (1.4f + 0.4f * calm), 0.6f);
+            // A side light across the room: the cube's chrome and the floor catch it.
+            LineLights.Add(new Vector3(-6f, 4.5f, 0f), new Vector3(-6f, 4.5f, 6f), colB * (0.8f * cast), 0.6f);
 
+            // A key on the cube from the front, so it isn't only a silhouette.
+            LineLights.Add(new Vector3(-2.2f, 3.6f, 0.6f), new Vector3(2.2f, 3.6f, 0.6f), Color.Lerp(colB, Color.white, 0.5f) * (1.6f * cast), 0.3f);
             // The cube and its spheres.
             var cm = Matrix4x4.TRS(cc, q, Vector3.one);
-            for (int e = 0; e < 12; e++) GearDraw.Draw(_edge[e], mChrome, cm);
+            for (int e = 0; e < 12; e++) GearDraw.Draw(_edge[e], mSteel, cm);
             float t = travel * 0.08f;
             for (int k = 0; k < NS; k++)
             {
@@ -127,7 +131,7 @@ namespace TrippinStage
                 p = new Vector3(Mathf.Clamp(p.x, -lim, lim), Mathf.Clamp(p.y, -lim, lim), Mathf.Clamp(p.z, -lim, lim));
                 GearDraw.Draw(_sphere, mBlack, cm * Matrix4x4.TRS(p, Quaternion.identity, Vector3.one * rr));
             }
-            PushLights(40f, 0.01f);
+            PushLights(40f, 0.035f);
             hazeScale = 1.4f;
 
             // Shots: frontal, three-quarter, low and close; a slow drift.
