@@ -1034,6 +1034,10 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     if !swapped.is_empty() {
         notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
     }
+    let n = no_unity_flips(&mut cues);
+    if n > 0 {
+        notes.push(format!("{n} sub-beat Unity cut(s) kept on a wgpu scene"));
+    }
     history.record(&cues);
     history.save();
     if !grids.is_empty() {
@@ -1681,6 +1685,38 @@ impl SceneHistory {
 }
 
 /// A clip's scene cues in order: (beat, scene, cue index).
+/// A Unity show is never on for under a beat (a stutter's or fill's
+/// flips): the engine runs one show at a time, so flipping to and from
+/// one every half beat shows a stale or wrong frame. Such a cue keeps the
+/// wgpu scene that was on before it (or the next one); the count changed.
+fn no_unity_flips(cues: &mut [Cue]) -> usize {
+    let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+    clips.sort_unstable();
+    clips.dedup();
+    let mut n = 0;
+    for clip in clips {
+        let sc = scene_cues(cues, clip);
+        for k in 0..sc.len() {
+            let (b, s, i) = &sc[k];
+            let short = sc.get(k + 1).is_some_and(|x| x.0 - b < 1.0 - 1e-6);
+            if !short || !s.starts_with("unity_") {
+                continue;
+            }
+            let other = sc[..k]
+                .iter()
+                .rev()
+                .chain(sc[k + 1..].iter())
+                .map(|x| &x.1)
+                .find(|x| !x.starts_with("unity_"));
+            if let Some(o) = other {
+                cues[*i].kind = CueKind::Scene(o.clone());
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
 fn scene_cues(cues: &[Cue], clip: usize) -> Vec<(f64, String, usize)> {
     let mut v: Vec<(f64, String, usize)> = cues
         .iter()
@@ -2655,6 +2691,16 @@ fn expand_plan(
                 if flight && fx_kind != "stutter" {
                     fx_kind = "stutter";
                 }
+                // One engine, one show at a time: a Unity show is never
+                // flipped on the eighths (strobed instead, or a flying one
+                // left be).
+                if scene.starts_with("unity_") && fx_kind == "stutter" {
+                    if flight {
+                        n_fills += 1;
+                        continue;
+                    }
+                    fx_kind = "strobe";
+                }
                 let fb = (f * 4) as f64;
                 let (s0, s1) = fill_span(a, f);
                 match fx_kind {
@@ -2683,10 +2729,11 @@ fn expand_plan(
                             .flatten()
                             .and_then(|n| n["scene"].as_str())
                             .and_then(|n| find_name(n, scenes))
-                            .filter(|n| *n != scene && n != "void")
+                            .filter(|n| *n != scene && n != "void" && !n.starts_with("unity_"))
                             .or_else(|| {
                                 let mut avoid = recent.clone();
                                 avoid.push(scene.clone());
+                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
                                 pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
                             });
                         if let Some(other) = next {
@@ -2709,7 +2756,11 @@ fn expand_plan(
             // --- stutters: every one gets a hit (the plan's kind, else
             // cuts and strobes in turn); cuts flip to another scene and
             // back on each slice (at most every half beat).
-            let (b0, b1) = ((*from_bar * 4) as f64, ((*to_bar + 1) * 4) as f64);
+            // The first block also takes stutters before it (the intro's
+            // chopped vocal at beat 9 of The Reflex fell before any block)
+            // and the last those after it.
+            let b0 = if bi == 0 { f64::MIN } else { (*from_bar * 4) as f64 };
+            let b1 = if bi + 1 == a.blocks.len() { f64::MAX } else { ((*to_bar + 1) * 4) as f64 };
             for &(s0, len, div) in a.stutters.iter().filter(|st| st.0 >= b0 && st.0 < b1) {
                 // The scene on air at the stutter: an in-block cut may have
                 // replaced the block's own by then.
@@ -2737,11 +2788,17 @@ fn expand_plan(
                 // flying one be.
                 if scene.starts_with("unity_") {
                     if flight {
+                        if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
+                            eprintln!("stutter beat {s0}: left be on flying {scene}");
+                        }
                         continue;
                     }
                     hit = "strobe";
                 }
                 let s1 = s0 + len;
+                if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
+                    eprintln!("stutter beat {s0} +{len} /{div}: {hit} on {scene} (block {bi})");
+                }
                 match hit {
                     "strobe" => cues.push(Cue { clip: a.clip, beat: s0, beats: len, kind: CueKind::Strobe(true) }),
                     "flash" => cues.push(Cue { clip: a.clip, beat: s1 - 0.5, beats: 0.5, kind: CueKind::Strobe(true) }),
@@ -4031,6 +4088,16 @@ mod tests {
         assert_eq!((echo.beat, echo.beats), (12.0, 4.0));
         // The card on the strobe is gone; the other stays.
         assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0]);
+    }
+
+    #[test]
+    fn unity_shows_never_flip() {
+        let sc = |b: f64, n: &str| Cue { clip: 0, beat: b, beats: 1.0, kind: CueKind::Scene(n.into()) };
+        let mut cues = vec![sc(0.0, "scope"), sc(4.0, "unity_decks"), sc(4.5, "scope"), sc(5.0, "unity_decks"), sc(9.0, "lattice")];
+        assert_eq!(no_unity_flips(&mut cues), 1);
+        let names: Vec<String> = cues.iter().map(|c| match &c.kind { CueKind::Scene(n) => n.clone(), _ => String::new() }).collect();
+        // The half-beat visit keeps the wgpu scene; the 4-beat one stays.
+        assert_eq!(names, ["scope", "scope", "scope", "unity_decks", "lattice"]);
     }
 
     #[test]
