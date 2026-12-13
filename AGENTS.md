@@ -1198,15 +1198,25 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - **AI pacing is enforced, not only asked for** (`ai.rs` `pace_show`,
   `clear_for_text`, `pacing_note`): the first plans cut every 4 bars all
   song (owner: "not very dynamic"). Drops/peaks get a cut at least every
-  8 beats (16 on flight scenes), alternating the home scene with one of
-  the plan's own picks sharing its tags (`alt_scene`, never the scene
-  that follows); a build with under 3 changes gets cuts 8/4/2/1 beats
+  8 beats (16 on flight scenes), moving on through the plan's own picks
+  that share its tags, least used in the song first (`alt_scene`, never
+  the scene that follows, never back to the drop's home scene: returning
+  to it on every drop, and always taking the best-fit alternate, made a
+  song with 30-50 scenes feel like 3 — sunburst came on 20 times in one);
+  a build with under 3 changes gets cuts 8/4/2/1 beats
   before the drop plus Drive 1.4. Then text gets the screen: scene
   cuts, fx, echo, accent and strobes under a text window move to its end
   or go (owner: text over effects was "hard to read and jarring"), and
   text.wgsl dims a soft band behind live words (`veil`). The owner's
   own show (Money for Nothing) changes scene every 2-4 bars, 4-5 in
   calm sections; teach.rs prints that as its PACING line.
+  `spread_scenes` then caps every scene at `MAX_VISITS` (4) comings-on
+  per song, later visits going to a stand-in (shared tags, nearest
+  energy, same flight kind, unused in the song). `SceneHistory`
+  (`<data dir>/ai_scene_history.json`, seeded from the newest saved
+  shows) remembers the five longest-on-screen scenes of the last 12
+  songs: the prompt marks them `lately`/`resting`, and a resting scene
+  keeps only 2 visits. The prompt's scene list is shuffled per build.
 - **Text effects** (`TextFx`, `text.wgsl`): punch/shake/strobe/bounce/
   shatter use the slot's former padding float (`TextSlotU::fx`), so the
   uniform layout didn't change. `TRIPPIN_TEXT_TEST="WORDS|fx"` fires one

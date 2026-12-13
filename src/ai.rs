@@ -858,7 +858,10 @@ pub fn build_show(
 DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"canon\" everywhere (the rules about the dancer don't apply). Make the changes with scenes, cuts, fx, palettes and text instead.",
         );
     }
-    let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies);
+    // What the last songs' shows leaned on (scene_history): the model sees
+    // it in the scene list, and the scenes that have led too many rest.
+    let mut history = SceneHistory::load();
+    let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies, &history);
     // `TRIPPIN_AI_DUMP=<file>`: write the request (system + user) there and
     // stop before sending it — to read what the model would get, at no cost.
     if let Some(p) = std::env::var_os("TRIPPIN_AI_DUMP") {
@@ -896,6 +899,12 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
             cues.insert(0, Cue { clip: a.clip, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(false) });
         }
     }
+    let swapped = spread_scenes(&mut cues, &history, scenes);
+    if !swapped.is_empty() {
+        notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
+    }
+    history.record(&cues);
+    history.save();
     if !grids.is_empty() {
         notes.insert(0, format!("re-detected the beat grid of {} clip(s)", grids.len()));
     }
@@ -966,14 +975,24 @@ every block edge, at the same rate all song, is the thing to avoid. Targets (bar
   - build: ACCELERATE — 4, then 2, then 1 bar, then a cut on each of the last beats (\"cuts\" \
 at beats 8, 12, 14, 15 of a 16-beat build), with \"drive\" pushing the scenes faster and \
 \"echo\" smearing them, into a zoom or flash transition on the drop.\n\
-  - drop and peak: 1-2 bars per scene, cutting back and forth between the drop's main scene \
-and 2-3 that go with it (use \"cuts\"). The drop's first beat is the hardest change in the show.\n\
-  The contrast between these speeds IS the dynamics. Across a track expect 10-16 different \
-scenes. The \"drums\" map shows where the drums are busy (cut faster) and where they drop out \
+  - drop and peak: 1-2 bars per scene, a run through 3-5 scenes of one family (use \
+\"cuts\"), each on once or twice, not ping-pong back to one. EVERY drop gets its own run: \
+the second drop is not the first one again. The drop's first beat is the hardest change in \
+the show.\n\
+  The contrast between these speeds IS the dynamics. Across a track expect 25-40 different \
+scenes, and NO scene on more than 4 times in a song (the app swaps out any further visit); \
+a key image coming back for each chorus counts too. The \"drums\" map shows where the drums are busy (cut faster) and where they drop out \
 (hold).\n\
 - Scene FAMILIES: fast runs (drops, build cuts) stay inside one family — scenes that share a \
 tag and colour, so the cuts read as one look moving, not a random channel-flip. Change family \
 on section starts.\n\
+- VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
+remembers the scenes that carried the last songs. Each scene in the list may carry \
+\"lately\": how many of the last songs' shows it led (was among their five longest on \
+screen). Build this song round scenes with no \"lately\": there are far more good scenes than \
+any one show uses, so reach past the obvious festival rigs and sunbursts. A scene marked \
+\"resting\" led too many recent shows: use it at most for a moment, and only where the \
+words name what it shows (the app swaps out any further use).
 - transition: how cuts move, latching until the next one. cut (hard, the default for fast \
 runs), dissolve (calm sections: intros, breakdowns, outros), zoom (flies through the old scene: \
 into a drop or a new section), whip (a fast pan: grooves, a section change mid-energy), flash \
@@ -1390,9 +1409,22 @@ fn word_hits(base: &Value, words: &[&str], start: f64, step: f64, end: f64) -> V
 /// A one-line description of each scene, from the comment block at the top
 /// of its shader — so the model knows "bokeh_lights" is mellow and
 /// "laser_show" is a festival rig, not just two names.
-fn scene_catalogue(scenes: &[String]) -> Vec<Value> {
-    scenes
-        .iter()
+fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
+    // A fresh order each build: a model reads a long list's top more
+    // closely, so a fixed order favoured the same scenes every time.
+    let mut order: Vec<&String> = scenes.iter().collect();
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        | 1;
+    for i in (1..order.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        order.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
+    order
+        .into_iter()
         .map(|s| {
             let m = scene_meta(s);
             let mut v = json!({
@@ -1406,9 +1438,208 @@ fn scene_catalogue(scenes: &[String]) -> Vec<Value> {
                     v[k] = json!(x);
                 }
             }
+            let led = history.led(s);
+            if led > 0 {
+                v["lately"] = json!(led);
+            }
+            if history.resting(s) {
+                v["resting"] = json!(true);
+            }
             v
         })
         .collect()
+}
+
+/// Songs the scene history remembers.
+const HISTORY_SONGS: usize = 12;
+/// A scene that led this many of those songs' shows rests (`spread_scenes`).
+const REST_AFTER: usize = 3;
+/// How many scene cues a resting scene keeps in one song.
+const REST_KEEP: usize = 2;
+
+/// The scenes recent AI shows leaned on, one entry per song (the five
+/// longest on screen, longest first), newest last; kept in
+/// `<data dir>/ai_scene_history.json`. Each song was planned on its own,
+/// so every show reached for the same few headliners (sunburst, laser_show,
+/// aurora_veil, stage_rig, cathedral led 5-8 of 17 recent songs).
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+pub struct SceneHistory {
+    #[serde(default)]
+    pub songs: Vec<Vec<String>>,
+}
+
+impl SceneHistory {
+    fn path() -> std::path::PathBuf {
+        crate::config::data_dir().join("ai_scene_history.json")
+    }
+
+    pub fn load() -> Self {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_else(Self::from_saved_shows)
+    }
+
+    /// Before the first build that keeps a history: the newest saved shows.
+    fn from_saved_shows() -> Self {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(crate::config::timelines_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut h = Self::default();
+        for (_, p) in files.iter().rev().take(HISTORY_SONGS).rev() {
+            let Ok(t) = std::fs::read_to_string(p) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')) else { continue };
+            let cues: Vec<Cue> = v["cues"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| serde_json::from_value::<Cue>(c.clone()).ok())
+                .filter(|c| matches!(c.kind, CueKind::Scene(_)))
+                .collect();
+            h.record(&cues);
+        }
+        h
+    }
+
+    fn save(&self) {
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(Self::path(), s);
+        }
+    }
+
+    /// How many remembered songs this scene led.
+    pub fn led(&self, scene: &str) -> usize {
+        self.songs.iter().filter(|l| l.iter().any(|x| x == scene)).count()
+    }
+
+    pub fn resting(&self, scene: &str) -> bool {
+        self.led(scene) >= REST_AFTER
+    }
+
+    /// Remember a build's songs (each clip's lead scenes).
+    pub fn record(&mut self, cues: &[Cue]) {
+        let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+        clips.sort_unstable();
+        clips.dedup();
+        for clip in clips {
+            let lead = lead_scenes(cues, clip);
+            if !lead.is_empty() {
+                self.songs.push(lead);
+            }
+        }
+        let over = self.songs.len().saturating_sub(HISTORY_SONGS);
+        self.songs.drain(..over);
+    }
+}
+
+/// A clip's scene cues in order: (beat, scene, cue index).
+fn scene_cues(cues: &[Cue], clip: usize) -> Vec<(f64, String, usize)> {
+    let mut v: Vec<(f64, String, usize)> = cues
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.clip == clip)
+        .filter_map(|(i, c)| match &c.kind {
+            CueKind::Scene(s) => Some((c.beat, s.clone(), i)),
+            _ => None,
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
+}
+
+/// The five scenes longest on screen in a clip's show, longest first
+/// (`void` left out).
+fn lead_scenes(cues: &[Cue], clip: usize) -> Vec<String> {
+    let sc = scene_cues(cues, clip);
+    let mut time: Vec<(String, f64)> = Vec::new();
+    for (k, (b, s, i)) in sc.iter().enumerate() {
+        let end = sc.get(k + 1).map_or(b + cues[*i].beats.max(0.0), |n| n.0);
+        match time.iter_mut().find(|t| t.0 == *s) {
+            Some(t) => t.1 += end - b,
+            None => time.push((s.clone(), end - b)),
+        }
+    }
+    time.retain(|t| t.0 != "void");
+    time.sort_by(|a, b| b.1.total_cmp(&a.1));
+    time.into_iter().take(5).map(|t| t.0).collect()
+}
+
+/// How many times one scene may come on in a song (`spread_scenes`).
+const MAX_VISITS: usize = 4;
+
+/// Each scene comes on at most `MAX_VISITS` times in a song (`REST_KEEP`
+/// when it's resting: it led too many recent shows). Drops cut back and
+/// forth, and every drop went back to the same few scenes, so a song with
+/// 30-50 scenes still felt like sunburst (20 cuts to it in one song) or
+/// stage_rig (22). A later visit goes to a stand-in: the most shared tags
+/// at the nearest energy, the same flight kind (fills were planned for it),
+/// one the song doesn't use yet; a scene keeps its stand-in while that has
+/// visits left, so a drop's run still reads as one look. Returns the
+/// "old>new" swaps made.
+fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) -> Vec<String> {
+    let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+    clips.sort_unstable();
+    clips.dedup();
+    let cap = |s: &str| if history.resting(s) { REST_KEEP } else { MAX_VISITS };
+    let mut swaps = Vec::new();
+    for clip in clips {
+        let sc = scene_cues(cues, clip);
+        let mut used: Vec<String> = sc.iter().map(|s| s.1.clone()).collect();
+        used.sort();
+        used.dedup();
+        let mut visits: Vec<(String, usize)> = Vec::new();
+        let count = |v: &Vec<(String, usize)>, s: &str| v.iter().find(|x| x.0 == s).map_or(0, |x| x.1);
+        let mut stand_in: Vec<(String, String)> = Vec::new();
+        // The scene on before, and what it was planned as.
+        let (mut prev, mut prev_plan) = (String::new(), String::new());
+        for (_, s, i) in &sc {
+            let mut now = s.clone();
+            if s != "void" && count(&visits, s) >= cap(s) {
+                let kept = stand_in
+                    .iter()
+                    .rev()
+                    .find(|x| x.0 == *s && count(&visits, &x.1) < cap(&x.1) && (x.1 != prev || prev_plan == *s))
+                    .map(|x| x.1.clone());
+                let sub = kept.or_else(|| {
+                    let m = scene_meta(s);
+                    let tags: Vec<&str> = m.tags.split(',').filter(|t| !t.is_empty()).collect();
+                    let best = scenes
+                        .iter()
+                        .filter(|c| c.as_str() != "void" && !history.resting(c) && !used.contains(c))
+                        .filter(|c| !c.starts_with("camera_"))
+                        .map(|c| {
+                            let cm = scene_meta(c);
+                            let shared = cm.tags.split(',').filter(|t| tags.contains(t)).count() as f32;
+                            let pal = (cm.colour.starts_with("palette") == m.colour.starts_with("palette")) as u8 as f32;
+                            (c, cm.flight == m.flight, shared + 0.5 * pal - 3.0 * (cm.energy - m.energy).abs() - 0.3 * history.led(c) as f32)
+                        })
+                        .filter(|x| x.1)
+                        .max_by(|a, b| a.2.total_cmp(&b.2))
+                        .map(|x| x.0.clone())?;
+                    stand_in.push((s.clone(), best.clone()));
+                    used.push(best.clone());
+                    swaps.push(format!("{s}>{best}"));
+                    Some(best)
+                });
+                if let Some(b) = sub {
+                    cues[*i].kind = CueKind::Scene(b.clone());
+                    now = b;
+                }
+            }
+            match visits.iter_mut().find(|x| x.0 == now) {
+                Some(x) => x.1 += 1,
+                None => visits.push((now.clone(), 1)),
+            }
+            prev = now;
+            prev_plan = s.clone();
+        }
+    }
+    swaps
 }
 
 /// First sentence of a shader's leading comment, header tags stripped,
@@ -1587,6 +1818,7 @@ fn user_prompt(
     scenes: &[String],
     routines: &[String],
     energies: &[f32],
+    history: &SceneHistory,
 ) -> String {
     let clips: Vec<Value> = analyses
         .iter()
@@ -1619,7 +1851,7 @@ fn user_prompt(
         })
         .collect();
     serde_json::to_string(&json!({
-        "scenes": scene_catalogue(scenes),
+        "scenes": scene_catalogue(scenes, history),
         "routines": routines.iter().enumerate().map(|(i, r)| json!({
             "name": r,
             "title": routine_title(r),
@@ -2821,6 +3053,13 @@ fn scene_at(cues: &[Cue], clip: usize, b: f64) -> Option<String> {
 /// A scene to cut to from `cur` that belongs with `home` (shares a tag, so
 /// a fast run reads as one look), near `target` energy: the model's own
 /// picks first, then the whole list.
+/// How many times a scene comes on in a clip's show so far.
+fn scene_uses(cues: &[Cue], clip: usize, scene: &str) -> usize {
+    cues.iter()
+        .filter(|c| c.clip == clip && matches!(&c.kind, CueKind::Scene(s) if s == scene))
+        .count()
+}
+
 fn alt_scene(
     scenes: &[String],
     chosen: &[String],
@@ -2829,6 +3068,7 @@ fn alt_scene(
     next: &str,
     target: f32,
     salt: usize,
+    uses: &dyn Fn(&str) -> usize,
 ) -> Option<String> {
     let tags = |s: &str| -> Vec<String> {
         scene_meta(s).tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
@@ -2836,23 +3076,32 @@ fn alt_scene(
     let home_tags = tags(home);
     // `next`: the scene coming after (a build's cut must not be the drop's).
     let ok = |s: &&String| s.as_str() != cur && s.as_str() != next && s.as_str() != "void" && !s.starts_with("unity_");
+    // Least used in the song first: taking the best fit every time sent
+    // every drop back to the same one or two scenes (sunburst 20 times).
     let score = |s: &String| {
         let shared = tags(s).iter().filter(|t| home_tags.contains(t)).count() as f32;
-        (scene_meta(s).energy - target).abs() - 0.25 * shared.min(2.0)
+        (scene_meta(s).energy - target).abs() - 0.25 * shared.min(2.0) + 0.2 * uses(s) as f32
     };
-    let mut own: Vec<&String> = chosen.iter().filter(ok).filter(|s| s.as_str() != home || cur != home).collect();
+    let mut own: Vec<&String> = chosen
+        .iter()
+        .filter(ok)
+        .filter(|s| s.as_str() != home)
+        .filter(|s| uses(s) + 1 < MAX_VISITS)
+        .collect();
     own.sort_by(|x, y| score(x).total_cmp(&score(y)));
-    if let Some(s) = own.get(salt % own.len().clamp(1, 2)) {
+    if let Some(s) = own.get(salt % own.len().clamp(1, 3)) {
         return Some((*s).clone());
     }
-    let mut avoid = vec![cur.to_string(), home.to_string(), next.to_string()];
+    // The plan's own scenes are used up: a fresh one of the right energy.
+    let mut avoid: Vec<String> = scenes.iter().filter(|s| uses(s) > 0).cloned().collect();
+    avoid.extend([cur.to_string(), home.to_string(), next.to_string()]);
     avoid.retain(|s| !s.is_empty());
     pick_scene(scenes, target, &avoid, salt)
 }
 
 /// The pace the show needs whatever the plan said: drops and peaks change
-/// scene at least every 2 bars (4 on a flight scene) (back and forth between the block's scene
-/// and ones that go with it), and the build into a drop accelerates (cuts
+/// scene at least every 2 bars (4 on a flight scene) (on through scenes that go with the
+/// block's, least used first), and the build into a drop accelerates (cuts
 /// 8, 4, 2 and 1 beats out) with the scenes speeding up (a Drive).
 fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &[String], warnings: &mut Vec<String>) {
     let mut added = 0usize;
@@ -2889,11 +3138,10 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                     let at = (t + hold).max(b0);
                     let cur = scene_at(cues, a.clip, at).unwrap_or_default();
                     let after = changes(cues, at + 0.01, b1 + 0.01).first().and_then(|&b| scene_at(cues, a.clip, b)).unwrap_or_default();
-                    let pick = if cur != home && home != after {
-                        Some(home.clone())
-                    } else {
-                        alt_scene(scenes, chosen, &home, &cur, &after, 0.75, bi + k)
-                    };
+                    // On through the drop's family, not back to its first
+                    // scene: every drop ping-ponged to its home scene.
+                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    let pick = alt_scene(scenes, chosen, &home, &cur, &after, 0.75, bi + k, &uses);
                     if let Some(p) = pick.filter(|p| *p != cur) {
                         cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
                         added += 1;
@@ -2925,7 +3173,8 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                         .first()
                         .and_then(|&b| scene_at(cues, a.clip, b))
                         .unwrap_or(drop_scene.clone());
-                    if let Some(p) = alt_scene(scenes, chosen, &home, &cur, &after, 0.55 + 0.08 * j as f32, bi + j) {
+                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    if let Some(p) = alt_scene(scenes, chosen, &home, &cur, &after, 0.55 + 0.08 * j as f32, bi + j, &uses) {
                         cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
                         added += 1;
                     }
@@ -3482,6 +3731,84 @@ mod tests {
         assert_eq!((echo.beat, echo.beats), (12.0, 4.0));
         // The card on the strobe is gone; the other stays.
         assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0]);
+    }
+
+    #[test]
+    fn no_scene_comes_on_more_than_four_times() {
+        // Three drops each ping-ponging stage_rig and beam_sweep.
+        let mut cues: Vec<Cue> = (0..18)
+            .map(|k| Cue {
+                clip: 0,
+                beat: k as f64 * 8.0,
+                beats: 400.0,
+                kind: CueKind::Scene(if k % 2 == 0 { "stage_rig" } else { "beam_sweep" }.into()),
+            })
+            .collect();
+        let scenes: Vec<String> = [
+            "stage_rig", "beam_sweep", "laser_show", "laser_fan", "rave_hall", "sunburst", "flare_ring",
+            "shockwaves", "synthwave", "aurora_veil", "bokeh_lights", "city_rain",
+        ]
+        .map(String::from)
+        .to_vec();
+        let swaps = spread_scenes(&mut cues, &SceneHistory::default(), &scenes);
+        let names: Vec<String> = cues
+            .iter()
+            .map(|c| match &c.kind {
+                CueKind::Scene(n) => n.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        for n in &names {
+            let c = names.iter().filter(|x| *x == n).count();
+            assert!(c <= MAX_VISITS, "{n} x{c}: {names:?}");
+        }
+        assert!(names.windows(2).all(|w| w[0] != w[1]), "{names:?}");
+        assert!(swaps.len() >= 2, "{swaps:?}");
+    }
+
+    #[test]
+    fn scenes_that_led_recent_shows_rest() {
+        let s = |b: f64, n: &str| Cue { clip: 0, beat: b, beats: 400.0 - b, kind: CueKind::Scene(n.into()) };
+        let mut cues = vec![
+            s(0.0, "aurora_veil"),
+            s(64.0, "laser_show"),
+            s(68.0, "laser_fan"),
+            s(72.0, "laser_show"),
+            s(76.0, "laser_fan"),
+            s(80.0, "laser_show"),
+            s(84.0, "laser_show"),
+        ];
+        let mut h = SceneHistory::default();
+        for _ in 0..REST_AFTER {
+            h.songs.push(vec!["laser_show".into(), "sunburst".into()]);
+        }
+        assert!(h.resting("laser_show") && !h.resting("laser_fan"));
+        let scenes: Vec<String> =
+            ["aurora_veil", "laser_show", "laser_fan", "beam_sweep", "sunburst", "stage_rig", "rain_window", "void"]
+                .map(String::from)
+                .to_vec();
+        let swaps = spread_scenes(&mut cues, &h, &scenes);
+        let names: Vec<String> = cues
+            .iter()
+            .map(|c| match &c.kind {
+                CueKind::Scene(n) => n.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        // The first two uses stay; the rest go to one stand-in that the song
+        // doesn't use and that isn't resting.
+        assert_eq!(&names[..4], ["aurora_veil", "laser_show", "laser_fan", "laser_show"]);
+        let sub = &names[5];
+        assert_eq!(&names[6], sub);
+        assert!(!["laser_show", "laser_fan", "aurora_veil", "sunburst", "void"].contains(&sub.as_str()), "{sub}");
+        assert_eq!(swaps.len(), 1);
+        // The history keeps the last songs, the longest on screen first.
+        h.record(&cues);
+        assert_eq!(&h.songs.last().unwrap()[0], sub);
+        for _ in 0..20 {
+            h.record(&cues);
+        }
+        assert_eq!(h.songs.len(), HISTORY_SONGS);
     }
 
     #[test]
