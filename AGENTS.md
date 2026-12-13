@@ -1167,6 +1167,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
   bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
   singer.
+- **Synced lyric stamps run early** (`lyrics::refine`): LRCLIB line
+  times led the singing by 0.45-1.45 s on four of the owner's tracks
+  (words showed "a second early"), even when the file's length matched
+  and no alignment ran. Once lyrics are placed, `refine_lines` moves them
+  by the shift (-1..+2 s) that puts the most rise of the vocal curve on
+  the line starts; live lyrics do the same on the last two minutes heard.
+  `--lyrics <file>` prints the offset and what's left (should be None).
+  Shows built before keep their old text times: rebuild them.
 - **Live lyrics** (`livelyrics.rs`, Settings `live_lyrics`: Off /
   Choruses / Every line, on the Stream page's now-playing card): outside
   timeline shows, the now-playing track's LRCLIB lines go up on text lane

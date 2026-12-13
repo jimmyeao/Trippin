@@ -4697,6 +4697,10 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
         t0.elapsed().as_secs_f64() * 1000.0
     );
     let bar = |t: f64| (t - song.first_beat) * song.bpm / 60.0 / 4.0;
+    // The fine timing after it's applied: should be about 0 (`lyrics::refine`).
+    if !ly.lines.is_empty() {
+        println!("left over after the fine timing: {:?} s", lyrics::refine(&ly.lines, &env, fps, 0.0, 0.0));
+    }
     if ly.lines.is_empty() {
         println!("{}", ly.plain);
     }

@@ -87,6 +87,10 @@ pub struct LiveLyrics {
     fit: Option<f64>,
     cand: Option<f64>,
     next_fit: f64,
+    /// The fine timing (`lyrics::refine`: line stamps run early), seconds
+    /// added to every line, and when to look at it again.
+    fine: f64,
+    next_fine: f64,
     /// The last line put up (index), so each shows once per pass.
     shown: Option<usize>,
 }
@@ -150,17 +154,27 @@ impl LiveLyrics {
             }
         }
         // Where we are in the track, in lyric time.
+        let heard = since.map(|s| self.listen(s, f));
         let pos = match t.pos {
             Some(p) => Some(p.now()),
-            None => self.by_ear(since?, f),
+            None => self.by_ear(heard?),
         };
         let pos = pos?;
         if self.lines.is_empty() {
             return None;
         }
+        // Fine timing from the last two minutes heard (env time = lyric
+        // time + heard - pos; a seek inside that stretch blurs it, and
+        // `refine` then finds nothing and keeps the last value).
+        if let Some(heard) = heard.filter(|&h| h >= FIRST_FIT_S && h >= self.next_fine && h < MAX_ENV_S) {
+            self.next_fine = heard + REFIT_S;
+            if let Some(d) = lyrics::refine(&self.lines, &self.env, FPS, heard - pos, heard - 120.0) {
+                self.fine = d;
+            }
+        }
         // The line starting now (a little early: the card takes 0.35 s to
         // come up).
-        let at = pos + 0.15;
+        let at = pos + 0.15 - self.fine;
         let i = self.lines.iter().rposition(|l| l.t0 <= at)?;
         let l = &self.lines[i];
         if at - l.t0 > 0.6 || self.shown == Some(i) {
@@ -178,8 +192,9 @@ impl LiveLyrics {
         Some(Show { text: l.text.clone(), secs: (end - l.t0).clamp(1.5, 6.0) })
     }
 
-    /// Place the track by matching the live singing to the lyric times.
-    fn by_ear(&mut self, since: Instant, f: &Frame) -> Option<f64> {
+    /// Add this frame to the vocal curve; returns the seconds heard of the
+    /// track.
+    fn listen(&mut self, since: Instant, f: &Frame) -> f64 {
         let heard = since.elapsed().as_secs_f64();
         // The vocal curve, as `ai::vocal_curve` makes it from a file:
         // tonal mid-band share of a loud enough signal, eased over ~1 s.
@@ -193,6 +208,11 @@ impl LiveLyrics {
             self.env.push(self.ema);
             self.acc = (0.0, 0);
         }
+        heard
+    }
+
+    /// Place the track by matching the live singing to the lyric times.
+    fn by_ear(&mut self, heard: f64) -> Option<f64> {
         if !self.lines.is_empty() && heard >= FIRST_FIT_S && heard >= self.next_fit && heard < MAX_ENV_S {
             self.next_fit = heard + REFIT_S;
             // The track came on up to 4 minutes before we heard it (mixed

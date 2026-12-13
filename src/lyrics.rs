@@ -605,6 +605,56 @@ fn align_in(lines: &[Line], env: &[f32], fps: f64, lo_s: f64, hi_s: f64, open: b
     (best as f64 / efps, prom, placed)
 }
 
+/// Fine timing. Synced lyrics' line stamps often come before the singing
+/// (LRCLIB lines measured 0.45-1.45 s early on four of the owner's tracks),
+/// so words put up on them showed a second early. The shift (-1..+2 s) that
+/// puts the most vocal *rise* on the line starts; None when under 6 lines
+/// are heard or no shift stands out. `env` time = lyric time + `base`, and
+/// only lines starting after `from_s` (env time) count.
+pub fn refine(lines: &[Line], env: &[f32], fps: f64, base: f64, from_s: f64) -> Option<f64> {
+    if fps <= 0.0 {
+        return None;
+    }
+    let len_s = env.len() as f64 / fps;
+    let starts: Vec<f64> = lines
+        .iter()
+        .map(|l| l.t0 + base)
+        .filter(|&t| t >= from_s + 1.0 && t + 2.5 < len_s)
+        .collect();
+    if starts.len() < 6 {
+        return None;
+    }
+    let at = |t: f64| env.get((t * fps).round().max(0.0) as usize).copied().unwrap_or(0.0) as f64;
+    // The eased curve's rise just after t: a step in the singing at t
+    // scores most at t.
+    let rise = |t: f64| at(t + 0.2) - at(t);
+    let score = |d: f64| starts.iter().map(|&t| rise(t + d)).sum::<f64>() / starts.len() as f64;
+    let raw: Vec<(f64, f64)> = (-20..=40).map(|k| k as f64 * 0.05).map(|d| (d, score(d))).collect();
+    // Eased over +-0.1 s so one lucky frame doesn't win.
+    let sm: Vec<(f64, f64)> = (0..raw.len())
+        .map(|i| {
+            let (lo, hi) = (i.saturating_sub(2), (i + 2).min(raw.len() - 1));
+            (raw[i].0, raw[lo..=hi].iter().map(|x| x.1).sum::<f64>() / (hi - lo + 1) as f64)
+        })
+        .collect();
+    let (d, best) = sm.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let zero = sm.iter().find(|x| x.0.abs() < 1e-9).map_or(0.0, |x| x.1);
+    (best > 0.0 && best - zero.max(0.0) > 0.25 * best).then_some(d)
+}
+
+/// `refine` applied: every line and word moved by the shift it finds.
+pub fn refine_lines(lines: &mut [Line], env: &[f32], fps: f64) -> f64 {
+    let d = refine(lines, env, fps, 0.0, 0.0).unwrap_or(0.0);
+    for l in lines.iter_mut() {
+        l.t0 += d;
+        l.t1 += d;
+        for w in &mut l.words {
+            w.t += d;
+        }
+    }
+    d
+}
+
 // ---- putting it together -------------------------------------------------------
 
 /// The lyrics of the song at `path`, placed on it: tags first, then LRCLIB
@@ -676,7 +726,6 @@ pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opti
         let (off, fit, placed) = if same { (0.0, 0.0, true) } else { align(&ly.lines, env, fps) };
         ly.placed = placed;
         let off = if placed { off } else { 0.0 };
-        ly.offset_s = off;
         ly.fit = fit;
         for l in &mut ly.lines {
             l.t0 += off;
@@ -685,6 +734,10 @@ pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opti
                 w.t += off;
             }
         }
+        // Then onto the singing itself (the stamps run early), only once
+        // the lyrics sit on this file.
+        let fine = if placed { refine_lines(&mut ly.lines, env, fps) } else { 0.0 };
+        ly.offset_s = off + fine;
         fill_words(&mut ly.lines);
     }
     Ok(Some(ly))
@@ -727,6 +780,38 @@ mod tests {
         assert_eq!(w[0].t, 10.0);
         assert!(w[1].t > 10.0 && w[2].t > w[1].t);
         assert!(w[2].t < 12.5, "a long hold doesn't stretch the words");
+    }
+
+    #[test]
+    fn refine_moves_early_stamps_onto_the_singing() {
+        // Lines stamped every 4 s; the singing (eased like vocal_curve)
+        // starts 0.9 s after each stamp and lasts 2.5 s.
+        let fps = 86.0;
+        let lines: Vec<Line> = (0..12)
+            .map(|k| {
+                let t0 = 5.0 + k as f64 * 4.0 + (k % 3) as f64 * 0.7;
+                Line { t0, t1: t0 + 3.0, text: "la la".into(), words: vec![] }
+            })
+            .collect();
+        let n = (70.0 * fps) as usize;
+        let mut ema = 0.0f32;
+        let env: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f64 / fps;
+                let sung = lines.iter().any(|l| t >= l.t0 + 0.9 && t < l.t0 + 3.4);
+                ema += 0.08 * ((if sung { 0.8 } else { 0.1 }) - ema);
+                ema
+            })
+            .collect();
+        let d = refine(&lines, &env, fps, 0.0, 0.0).expect("a clear shift");
+        assert!((d - 0.9).abs() < 0.1, "shift {d}");
+        let mut moved = lines.clone();
+        refine_lines(&mut moved, &env, fps);
+        assert!(refine(&moved, &env, fps, 0.0, 0.0).is_none_or(|d| d.abs() < 0.1));
+        // In live use the curve starts later (`base`).
+        let late: Vec<f32> = std::iter::repeat_n(0.1, (10.0 * fps) as usize).chain(env.iter().copied()).collect();
+        let d = refine(&lines, &late, fps, 10.0, 0.0).unwrap();
+        assert!((d - 0.9).abs() < 0.1, "live shift {d}");
     }
 
     #[test]
