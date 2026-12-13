@@ -528,9 +528,14 @@ impl ShowPlayer {
         let seek_s = Arc::new(AtomicU64::new(start_s.max(0.0).to_bits()));
 
         let regions = Arc::new(regions);
-        let (stream, rate) = match build_output(
-            &regions, total_s, &cursor, &playing, &finished, &seek_gen, &seek_s,
-        ) {
+        // TRIPPIN_SILENT_PLAYBACK=1: no speakers (an unattended render;
+        // recordings still get the audio from the feeder).
+        let out = if std::env::var_os("TRIPPIN_SILENT_PLAYBACK").is_some() {
+            None
+        } else {
+            build_output(&regions, total_s, &cursor, &playing, &finished, &seek_gen, &seek_s)
+        };
+        let (stream, rate) = match out {
             Some((s, r)) => (Some(s), r),
             None => {
                 eprintln!("show playback: no output device — visuals only");

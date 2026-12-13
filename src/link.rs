@@ -25,6 +25,11 @@ pub struct Link {
     /// The words a show may spell (unity_neon_wall): the track playing now
     /// ("Artist - Title"), else the DJ name, else TRIPPIN; set by main.rs.
     pub text: String,
+    /// The timeline's words for the engine's neon text layer (engine v24,
+    /// `NeonTextLayer`): up to 3 lines split by '\n', empty for none; and
+    /// where they sit (-1 top, 0 middle, 1 bottom).
+    pub words: String,
+    pub words_pos: f32,
 }
 
 impl Link {
@@ -40,6 +45,8 @@ impl Link {
             clocks_in: None,
             clocks_out: [0.0; 5],
             text: String::new(),
+            words: String::new(),
+            words_pos: 0.0,
         })
     }
 
@@ -53,7 +60,9 @@ impl Link {
             self.last_scene = scene.to_string();
         }
         let u = self.apply(u, tweak);
-        let msg = frame_json(&u, scene, &self.palette, cut, drums, tweak, &self.text);
+        let mut msg = frame_json(&u, scene, &self.palette, cut, drums, tweak, &self.text);
+        msg["words"] = json!(self.words);
+        msg["wordsPos"] = json!(self.words_pos);
         let _ = self.sock.send_to(msg.to_string().as_bytes(), self.addr);
     }
 

@@ -1026,6 +1026,46 @@ pub fn vocal_runs(vocal: &[f32], hop: f64) -> Vec<(f64, f64)> {
     runs
 }
 
+/// Whisper stamps the first word after a pause from the end of the word
+/// before (or the gap's start): "In" of "In this white wave" was put at
+/// 118.6 s with no vocal until 119.5, and at 125.3 s (where "silence" ended)
+/// with the singing back later (owner: the words came up early). Where the
+/// separated vocal dips at a word's start, the word starts where it rises
+/// again: the first frame at 60% of the level that follows the dip, only
+/// ever later, never past the next word.
+pub fn refine_starts(words: &[crate::whisper::Heard], vocal: &[f32], hop: f64) -> Vec<crate::whisper::Heard> {
+    let mut out: Vec<crate::whisper::Heard> = words.to_vec();
+    if vocal.is_empty() || hop <= 0.0 {
+        return out;
+    }
+    let f = |t: f64| ((t / hop).round().max(0.0) as usize).min(vocal.len() - 1);
+    for i in 0..out.len() {
+        let (t0, t1) = (out[i].t0, out[i].t1);
+        let next = words.get(i + 1).map_or(f64::MAX, |n| n.t0);
+        let (f0, f1) = (f(t0), f(t1));
+        if f1 <= f0 + 1 {
+            continue;
+        }
+        // Look a little past the stamped end for the rise.
+        let fe = f((t1 + 0.6).min(next)).max(f1);
+        let reach = f0 + ((f1 - f0) as f64 * 0.7) as usize;
+        let (m, low) = (f0..=reach).map(|k| (k, vocal[k])).fold((f0, f32::MAX), |a, b| if b.1 < a.1 { b } else { a });
+        let before = vocal[f0..=m].iter().copied().fold(0.0f32, f32::max);
+        let after = vocal[m..=fe].iter().copied().fold(0.0f32, f32::max);
+        let peak = before.max(after);
+        if peak < 0.01 || low > 0.45 * peak {
+            continue;
+        }
+        let Some(k) = (m..=fe).find(|&k| vocal[k] >= 0.6 * after) else { continue };
+        let t = (k as f64 - 0.5) * hop;
+        if t > t0 + hop && t < next - 0.05 {
+            out[i].t0 = t;
+            out[i].t1 = t1.max(t + 0.15);
+        }
+    }
+    out
+}
+
 /// Share of the sung lines that start where the vocal is (within 0.6 s).
 pub fn vocal_fit(lines: &[Line], runs: &[(f64, f64)]) -> f64 {
     let sung: Vec<&Line> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
@@ -1142,7 +1182,8 @@ pub fn lines_from_heard(heard: &[crate::whisper::Heard]) -> Vec<Line> {
 /// times, which were the tighter of the two on the owner's tracks; any
 /// other timing is replaced when at least 40% of the lines were heard.
 pub fn with_ear(base: Option<Lyrics>, ear: &crate::whisper::Ear) -> Option<Lyrics> {
-    let heard = &ear.words[..];
+    let refined = refine_starts(&ear.words, &ear.vocal, ear.hop);
+    let heard = &refined[..];
     let runs = vocal_runs(&ear.vocal, ear.hop);
     match base {
         Some(mut ly) if ly.timed() => {
@@ -1589,6 +1630,34 @@ mod tests {
         let body = &out[10..10 + n(&out[6..10])];
         assert_eq!(&body[..frames.len()], &frames[..]);
         assert!(body[frames.len()..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    #[ignore]
+    fn print_refined_starts() {
+        // TRIPPIN_EAR=<heard cache json>: print each word whose start moved.
+        let Some(p) = std::env::var_os("TRIPPIN_EAR") else { return };
+        let ear: crate::whisper::Ear = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+        let r = refine_starts(&ear.words, &ear.vocal, ear.hop);
+        for (a, b) in ear.words.iter().zip(&r) {
+            if (a.t0 - b.t0).abs() > 1e-6 {
+                println!("{:8.2} -> {:8.2}  {}", a.t0, b.t0, a.text);
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_starts_where_the_vocal_rises() {
+        use crate::whisper::Heard;
+        let w = |t0: f64, t1: f64, s: &str| Heard { t0, t1, text: s.into(), p: 1.0 };
+        // Silence until 2.0 s, then singing: "In" stamped at 1.0 s.
+        let vocal: Vec<f32> = (0..60).map(|i| if i < 20 { 0.0 } else { 0.1 }).collect();
+        let r = refine_starts(&[w(1.0, 2.2, "In"), w(2.3, 2.6, "this")], &vocal, 0.1);
+        assert!((r[0].t0 - 1.95).abs() < 0.06, "{}", r[0].t0);
+        assert_eq!(r[1].t0, 2.3);
+        // Sung from the stamp: unchanged.
+        let flat = vec![0.1f32; 60];
+        assert_eq!(refine_starts(&[w(1.0, 2.2, "In")], &flat, 0.1)[0].t0, 1.0);
     }
 
     #[test]

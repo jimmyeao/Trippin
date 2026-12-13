@@ -230,6 +230,9 @@ pub struct TextSlotU {
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TextUniforms {
     pub slots: [TextSlotU; TEXT_SLOTS],
+    /// x: add the engine's frame (the neon words, black elsewhere) over the
+    /// picture, 0 = off. yzw spare.
+    pub ext: [f32; 4],
 }
 
 /// Live overlay state on the render thread — one per text slot.
@@ -242,6 +245,8 @@ pub struct TextState {
     pub grow: f32,
     /// The share of the mask's width that is letters (the rest is margin).
     pub fill_w: f32,
+    /// Lines of text in the mask (the sign style wraps to up to 3).
+    pub lines: f32,
     /// `u.time` the block fired.
     pub born: f32,
     /// Fade-out start, set when the block's end cue passes.
@@ -280,7 +285,10 @@ pub fn rasterize_sdf(text: &str) -> Option<TextBitmap> {
     let mut mask = vec![0u8; w * h];
     for i in 0..w * h {
         let c = cov(i);
-        let sd = if c > 0.0 && c < 1.0 {
+        // Full coverage comes out as 254 (the mask adds `cov * 255` as u8),
+        // which read as an edge pixel everywhere inside the glyphs: the field
+        // was flat inside every letter but the odd exact 255.
+        let sd = if c > 0.01 && c < 0.99 {
             // An edge pixel: its coverage places the edge inside it.
             c - 0.5
         } else if c >= 0.5 {
@@ -422,6 +430,45 @@ pub fn font() -> Option<&'static FontVec> {
     .as_ref()
 }
 
+/// The neon text layer's lines: a long line wrapped into 2 or 3 of balanced
+/// length (fewest lines that keep each under `SIGN_LINE` characters, never
+/// more than 3), every word kept. Text with its own line breaks is left.
+pub fn wrap_lines(text: &str) -> String {
+    const SIGN_LINE: usize = 16;
+    let text = text.trim();
+    if text.contains('\n') {
+        return text.to_string();
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let total = words.iter().map(|w| w.chars().count() + 1).sum::<usize>().saturating_sub(1);
+    let lines = (1..=3).find(|n| total.div_ceil(*n) <= SIGN_LINE).unwrap_or(3).min(words.len().max(1));
+    if lines <= 1 {
+        return words.join(" ");
+    }
+    // Greedy against the balanced width: break once a line reaches it.
+    let target = total as f32 / lines as f32;
+    let mut out: Vec<String> = vec![String::new()];
+    for (i, w) in words.iter().enumerate() {
+        let left = words.len() - i;
+        let lines_left = lines - out.len() + 1;
+        let len = out.last().map_or(0, |c| c.chars().count());
+        let with = len + 1 + w.chars().count();
+        let room = out.len() < lines && len > 0;
+        // Break when adding overshoots the target by more than stopping
+        // short of it, or when the rest must start new lines.
+        if room && (with as f32 - target > target - len as f32 || left < lines_left) {
+            out.push(w.to_string());
+        } else {
+            let cur = out.last_mut().expect("one line at least");
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(w);
+        }
+    }
+    out.join("\n")
+}
+
 /// Rasterise `text` into a coverage mask at `px` cap height. Kerning and
 /// side bearings come from the font; missing glyphs are skipped.
 pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
@@ -435,38 +482,52 @@ fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
     let descent = scaled.descent();
     let line_h = ascent - descent;
 
-    // Layout pass: advance + kern.
-    let mut glyphs = Vec::new();
-    let mut caret = 0.0f32;
-    let mut last = None;
-    let mut last_ch = ' ';
-    // Bahnschrift kerns a quote deep into a capital T, so DON'T came out
-    // DONT (the apostrophe hidden under the crossbar): never pull a quote
-    // into its neighbour.
+    // Layout pass: advance + kern, line by line ("\n" breaks a line; each
+    // line is centred under the widest).
     let quote = |c: char| matches!(c, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}');
-    for ch in text.chars() {
-        let id = scaled.glyph_id(ch);
-        if let Some(l) = last {
-            let k = scaled.kern(l, id);
-            caret += if quote(ch) || quote(last_ch) { k.max(0.0) } else { k };
-            // Even unkerned it sits flush on the T's crossbar and reads as
-            // part of the T: give it air.
-            if quote(last_ch) {
-                caret += px * 0.14;
-            } else if quote(ch) {
-                caret += px * 0.05;
+    let mut laid: Vec<(Vec<ab_glyph::Glyph>, f32)> = Vec::new();
+    for text_line in text.split('\n') {
+        let mut line = Vec::new();
+        let mut caret = 0.0f32;
+        let mut last = None;
+        let mut last_ch = ' ';
+        // Bahnschrift kerns a quote deep into a capital T, so DON'T came out
+        // DONT (the apostrophe hidden under the crossbar): never pull a quote
+        // into its neighbour.
+        for ch in text_line.trim().chars() {
+            let id = scaled.glyph_id(ch);
+            if let Some(l) = last {
+                let k = scaled.kern(l, id);
+                caret += if quote(ch) || quote(last_ch) { k.max(0.0) } else { k };
+                // Even unkerned it sits flush on the T's crossbar and reads as
+                // part of the T: give it air.
+                if quote(last_ch) {
+                    caret += px * 0.14;
+                } else if quote(ch) {
+                    caret += px * 0.05;
+                }
             }
+            last_ch = ch;
+            line.push(ab_glyph::Glyph {
+                id,
+                scale: PxScale::from(px),
+                position: ab_glyph::point(caret + scaled.h_side_bearing(id), ascent),
+            });
+            caret += scaled.h_advance(id);
+            last = Some(id);
         }
-        last_ch = ch;
-        let g = ab_glyph::Glyph {
-            id,
-            scale: PxScale::from(px),
-            position: ab_glyph::point(caret + scaled.h_side_bearing(id), ascent),
-        };
-        caret += scaled.h_advance(id);
-        last = Some(id);
-        if let Some(q) = font.outline_glyph(g) {
-            glyphs.push(q);
+        laid.push((line, caret));
+    }
+    let widest = laid.iter().map(|l| l.1).fold(0.0f32, f32::max);
+    let mut glyphs = Vec::new();
+    for (i, (line, w)) in laid.into_iter().enumerate() {
+        let (dx, dy) = ((widest - w) * 0.5, i as f32 * line_h * 1.02);
+        for mut g in line {
+            g.position.x += dx;
+            g.position.y += dy;
+            if let Some(q) = font.outline_glyph(g) {
+                glyphs.push(q);
+            }
         }
     }
     if glyphs.is_empty() {
@@ -481,7 +542,6 @@ fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
         max_x = max_x.max(b.max.x);
         max_y = max_y.max(b.max.y);
     }
-    let _ = line_h;
     let pad = pad.ceil();
     let w = ((max_x - min_x).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
     let h = ((max_y - min_y).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
@@ -560,5 +620,29 @@ mod tests {
         let row = &b.mask[(h / 2) * w..(h / 2 + 1) * w];
         let mid = w / 2;
         assert!(row[..mid].windows(2).all(|p| p[0] <= p[1]));
+    }
+}
+#[cfg(test)]
+mod wrap_tests {
+    #[test]
+    fn long_lines_wrap_to_three_with_every_word() {
+        assert_eq!(super::wrap_lines("SILENCE"), "SILENCE");
+        assert_eq!(super::wrap_lines("IN THIS WHITE WAVE"), "IN THIS\nWHITE WAVE");
+        let w = super::wrap_lines("AND I WANTED TO BELIEVE THAT I'D GET CAUGHT UP");
+        assert_eq!(w.lines().count(), 3, "{w}");
+        assert_eq!(w.replace('\n', " "), "AND I WANTED TO BELIEVE THAT I'D GET CAUGHT UP");
+        // Never more than 3 lines, whatever the length.
+        let long = "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE";
+        assert_eq!(super::wrap_lines(long).lines().count(), 3);
+        assert_eq!(super::wrap_lines("A\nB"), "A\nB");
+    }
+
+    #[test]
+    fn the_distance_field_is_deep_inside_every_letter() {
+        // Full coverage rasterises as 254: it used to read as an edge pixel,
+        // leaving the field flat inside the letters (0.5 px deep in an O).
+        let Some(o) = super::rasterize_sdf("O") else { return }; // no font on this box
+        let deepest = o.mask.iter().copied().max().unwrap_or(0) as f32 / 255.0;
+        assert!((deepest - 0.5) * 2.0 * super::SDF_SPREAD > 5.0, "{deepest}");
     }
 }

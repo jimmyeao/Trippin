@@ -18,6 +18,9 @@ namespace TrippinStage
         public string[] names;
 
         int _cur = -1;
+        static string _current = "";
+        /// The show on air ("" while Trippin has a wgpu scene up).
+        public static string Current => _current;
         // Demo cycle (no feed): `-cycleBars N` bars per show (default 16), and
         // `-tourShows a,b,c` to cycle only those shows — for quick recorded tours.
         int _cycleBars = 16;
@@ -70,24 +73,27 @@ namespace TrippinStage
                 want = list[(Mathf.FloorToInt(s.beat / 4f) / _cycleBars) % list.Length];
             }
             int idx = System.Array.IndexOf(names, want);
-            if (idx < 0) idx = _cur < 0 ? 0 : _cur;
+            // A live wgpu scene: no show renders (the frame is black but for
+            // the neon words, which Trippin adds over its scene).
+            if (idx < 0) idx = TrippinLink.Live && _forced == null ? -1 : (_cur < 0 ? 0 : _cur);
             if (idx != _cur)
             {
                 if (_cur >= 0) shows[_cur].SetActive(false);
-                shows[idx].SetActive(true);
+                if (idx >= 0) shows[idx].SetActive(true);
                 _cur = idx;
                 _ftSum = 0; _ftN = 0; _ftLast = Time.unscaledTime;
             }
+            _current = _cur >= 0 ? names[_cur] : "";
             // Trippin's per-show controls for the show on air.
-            if (TrippinLink.Live && want == names[_cur]) ShowParams.Apply(_cur, s.knobs);
-            else if (!TrippinLink.Live && _argKnobs != null) ShowParams.Apply(_cur, _argKnobs);
+            if (_cur >= 0 && TrippinLink.Live && want == names[_cur]) ShowParams.Apply(_cur, s.knobs);
+            else if (_cur >= 0 && !TrippinLink.Live && _argKnobs != null) ShowParams.Apply(_cur, _argKnobs);
 
             // Frame time for whichever show is up (was StageDirector-only).
             _ftSum += Time.unscaledDeltaTime;
             _ftN++;
             if (Time.unscaledTime - _ftLast > 5f && _ftN > 0)
             {
-                Debug.Log($"[Stage] {1000f * _ftSum / _ftN:F2} ms/frame avg over {_ftN} frames, show {names[_cur]}, link {(TrippinLink.Live ? "live" : "synthetic")}{(Uncapped ? ", uncapped" : "")}");
+                Debug.Log($"[Stage] {1000f * _ftSum / _ftN:F2} ms/frame avg over {_ftN} frames, show {(_cur >= 0 ? names[_cur] : "(none: words only)")}, link {(TrippinLink.Live ? "live" : "synthetic")}{(Uncapped ? ", uncapped" : "")}");
                 _ftSum = 0; _ftN = 0; _ftLast = Time.unscaledTime;
             }
         }
@@ -97,7 +103,15 @@ namespace TrippinStage
         // FrameExporter reads the output back.
         void LateUpdate()
         {
-            if (Application.isBatchMode && cam != null) cam.Render();
+            if (!Application.isBatchMode || cam == null) return;
+            if (_cur >= 0) cam.Render();
+            else
+            {
+                var prev = RenderTexture.active;
+                RenderTexture.active = output;
+                GL.Clear(true, true, Color.black);
+                RenderTexture.active = prev;
+            }
         }
 
         void OnGUI()

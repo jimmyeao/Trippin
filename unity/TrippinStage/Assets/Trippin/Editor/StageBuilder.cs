@@ -563,6 +563,13 @@ namespace TrippinStage.EditorTools
             mgr.shows = showList.ToArray();
             mgr.names = nameList.ToArray();
 
+            // The timeline's words in neon tube over any show (NeonTextLayer).
+            var words = engine.AddComponent<NeonTextLayer>();
+            words.litMat = Mat("Trippin/HqLit", "HqLit");
+            words.addMat = Mat("Trippin/AddBlit", "AddBlit");
+            words.mainCam = cam;
+            words.output = rt;
+
             // Frames go to Trippin through the shared-memory file it passes
             // (FrameExporter) — no Spout/Syphon, the same on every platform.
 

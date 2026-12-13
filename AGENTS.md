@@ -1214,10 +1214,47 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
   `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
   thumbnails and the title texture.
-- **AI text lands where it's sung:** any plan text whose words are a run
-  of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
-  bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
-  singer.
+- **AI text lands where it's sung, a whole line at a time:** any plan
+  text whose words are a run of the lyrics snaps onto it (`sung_hits`: in
+  its block, else within 16 bars), whatever `seq` says; the model put "RED
+  LIGHTS" 25 s before the singer. It goes up as the *whole lyric line(s)*
+  holding those words (`ClipAnalysis::lines`, `SungLine`), from the line's
+  first word to a beat after its singing ends (`sung_lines`: the heard end,
+  else 2 s past the last word), never into the next line. Word-at-a-time
+  cards lost words off the end of a line and held "WHITE" a quarter beat
+  (owner). A `seq:"sung"` phrase the lyrics don't place is one card, never
+  split per word.
+- **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
+  is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
+  `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines
+  (`text::wrap_lines`), sent as the link's `words`/`wordsPos` (main.rs,
+  from the newest live text slot). Layer 30 with its own camera, bloom and
+  ACES volume (the main camera culls the layer), added onto the output in
+  `LateUpdate` at order -40 (batchmode; `WaitForEndOfFrame` in a window).
+  On a wgpu scene the engine renders no show (`ShowManager`: Live with a
+  non-Unity scene -> output cleared to black), and text.wgsl adds the
+  engine frame over the scene (`TextUniforms::ext`) while words are up and
+  1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
+  shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
+  -wordsPos -1` on the player shows words without a feed for a recording.
+  Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
+  `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
+- **Whisper word starts run early after a pause** (`lyrics::refine_starts`,
+  applied in `with_ear`): it stamps a word from the end of the one before,
+  so "In this white wave" came up ~1 s before Sarah McLachlan sang it.
+  Where the separated vocal dips at a word's start, the start moves to
+  where it rises again (60% of the level after the dip), only later, never
+  past the next word. `print_refined_starts` (ignored test,
+  `TRIPPIN_EAR=<heard json>`) lists the moves.
+- **`--ai-build` options:** `TRIPPIN_AI_OUT=<dir>` saves the built show as a
+  timeline (open with `--song <file>.json`); the CLI turns lyrics-by-ear on
+  from settings like the app (it didn't, and placed every card by the
+  vocal curve alone, 30 s off). A saved reply only replays onto the same
+  lyric placement: after a placement change, build again.
+  `TRIPPIN_SILENT_PLAYBACK=1` plays a show on the virtual clock with no
+  speakers (unattended renders; the set recording still gets the audio).
+  OSC `/trippin/rec/set` + `/trippin/timeline/play` record a show to MP4
+  (from Git Bash set `MSYS_NO_PATHCONV=1`, or the addresses become paths).
 - **Stutters** (`ai.rs` `stutter_curve`/`stutter_spans`, `--stutters
   <file>`): a re-triggered slice (The Reflex's gated "re-re-re" intro, the
   chops in U Got 2 Know) is found per beat as how much more alike the
@@ -1276,18 +1313,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   next text, a hook stayed lit where nothing was sung). During a timeline show the title
   line names the show's song from its file's tags (`show_track`), not the
   live now-playing source, which still reports what played before. The
-  model used the sign twice at the start of a song and never again, so
-  `sign_moments` puts 3-6 text moments (one per ~96 beats) on it, spread
-  over the song (the title always opens on it, added over the intro if the
-  plan has none), each from the bar its words start to the first 2-bar
-  line (from that bar) 2+ beats after they end (the next 8-bar phrase held
-  a line up to 25 beats), the phrase held after its last word so the sign
-  never falls back to the title, then the scene due there. Text the sign
+  AI builder no longer forces sign moments (`sign_moments` is gone): the
+  cuts to and from the sign started and ended scenes on a word's bar, off
+  the phrase grid (owner, Silence: "the phrasing was way off"); words now
+  go to the neon text layer over any scene. Sign blocks the model plans
+  itself still end after their words (`trim_sign_blocks`). Text the sign
   spelled is never drawn by the overlay, even fading out after the cut
-  (`sign_born`; it flashed up as plain text). (2-12 bars; an
-  empty sign spells the title, which outstayed a fixed 8 bars). It runs
-  after `pace_show` and `text_off_other_words` (so neither can split
-  them); `spread_scenes` lets it visit `SIGN_MAX` times.
+  (`sign_born`; it flashed up as plain text).
   In a show the sign spells **whole lines**, not the cues live that
   instant (`Timeline::sign_text_at`): the AI puts each word in its own
   cue, a quarter beat for some, so "WHITE" flashed and was gone, and the
