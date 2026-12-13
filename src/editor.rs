@@ -2482,7 +2482,26 @@ fn canvas(
                 *dirty = true;
                 ui.close();
             }
-            if !l.saved() || sh != 0.0 {
+            // Saving needs lyrics that are lined up (by Trippin or a drag).
+            let can_save = (l.placed || sh != 0.0) && (!l.saved() || sh != 0.0);
+            if !l.placed && sh == 0.0 {
+                ui.add_enabled(false, egui::Button::new("save these lyrics into the song file"))
+                    .on_disabled_hover_text("they aren't lined up with this mix yet: drag the lyric strip into place first");
+            }
+            if l.saved()
+                && ui
+                    .button("remove the saved lyrics from the song file")
+                    .on_hover_text("takes Trippin's saved lyrics out of the song's tag (any other lyrics in it stay),
+so they're looked up and placed again")
+                    .clicked()
+            {
+                match crate::lyrics::remove_from_song(&c.song) {
+                    Ok(()) => crate::lyrics::forget_editor_song(&c.song),
+                    Err(e) => eprintln!("lyrics: couldn't remove from {}: {e:#}", c.song.display()),
+                }
+                ui.close();
+            }
+            if can_save {
                 let r = ui.button("save these lyrics into the song file").on_hover_text(
                     "writes the timed lyrics (as you see them here, any drag included) into the song's own
                      lyrics tag, so next time they load at once without looking up or listening again.

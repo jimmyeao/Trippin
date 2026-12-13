@@ -28,9 +28,16 @@ pub struct Heard {
     pub p: f32,
 }
 
-#[derive(Deserialize)]
-struct Answer {
-    words: Vec<Heard>,
+/// What a listen found: the words heard, and how loud the separated vocal
+/// is (one value per `hop` s), which says *when* something is sung even
+/// where the words can't be made out.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Ear {
+    pub words: Vec<Heard>,
+    #[serde(default)]
+    pub vocal: Vec<f32>,
+    #[serde(default)]
+    pub hop: f64,
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -94,15 +101,16 @@ fn cache_file(path: &Path) -> PathBuf {
     crate::config::data_dir().join("lyrics").join("heard").join(format!("{h:016x}.json"))
 }
 
-/// Already listened to (no work needed)?
-pub fn cached(path: &Path) -> Option<Vec<Heard>> {
+/// Already listened to (no work needed)? A listen from before the vocal
+/// curve was kept counts as not done.
+pub fn cached(path: &Path) -> Option<Ear> {
     let b = std::fs::read(cache_file(path)).ok()?;
-    serde_json::from_slice::<Answer>(&b).ok().map(|a| a.words)
+    serde_json::from_slice::<Ear>(&b).ok().filter(|e| !e.vocal.is_empty() && e.hop > 0.0)
 }
 
 /// What's sung in the song at `path`: from the cache, else by running the
 /// helper (blocks for the listen). None: no helper, or it failed.
-pub fn heard(path: &Path) -> Option<Vec<Heard>> {
+pub fn heard(path: &Path) -> Option<Ear> {
     if let Some(w) = cached(path) {
         return Some(w);
     }
@@ -113,7 +121,7 @@ pub fn heard(path: &Path) -> Option<Vec<Heard>> {
     res
 }
 
-fn listen(path: &Path, py: &Path, script: &Path) -> Option<Vec<Heard>> {
+fn listen(path: &Path, py: &Path, script: &Path) -> Option<Ear> {
     use std::io::{BufRead, Read};
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     // Another caller may have listened while this one waited.

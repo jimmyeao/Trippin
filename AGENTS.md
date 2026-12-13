@@ -1167,6 +1167,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   lofty's round trip re-encoded frames and dropped a 2.4-only TSOP from a 2.3 tag, and DJ software
   keeps cue points and beat grids in GEOB frames. FLAC/M4A go through lofty's file save (FLAC
   pictures live in `FlacFile`, so save the file, never the bare tag).
+- **Lyrics by the vocal** (`lyrics::place_by_vocal`, `vocal_runs`, `vocal_fit`): the helper also
+  writes the separated vocal's loudness every 0.1 s. Found lyrics are kept as timed only if 70% of
+  their lines start where the vocal is sung; else lines Whisper heard stay where heard and the rest
+  go, in order, into the sung stretches between them. Supermode's 1991 Tell Me Why: a vocoded vocal,
+  1-3 of 15 lines heard (large-v3 and a lyric `initial_prompt` were no better: the prompt made turbo
+  invent lines over the intro), and the one-slide LRCLIB times started 30 s early. Too little heard
+  and no vocal curve: "not lined up", never "checked", and the editor won't save them.
+  Saved lyrics are a `USLT` with description "Trippin" (FLAC: one of the `LYRICS` values) beside
+  any of the user's own; `remove_from_song` takes only Trippin's out.
 - **`config::path()` is resolved once, absolute:** a `./trippin.json` run otherwise followed the
   working directory, which the editor's Open dialog moves, so packs looked missing (Re-download
   "didn't fix" them) and settings would have saved into the real app-data file.

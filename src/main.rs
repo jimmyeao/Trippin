@@ -4791,6 +4791,11 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
     let song = song::load(path)?;
     let (env, fps) = ai::vocal_curve(&song);
     let t0 = std::time::Instant::now();
+    // TRIPPIN_LYRICS_REMOVE=1: take Trippin's saved lyrics out of the file first.
+    if std::env::var_os("TRIPPIN_LYRICS_REMOVE").is_some() {
+        lyrics::remove_from_song(path)?;
+        println!("removed saved lyrics from {}", path.display());
+    }
     // By ear when the setting is on (or TRIPPIN_WHISPER=1) and the helper is here.
     whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
     if whisper::enabled() && whisper::cached(path).is_none() && !lyrics::track_meta(path).tag_lyrics.is_some_and(|t| t.trim_start().starts_with(lyrics::SAVED_MARK)) {
@@ -4801,7 +4806,7 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
         return Ok(());
     };
     // TRIPPIN_LYRICS_SAVE=1: write them into the file's lyrics tag (as the editor's menu does).
-    if std::env::var_os("TRIPPIN_LYRICS_SAVE").is_some() && !ly.saved() {
+    if std::env::var_os("TRIPPIN_LYRICS_SAVE").is_some() && !ly.saved() && ly.placed {
         lyrics::save_to_song(path, &ly)?;
         println!("saved into {}", path.display());
     }

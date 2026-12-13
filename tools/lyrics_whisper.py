@@ -5,7 +5,8 @@ are placed by ear (Settings > Stream > Lyrics, "Place by ear"; src/whisper.rs).
 
 Separates the vocals with Demucs (htdemucs), transcribes them with Whisper
 (word timestamps, English) and writes
-    {"model": "...", "words": [{"t0": s, "t1": s, "text": "...", "p": 0..1}, ...]}
+    {"model": "...", "words": [{"t0": s, "t1": s, "text": "...", "p": 0..1}, ...],
+     "vocal": [rms every 0.1 s of the separated vocal], "hop": 0.1}
 Trippin caches the answer per file and does the lyric matching itself.
 A development bridge: needs Python with torch (CUDA if available),
 openai-whisper and demucs on this machine; models download on first use.
@@ -86,6 +87,10 @@ def main():
         out = apply_model(sep, ((x - mu) / sd)[None], device=dev, split=True, overlap=0.25, progress=True)[0]
     out = out * sd + mu
     v = out[sep.sources.index("vocals")].mean(0).cpu().numpy()
+    # How loud the vocal is every 0.1 s: when something is sung, even where
+    # Whisper can't make out the words (a vocoded or pitched vocal).
+    hop = int(sep.samplerate * 0.1)
+    vocal = [round(float(np.sqrt(np.mean(v[i : i + hop] ** 2))), 4) for i in range(0, len(v), hop)]
     del sep, out
     if dev == "cuda":
         torch.cuda.empty_cache()
@@ -112,7 +117,7 @@ def main():
                 words.append({"t0": round(w["start"], 3), "t1": round(w["end"], 3), "text": t, "p": round(w.get("probability", 0.0), 3)})
     tmp = a.out + ".part"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"model": a.model, "words": words}, f)
+        json.dump({"model": a.model, "words": words, "vocal": vocal, "hop": 0.1}, f)
     os.replace(tmp, a.out)
     print(f"{len(words)} words heard", file=sys.stderr)
 
