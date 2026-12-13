@@ -1223,7 +1223,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   else 2 s past the last word), never into the next line. Word-at-a-time
   cards lost words off the end of a line and held "WHITE" a quarter beat
   (owner). A `seq:"sung"` phrase the lyrics don't place is one card, never
-  split per word.
+  split per word; one they sing only elsewhere in the song is left out.
+  Line cards are never moved by `text_off_other_words` (cut short at the
+  next line instead): moving one put "In this white wave" into Silence's
+  instrumental. By ear, an unheard lyric line is kept only where the vocal
+  is sung *and* Whisper heard no other words (`with_ear`'s `taken`): this
+  edit skips a verse, and the LRC line was slotted over the heard "I can't
+  help this longing".
 - **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
   is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
   `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines

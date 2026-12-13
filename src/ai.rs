@@ -3235,7 +3235,14 @@ fn expand_plan(
                             .or_else(|| sung_hits(t, &words, &a.words, &a.lines, beat + at, 64.0, f64::MAX))
                     })
                     .flatten();
+                // Sung somewhere else in the song but not near here: no card
+                // (it would go up over music where nobody sings it).
+                let sung_elsewhere = sung.is_none() && words.len() <= 8 && sung_hits(t, &words, &a.words, &a.lines, 0.0, f64::MAX, f64::MAX).is_some();
+                if sung_elsewhere {
+                    warnings.push(format!("plan: {:?} isn't sung near block {bi}: left out", t["text"].as_str().unwrap_or("")));
+                }
                 let items: Vec<Value> = match step {
+                    _ if sung_elsewhere => Vec::new(),
                     _ if sung.is_some() => sung.unwrap_or_default(),
                     // Sung words the lyrics don't place: one card, held about
                     // as long as it takes to read, never a word at a time.
@@ -4186,10 +4193,26 @@ fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Ve
         let sung = sung_in(s, s + c.beats.max(0.5));
         !sung.is_empty() && !mine.iter().all(|w| sung.contains(w))
     };
+    // A card that is a placed lyric line stays on its singing: moving it
+    // put a line into the instrumental before it (owner). It overlapping the
+    // next line's words is cut short there instead.
+    let line_at = |c: &Cue| {
+        let CueKind::Text(t) = &c.kind else { return None };
+        a.lines.iter().position(|l| (l.b0 - c.beat).abs() < 0.01 && l.text.to_uppercase() == t.text)
+    };
     let (mut moved, mut dropped) = (0, 0);
     let mut gone = Vec::new();
     for r in runs {
         if !r.iter().any(|&i| clash(&cues[i], 0.0)) {
+            continue;
+        }
+        if r.iter().all(|&i| line_at(&cues[i]).is_some()) {
+            for &i in &r {
+                let k = line_at(&cues[i]).unwrap_or(0);
+                if let Some(n) = a.lines.get(k + 1) {
+                    cues[i].beats = cues[i].beats.min(n.b0 - 0.25 - cues[i].beat).max(1.0);
+                }
+            }
             continue;
         }
         let (first, last) = (cues[r[0]].beat, r.iter().map(|&i| cues[i].beat + cues[i].beats.max(0.5)).fold(0.0, f64::max));
