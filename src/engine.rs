@@ -159,23 +159,23 @@ pub fn sweep_stale_players() {
 /// installers stay small and CI needs no Unity licence. Rebuild + upload a
 /// new `unity-engine-vN` release when the Unity project changes, and bump
 /// these. An empty checksum means no build for this platform yet.
-const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/unity-engine-v22";
+const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/unity-engine-v23";
 #[cfg(target_os = "macos")]
 const ASSET: (&str, &str) = (
-    "TrippinEngine-macos-v22.zip",
-    "5aa2cb2d64f397e3c91c63a31dddbd7d277a82a3d0466c0740e665a59ba18cca",
+    "TrippinEngine-macos-v23.zip",
+    "a04edc2d252bc51cc34fb03cfc7e7337a27ac3d23256feed7232c4041c587ac8",
 );
 #[cfg(not(target_os = "macos"))]
 const ASSET: (&str, &str) = (
-    "TrippinEngine-windows-x64-v22.zip",
-    "3933ec031e38d7acf55143c2b4fa5d102947e3dfa36e4d56b702696a17c1d928",
+    "TrippinEngine-windows-x64-v23.zip",
+    "e6747cdc54259b0d4f52dc68bcb901797e2c69af07dad2eb8688d67a4b2598f6",
 );
 /// Written into the unpacked folder; a download whose stamp isn't the
 /// current `ASSET` is stale and gets replaced.
 const STAMP: &str = "ENGINE_VERSION";
 
 /// The engine release the app downloads (`RELEASE_BASE`).
-pub const ENGINE_VERSION: u32 = 22;
+pub const ENGINE_VERSION: u32 = 23;
 
 /// Can the engine the app runs draw this `unity_*` show? A show added in a
 /// newer engine than the pinned one stays out of the scene list until that
@@ -190,7 +190,7 @@ pub fn scene_supported(name: &str) -> bool {
         "unity_decks" | "unity_cdj" | "unity_movingheads" | "unity_groovebox" | "unity_lasers" => 20,
         "unity_kinetic" | "unity_mirrors" | "unity_pixelbars" | "unity_fibres" => 21,
         "unity_neon_hall" | "unity_neon_wall" | "unity_gimbal_rings" | "unity_bulb_grid" | "unity_chrome_helix"
-        | "unity_light_forest" | "unity_gallery_cube" | "unity_chains" => 22,
+        | "unity_light_forest" | "unity_gallery_cube" | "unity_chains" => 23,
         _ => 0,
     };
     needs <= ENGINE_VERSION || std::env::var_os("TRIPPIN_ENGINE").is_some()
