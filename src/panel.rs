@@ -5276,10 +5276,42 @@ fn timeline_tab(
                 cmd.push(UiCommand::LoadTimeline(path.clone()));
                 cmd.push(UiCommand::OpenEditor);
             } else if resp.clicked() {
-                cmd.push(UiCommand::LoadTimeline(path));
+                cmd.push(UiCommand::LoadTimeline(path.clone()));
             }
+            // Right-click: delete. The file goes to timelines/deleted, not
+            // the bin, so a slip is a move back away.
+            resp.on_hover_text("click: load · double-click: load and edit · right-click: delete")
+                .context_menu(|ui| {
+                    if ui
+                        .button("delete this show")
+                        .on_hover_text("moves it to the \"deleted\" folder next to the saved shows;\nthe songs and their lyrics are left alone")
+                        .clicked()
+                    {
+                        match delete_timeline(&path) {
+                            Ok(()) => saved.scanned = None,
+                            Err(e) => eprintln!("couldn't delete {}: {e:#}", path.display()),
+                        }
+                        ui.close();
+                    }
+                });
         }
     });
+}
+
+/// A saved show out of the list: moved into `timelines/deleted` (a name
+/// already there gets a number), so it can be put back by hand.
+fn delete_timeline(path: &std::path::Path) -> anyhow::Result<()> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(".")).join("deleted");
+    std::fs::create_dir_all(&dir)?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("show");
+    let mut to = dir.join(format!("{stem}.json"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} ({n}).json"));
+        n += 1;
+    }
+    std::fs::rename(path, &to)?;
+    Ok(())
 }
 
 /// The transport's state word. A live lock drives the playhead with the
