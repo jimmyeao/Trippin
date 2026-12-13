@@ -1159,6 +1159,19 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   ~95 s early); under 40% of lines heard keeps only the heard ones; no lyrics at all makes
   lines from confident heard words (Whisper hears "thank you" in silence: dropped). The
   setting shows only when the helper script is found. Not shippable as is.
+  The editor draws the helper's own progress (`PROGRESS x` lines on stdout: tqdm swapped for a
+  counter; separation 0-40%) on the lyric strip, and the AI builder's Build waits for it.
+- **Lyrics saved into the song** (`lyrics::save_to_song`, editor lyric menu, `TRIPPIN_LYRICS_SAVE=1`
+  with `--lyrics`): enhanced LRC led by `[re:Trippin]` (`SAVED_MARK`), read back as placed with no
+  alignment or listening. MP3 is edited by hand (`id3_set_lyrics`: frames copied byte for byte):
+  lofty's round trip re-encoded frames and dropped a 2.4-only TSOP from a 2.3 tag, and DJ software
+  keeps cue points and beat grids in GEOB frames. FLAC/M4A go through lofty's file save (FLAC
+  pictures live in `FlacFile`, so save the file, never the bare tag).
+- **`config::path()` is resolved once, absolute:** a `./trippin.json` run otherwise followed the
+  working directory, which the editor's Open dialog moves, so packs looked missing (Re-download
+  "didn't fix" them) and settings would have saved into the real app-data file.
+- **Drag a lyric line down onto a text track** to drop it there as a card at the time it's sung
+  (Shift: word by word); sideways along the strip still slides the lyrics.
 - **Look glide** (`Settings::look_glide`, `looks::Glide`): `apply_look` still
   writes the Look's settings at once, and under the same settings lock puts a
   `GlideReq` (the old values, the scene/routine indices) in `Shared::glide`;

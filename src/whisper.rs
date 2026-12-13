@@ -13,7 +13,7 @@
 //! tried again next time.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -34,7 +34,8 @@ struct Answer {
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
-static LISTENING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+/// Songs waiting for a listen (-1) or being listened to (0..1 done).
+static LISTENING: Mutex<Option<HashMap<PathBuf, f32>>> = Mutex::new(None);
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// `Settings::lyrics_by_ear`, mirrored here for worker threads.
@@ -70,9 +71,15 @@ pub fn helper() -> Option<&'static (PathBuf, PathBuf)> {
     .as_ref()
 }
 
-/// Is this song being listened to right now?
+/// Is this song waiting for, or being given, a listen?
 pub fn listening(path: &Path) -> bool {
-    LISTENING.lock().ok().and_then(|g| g.as_ref().map(|s| s.contains(path))).unwrap_or(false)
+    progress(path).is_some()
+}
+
+/// How far its listen is: None (not listening), negative (waiting for
+/// another song's), else 0..1.
+pub fn progress(path: &Path) -> Option<f32> {
+    LISTENING.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.get(path).copied()))
 }
 
 fn cache_file(path: &Path) -> PathBuf {
@@ -100,6 +107,14 @@ pub fn heard(path: &Path) -> Option<Vec<Heard>> {
         return Some(w);
     }
     let (py, script) = helper()?;
+    set_listening(path, Some(-1.0));
+    let res = listen(path, py, script);
+    set_listening(path, None);
+    res
+}
+
+fn listen(path: &Path, py: &Path, script: &Path) -> Option<Vec<Heard>> {
+    use std::io::{BufRead, Read};
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     // Another caller may have listened while this one waited.
     if let Some(w) = cached(path) {
@@ -107,41 +122,61 @@ pub fn heard(path: &Path) -> Option<Vec<Heard>> {
     }
     let out = cache_file(path);
     let _ = std::fs::create_dir_all(out.parent()?);
-    set_listening(path, true);
+    set_listening(path, Some(0.0));
     let t = std::time::Instant::now();
     let mut cmd = std::process::Command::new(py);
     cmd.arg(script).arg(path).arg(&out);
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash from the GUI app
     }
-    let res = cmd.output();
-    set_listening(path, false);
-    match res {
-        Ok(o) if o.status.success() => {
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("whisper: couldn't run {}: {e}", py.display());
+            return None;
+        }
+    };
+    // stderr on its own thread, so a full pipe can't stall the helper.
+    let mut err_pipe = child.stderr.take()?;
+    let err_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err_pipe.read_to_string(&mut s);
+        s
+    });
+    if let Some(o) = child.stdout.take() {
+        for line in std::io::BufReader::new(o).lines().map_while(Result::ok) {
+            if let Some(x) = line.strip_prefix("PROGRESS ").and_then(|v| v.trim().parse::<f32>().ok()) {
+                set_listening(path, Some(x.clamp(0.0, 1.0)));
+            }
+        }
+    }
+    let status = child.wait();
+    let err = err_t.join().unwrap_or_default();
+    match status {
+        Ok(s) if s.success() => {
             eprintln!("whisper: {} listened in {:.1} s", path.display(), t.elapsed().as_secs_f64());
             cached(path)
         }
-        Ok(o) => {
-            let err = String::from_utf8_lossy(&o.stderr);
+        _ => {
             let tail: Vec<&str> = err.lines().rev().take(4).collect();
             eprintln!("whisper: {} failed: {}", path.display(), tail.into_iter().rev().collect::<Vec<_>>().join(" | "));
-            None
-        }
-        Err(e) => {
-            eprintln!("whisper: couldn't run {}: {e}", py.display());
             None
         }
     }
 }
 
-fn set_listening(path: &Path, on: bool) {
+fn set_listening(path: &Path, state: Option<f32>) {
     let mut g = LISTENING.lock().unwrap_or_else(|e| e.into_inner());
-    let s = g.get_or_insert_with(HashSet::new);
-    if on {
-        s.insert(path.to_path_buf());
-    } else {
-        s.remove(path);
+    let s = g.get_or_insert_with(HashMap::new);
+    match state {
+        Some(x) => {
+            s.insert(path.to_path_buf(), x);
+        }
+        None => {
+            s.remove(path);
+        }
     }
 }

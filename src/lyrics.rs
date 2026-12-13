@@ -78,6 +78,11 @@ impl Lyrics {
     pub fn timed(&self) -> bool {
         !self.lines.is_empty()
     }
+
+    /// Placed by Trippin and saved into the song's tags.
+    pub fn saved(&self) -> bool {
+        self.source == "saved in the song"
+    }
 }
 
 /// What a file says about itself.
@@ -673,7 +678,7 @@ pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opti
 /// lyrics first without, then again once the song has been heard.
 pub fn for_song_opts(path: &Path, env: &[f32], fps: f64, online: bool, by_ear: bool) -> Result<Option<Lyrics>> {
     let base = for_song_base(path, env, fps, online)?;
-    if !by_ear || base.as_ref().is_some_and(|l| l.instrumental) {
+    if !by_ear || base.as_ref().is_some_and(|l| l.instrumental || l.saved()) {
         return Ok(base);
     }
     let Some(heard) = crate::whisper::heard(path) else {
@@ -689,6 +694,16 @@ fn for_song_base(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Opt
     // The tags first. Timed (LRC) tag lyrics win outright; plain ones are
     // kept as the fallback while LRCLIB is asked for times.
     let tag_lines = meta.tag_lyrics.as_deref().map(parse_lrc).unwrap_or_default();
+    if !tag_lines.is_empty() && meta.tag_lyrics.as_deref().is_some_and(|t| t.trim_start().starts_with(SAVED_MARK)) {
+        // Placed and saved by Trippin: as they are.
+        ly.source = "saved in the song".into();
+        ly.plain = tag_lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("
+");
+        ly.lines = tag_lines;
+        ly.placed = true;
+        ly.fits_file = true;
+        return Ok(Some(ly));
+    }
     if !tag_lines.is_empty() {
         ly.source = "tags (lines)".into();
         ly.plain = tag_lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("
@@ -1057,11 +1072,193 @@ pub fn with_ear(base: Option<Lyrics>, heard: &[crate::whisper::Heard]) -> Option
     }
 }
 
+// ---- saved back into the song ---------------------------------------------
+
+/// The first line of lyrics Trippin saved into a song's tags: read back,
+/// they're taken as placed (no alignment, no listening).
+pub const SAVED_MARK: &str = "[re:Trippin]";
+
+fn lrc_stamp(t: f64) -> String {
+    let cs = (t.max(0.0) * 100.0).round() as u64;
+    format!("{:02}:{:02}.{:02}", cs / 6000, (cs / 100) % 60, cs % 100)
+}
+
+/// Enhanced LRC (a stamp per line and per word), with a blank stamp where
+/// a line ends a second or more before the next starts.
+pub fn to_lrc(l: &Lyrics) -> String {
+    let mut s = format!("{SAVED_MARK}\n[by:{}]\n", l.source.replace([']', '\n'], " "));
+    let lines: Vec<&Line> = l.lines.iter().filter(|x| !x.text.trim().is_empty()).collect();
+    for (i, ln) in lines.iter().enumerate() {
+        s += &format!("[{}]", lrc_stamp(ln.t0));
+        if ln.words.is_empty() {
+            s += ln.text.trim();
+        } else {
+            let ws: Vec<String> = ln.words.iter().map(|w| format!("<{}>{}", lrc_stamp(w.t), w.text.trim())).collect();
+            s += &ws.join(" ");
+        }
+        s.push('\n');
+        if lines.get(i + 1).is_none_or(|n| n.t0 > ln.t1 + 1.0) {
+            s += &format!("[{}]\n", lrc_stamp(ln.t1));
+        }
+    }
+    s
+}
+
+/// Write `l` into the song's own lyrics tag (MP3 ID3v2 USLT, FLAC/Ogg
+/// LYRICS, M4A ©lyr) as enhanced LRC, touching nothing else: the rest of
+/// the tag (DJ software keeps cue points and beat grids there) and the
+/// audio stay as they are (MP3 frames byte for byte, `id3_set_lyrics`).
+pub fn save_to_song(path: &Path, l: &Lyrics) -> Result<()> {
+    use lofty::config::{ParseOptions, WriteOptions};
+    use lofty::file::AudioFile;
+    use std::io::Seek;
+    let lrc = to_lrc(l);
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let opts = ParseOptions::new().read_properties(false);
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    match ext.as_str() {
+        "mp3" => {
+            drop(f);
+            id3_set_lyrics(path, &lrc)?;
+        }
+        "flac" => {
+            let mut ff = lofty::flac::FlacFile::read_from(&mut f, opts)?;
+            if ff.vorbis_comments().is_none() {
+                ff.set_vorbis_comments(Default::default());
+            }
+            if let Some(vc) = ff.vorbis_comments_mut() {
+                let _ = vc.remove("LYRICS").count();
+                vc.insert("LYRICS".into(), lrc);
+            }
+            f.rewind()?;
+            ff.save_to(&mut f, WriteOptions::default())?;
+        }
+        "m4a" | "mp4" | "aac" | "alac" => {
+            use lofty::mp4::{Atom, AtomData, AtomIdent};
+            let mut mf = lofty::mp4::Mp4File::read_from(&mut f, opts)?;
+            if mf.ilst().is_none() {
+                mf.set_ilst(Default::default());
+            }
+            if let Some(ilst) = mf.ilst_mut() {
+                ilst.replace_atom(Atom::new(AtomIdent::Fourcc(*b"\xa9lyr"), AtomData::UTF8(lrc)));
+            }
+            f.rewind()?;
+            mf.save_to(&mut f, WriteOptions::default())?;
+        }
+        other => anyhow::bail!("can't write lyrics into .{other} files (MP3, FLAC and M4A only)"),
+    }
+    Ok(())
+}
+
+/// Put `lrc` in an MP3's ID3v2 tag as its only USLT frame, copying every
+/// other frame byte for byte (a library round trip re-encoded frames and
+/// dropped a 2.4-only TSOP from a 2.3 tag). In place when the tag's padding
+/// has room, else the file is rewritten through a temporary next to it.
+fn id3_set_lyrics(path: &Path, lrc: &str) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut head = [0u8; 10];
+    let has = f.read_exact(&mut head).is_ok() && &head[..3] == b"ID3";
+    let (ver, old_len) = if has {
+        anyhow::ensure!(matches!(head[3], 3 | 4), "ID3v2.{} tags aren't supported", head[3]);
+        // Unsynchronised or extended-header tags: don't guess.
+        anyhow::ensure!(head[5] & 0xC0 == 0, "this ID3 tag uses unsynchronisation or an extended header");
+        let ss = |b: &[u8]| ((b[0] as usize) << 21) | ((b[1] as usize) << 14) | ((b[2] as usize) << 7) | b[3] as usize;
+        (head[3], 10 + ss(&head[6..10]) + if head[5] & 0x10 != 0 { 10 } else { 0 })
+    } else {
+        (3, 0)
+    };
+    anyhow::ensure!(!has || head[5] & 0x10 == 0, "this ID3 tag has a footer");
+    let mut body = vec![0u8; old_len.saturating_sub(10)];
+    f.seek(SeekFrom::Start(if has { 10 } else { 0 }))?;
+    if has {
+        f.read_exact(&mut body)?;
+    }
+    // The frames, without any USLT.
+    let mut frames = Vec::with_capacity(body.len() + lrc.len() * 2 + 64);
+    let mut i = 0;
+    while i + 10 <= body.len() && body[i] != 0 {
+        let b = &body[i + 4..i + 8];
+        let size = if ver == 4 {
+            ((b[0] as usize) << 21) | ((b[1] as usize) << 14) | ((b[2] as usize) << 7) | b[3] as usize
+        } else {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize
+        };
+        let end = i + 10 + size;
+        anyhow::ensure!(end <= body.len(), "a frame runs past the ID3 tag");
+        if &body[i..i + 4] != b"USLT" {
+            frames.extend_from_slice(&body[i..end]);
+        }
+        i = end;
+    }
+    // USLT: encoding, "eng", empty description, the text.
+    let mut data = Vec::new();
+    if ver == 4 {
+        data.push(3); // UTF-8
+        data.extend_from_slice(b"eng\0");
+        data.extend_from_slice(lrc.as_bytes());
+    } else {
+        data.push(1); // UTF-16 with BOM (2.3 has no UTF-8)
+        data.extend_from_slice(b"eng\xff\xfe\0\0\xff\xfe");
+        for u in lrc.encode_utf16() {
+            data.extend_from_slice(&u.to_le_bytes());
+        }
+    }
+    let n = data.len() as u32;
+    let size = if ver == 4 { (n & 0x7f) | ((n >> 7) & 0x7f) << 8 | ((n >> 14) & 0x7f) << 16 | ((n >> 21) & 0x7f) << 24 } else { n };
+    frames.extend_from_slice(b"USLT");
+    frames.extend_from_slice(&size.to_be_bytes());
+    frames.extend_from_slice(&[0, 0]);
+    frames.extend_from_slice(&data);
+    let tag = |len: usize| {
+        let mut t = Vec::with_capacity(len + 10);
+        t.extend_from_slice(b"ID3");
+        t.extend_from_slice(&[ver, 0, if has { head[5] } else { 0 }]);
+        t.extend_from_slice(&[(len >> 21) as u8 & 0x7f, (len >> 14) as u8 & 0x7f, (len >> 7) as u8 & 0x7f, len as u8 & 0x7f]);
+        t.extend_from_slice(&frames);
+        t.resize(len + 10, 0);
+        t
+    };
+    if has && frames.len() + 10 <= old_len {
+        // Fits: the same tag length, the rest is padding.
+        let t = tag(old_len - 10);
+        f.seek(SeekFrom::Start(0))?;
+        f.write_all(&t)?;
+        f.flush()?;
+        return Ok(());
+    }
+    // Grow: write the new file beside it, then swap.
+    let t = tag(frames.len() + 4096);
+    let tmp = path.with_extension("mp3.trippin-tmp");
+    {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        out.write_all(&t)?;
+        f.seek(SeekFrom::Start(old_len as u64))?;
+        std::io::copy(&mut f, &mut out)?;
+        out.flush()?;
+    }
+    drop(f);
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 /// Forget the editor's lyrics, so they're looked up again (the by-ear
 /// setting changed).
 pub fn forget_editor() {
     if let Ok(mut g) = EDITOR.lock() {
         *g = None;
+    }
+}
+
+/// Forget one song's lyrics in the editor (they were just saved into it).
+pub fn forget_editor_song(path: &Path) {
+    if let Ok(mut g) = EDITOR.lock() {
+        if let Some(m) = g.as_mut() {
+            m.remove(path);
+        }
     }
 }
 
@@ -1118,6 +1315,59 @@ mod tests {
         let heard = said(&[("we", 20.0), ("could", 60.4), ("just", 60.8), ("run", 61.2), ("them", 61.6), ("red", 62.0), ("lights", 62.4)]);
         let (placed, _) = place_by_ear(&lines, &heard, true);
         assert!((placed[0].t0 - 60.0).abs() < 0.01, "{placed:?}");
+    }
+
+    #[test]
+    fn saved_lrc_reads_back_the_same_times() {
+        let ly = Lyrics { source: "x".into(), lines: vec![line(61.25, "we don't need"), line(70.0, "no education")], ..Default::default() };
+        let back = parse_lrc(&to_lrc(&ly));
+        let sung: Vec<&Line> = back.iter().filter(|l| !l.text.trim().is_empty()).collect();
+        assert_eq!(sung.len(), 2);
+        assert_eq!(sung[0].text, "we don't need");
+        assert!((sung[0].t0 - 61.25).abs() < 0.006 && (sung[0].words[2].t - 62.05).abs() < 0.006);
+        assert!(to_lrc(&ly).starts_with(SAVED_MARK));
+    }
+
+    #[test]
+    fn id3_lyrics_leave_every_other_frame_and_the_audio_alone() {
+        fn frame(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            let mut f = id.to_vec();
+            f.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            f.extend_from_slice(&[0, 0]);
+            f.extend_from_slice(data);
+            f
+        }
+        let mut frames = frame(b"TSOP", b"\x00Faithless");
+        frames.extend(frame(b"GEOB", b"\x00application/octet-stream\x00\x00Serato Markers2\x00\x01\x02\x03\xff"));
+        frames.extend(frame(b"USLT", b"\x00eng\x00old words"));
+        let pad = 16;
+        let len = frames.len() + pad;
+        let mut file = b"ID3\x03\x00\x00".to_vec();
+        file.extend_from_slice(&[(len >> 21) as u8 & 0x7f, (len >> 14) as u8 & 0x7f, (len >> 7) as u8 & 0x7f, len as u8 & 0x7f]);
+        file.extend_from_slice(&frames);
+        file.extend(std::iter::repeat_n(0u8, pad));
+        let audio: Vec<u8> = (0..5000u32).map(|i| (i * 7 % 251) as u8 | 1).collect();
+        file.extend_from_slice(&audio);
+        let dir = std::env::temp_dir().join(format!("trippin-id3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("t.mp3");
+        std::fs::write(&p, &file).unwrap();
+        // Grows (no room), then fits in place (shorter text).
+        id3_set_lyrics(&p, &"[re:Trippin]\n[00:01.00]long ".repeat(20)).unwrap();
+        id3_set_lyrics(&p, "[re:Trippin]\n[00:01.00]short").unwrap();
+        let out = std::fs::read(&p).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.ends_with(&audio), "audio changed");
+        let n = |b: &[u8]| (b[0] as usize) << 21 | (b[1] as usize) << 14 | (b[2] as usize) << 7 | b[3] as usize;
+        let body = &out[10..10 + n(&out[6..10])];
+        let keep = &frames[..frames.len() - frame(b"USLT", b"\x00eng\x00old words").len()];
+        assert_eq!(&body[..keep.len()], keep, "TSOP/GEOB not byte for byte");
+        let uslt = &body[keep.len()..];
+        assert_eq!(&uslt[..4], b"USLT");
+        let size = u32::from_be_bytes([uslt[4], uslt[5], uslt[6], uslt[7]]) as usize;
+        let text: Vec<u16> = uslt[10 + 10..10 + size].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16(&text).unwrap(), "[re:Trippin]\n[00:01.00]short");
+        assert!(body[keep.len() + 10 + size..].iter().all(|&b| b == 0), "one USLT, then padding");
     }
 
     #[test]
@@ -1275,7 +1525,7 @@ pub fn for_editor(path: &Path, online: bool, repaint: impl Fn() + Send + 'static
             // What's known at once, then (by ear) where it's really sung.
             let ear = crate::whisper::enabled();
             let first = song.is_some().then(|| for_song_opts(&p, &env, fps, online, false).ok().flatten()).flatten();
-            let skip_ear = first.as_ref().is_some_and(|l| l.instrumental);
+            let skip_ear = first.as_ref().is_some_and(|l| l.instrumental || l.saved());
             publish(first.clone());
             repaint();
             if ear && !skip_ear && song.is_some() {

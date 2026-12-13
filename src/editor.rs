@@ -37,7 +37,7 @@ pub struct Editor {
     /// Clip being dragged: (index, grab offset in global seconds).
     clip_drag: Option<(usize, f64)>,
     /// Lyrics being slid on a clip's lyric strip: (clip, grab x, shift at grab).
-    lyric_drag: Option<(usize, f32, f64)>,
+    lyric_drag: Option<(usize, f32, f64, bool)>,
     /// Pan by grabbing empty lane space: (grab x in px, scroll at grab).
     pan: Option<(f32, f64)>,
     /// Copied cue block, pasted at the playhead with Ctrl+V.
@@ -642,10 +642,17 @@ impl Editor {
                         }
                         ui.checkbox(ai_replace, "replace existing cues");
                         let busy = ai_job.lock().unwrap_or_else(|e| e.into_inner()).busy;
+                        // Lyrics still being placed by ear: the show would be built on
+                        // the old timings (or wait inside the build with no word why).
+                        let ear = doc_opt.as_ref().is_some_and(|d| d.clips.iter().any(|c| crate::whisper::listening(&c.song)));
+                        if ear {
+                            ui.colored_label(t::ACCENT, "Wait: the lyrics are still being placed by ear (see the lyric strip).");
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                        }
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
-                                    !busy && doc_opt.is_some(),
+                                    !busy && !ear && doc_opt.is_some(),
                                     egui::Button::new("Build cues"),
                                 )
                                 .on_hover_text(
@@ -1246,6 +1253,34 @@ const CUE_H: f32 = TRACK_H * TRACK_NAMES.len() as f32;
 const EDGE: f32 = 8.0;
 const EDGE_OUT: f32 = 5.0;
 
+/// The by-ear listen's progress along the top of a lyric strip (`pr` from
+/// `whisper::progress`: negative = waiting its turn, a sweeping segment).
+fn ear_bar(painter: &egui::Painter, vis: egui::Rect, pr: f32, time: f64) {
+    use egui::{Color32, Rect, pos2, vec2};
+    if vis.width() <= 0.0 {
+        return;
+    }
+    let bar = Rect::from_min_size(pos2(vis.left(), vis.top() - 4.0), vec2(vis.width(), 4.0));
+    painter.rect_filled(bar, 1.0, Color32::from_black_alpha(170));
+    if pr >= 0.0 {
+        painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pr.clamp(0.02, 1.0), 4.0)), 1.0, t::ACCENT);
+    } else {
+        let w = (bar.width() * 0.2).min(120.0);
+        let x = bar.left() + ((time * 0.4).fract() as f32) * (bar.width() - w).max(0.0);
+        painter.rect_filled(Rect::from_min_size(pos2(x, bar.top()), vec2(w, 4.0)), 1.0, t::ACCENT.gamma_multiply(0.6));
+    }
+}
+
+fn ear_label(pr: f32) -> String {
+    if pr < 0.0 {
+        "waiting to listen for the lyrics (another song first)…".into()
+    } else if pr < 0.4 {
+        format!("listening for the lyrics: separating the vocals {:.0}%", pr * 100.0)
+    } else {
+        format!("listening for the lyrics: hearing the words {:.0}%", pr * 100.0)
+    }
+}
+
 /// Which text lane a strip-space y lands on — the two text tracks are the
 /// last `TEXT_SLOTS` rows; anything higher clamps to lane 0.
 fn text_lane_at(y: f32, cue_lane_top: f32) -> u8 {
@@ -1292,7 +1327,7 @@ fn previewable(k: &CueKind) -> bool {
 /// time as it's sung (zooming in, alternating lanes so each word replaces
 /// the last). A line whose span already has text on that lane is skipped:
 /// the user's own cards win.
-fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], words: bool) {
+fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], words: bool, lane: u8) {
     use crate::text::{TextAnim, TextFx, TextPos, TextSpec, TextStyle};
     let Some(c) = doc.clips.get(ci).cloned() else { return };
     let sh = c.lyrics_shift_s;
@@ -1338,7 +1373,7 @@ fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], 
                     }),
                 });
             }
-        } else if !busy(doc, 1, b0, b1) {
+        } else if lines.len() == 1 || !busy(doc, lane, b0, b1) {
             new.push(Cue {
                 clip: ci,
                 beat: b0,
@@ -1347,7 +1382,7 @@ fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], 
                     text: ln.text.clone(),
                     style: TextStyle::Neon,
                     pos: TextPos::Bottom,
-                    lane: 1,
+                    lane,
                     anim: TextAnim::Fade,
                     fx: TextFx::None,
                     size: Some(0.8),
@@ -1414,7 +1449,7 @@ fn canvas(
     thumbs: &mut HashMap<String, egui::TextureHandle>,
     want_thumbs: &mut HashSet<String>,
     cmd: &mut Vec<UiCommand>,
-    lyric_drag: &mut Option<(usize, f32, f64)>,
+    lyric_drag: &mut Option<(usize, f32, f64, bool)>,
     lyrics_online: bool,
 ) {
     use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, pos2, vec2};
@@ -1674,8 +1709,16 @@ fn canvas(
             }
             crate::lyrics::EditorLyrics::None => {
                 let x = r.left().max(rect.left());
-                let msg = if crate::whisper::listening(&c.song) { "listening for the words…" } else { "no lyrics found" };
-                painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, msg, FontId::proportional(11.0), faint);
+                match crate::whisper::progress(&c.song) {
+                    Some(pr) => {
+                        ear_bar(&painter, lr.intersect(content), pr, ui.ctx().input(|i| i.time));
+                        painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, ear_label(pr), FontId::proportional(11.0), t::ACCENT);
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                    None => {
+                        painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, "no lyrics found", FontId::proportional(11.0), faint);
+                    }
+                }
             }
             crate::lyrics::EditorLyrics::Found(l) => {
                 let sh = c.lyrics_shift_s;
@@ -1742,15 +1785,16 @@ fn canvas(
                         );
                     }
                 }
-                if crate::whisper::listening(&c.song) {
+                if let Some(pr) = crate::whisper::progress(&c.song) {
+                    ear_bar(&painter, lr.intersect(content), pr, ui.ctx().input(|i| i.time));
                     painter.text(
                         pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
                         Align2::RIGHT_TOP,
-                        "listening for where the lyrics are sung…",
+                        ear_label(pr),
                         FontId::proportional(11.0),
                         t::ACCENT,
                     );
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
                 } else if !placed {
                     painter.text(
                         pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
@@ -1758,6 +1802,14 @@ fn canvas(
                         "lyrics not lined up: drag them into place",
                         FontId::proportional(11.0),
                         t::WARN,
+                    );
+                } else if l.saved() {
+                    painter.text(
+                        pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
+                        Align2::RIGHT_TOP,
+                        "lyrics saved in the song",
+                        FontId::proportional(11.0),
+                        faint,
                     );
                 } else if l.source.contains("by ear") {
                     let what = if l.source.contains("placed by ear") { "lyrics placed by ear" } else { "lyrics checked by ear" };
@@ -1868,7 +1920,7 @@ fn canvas(
             if p.y > clip_lane.bottom() - 3.0 - LYRIC_H
                 && matches!(lyr.get(i), Some(crate::lyrics::EditorLyrics::Found(_)))
             {
-                *lyric_drag = Some((i, p.x, doc.clips[i].lyrics_shift_s));
+                *lyric_drag = Some((i, p.x, doc.clips[i].lyrics_shift_s, false));
             } else {
                 *clip_drag = Some((i, t_at(p.x) - doc.clips[i].offset_s));
             }
@@ -1879,22 +1931,73 @@ fn canvas(
             *pan = Some((p.x, *scroll));
         }
     }
-    if let Some((i, x0, s0)) = *lyric_drag {
+    // Dragged along the strip, the lyrics slide; pulled down off it, the
+    // line under the press is carried, and dropped on a text track it
+    // becomes a text card at the time it's sung (Shift: word by word).
+    if let Some((i, x0, s0, carry)) = *lyric_drag {
+        let line = || {
+            let crate::lyrics::EditorLyrics::Found(l) = lyr.get(i)? else { return None };
+            let c = doc.clips.get(i)?;
+            let t = t_at(x0) - c.offset_s - s0;
+            let sung = |ln: &&crate::lyrics::Line| !ln.text.trim().is_empty();
+            l.lines.iter().filter(sung).rev().find(|ln| ln.t0 <= t + 0.05).or_else(|| l.lines.iter().find(sung)).cloned()
+        };
+        let text_top = cue_lane.top() + (TRACK_NAMES.len() - crate::text::TEXT_SLOTS) as f32 * TRACK_H;
+        let on_text = |p: egui::Pos2| cue_lane.contains(p) && p.y >= text_top;
         if ui.ctx().input(|i| i.pointer.any_down()) {
-            if let Some(p) = pointer()
-                && let Some(c) = doc.clips.get_mut(i)
-            {
-                let mut s = s0 + (p.x - x0) as f64 / pps_v;
-                if snap {
-                    s = (s * 20.0).round() / 20.0;
-                }
-                if (c.lyrics_shift_s - s).abs() > 1e-6 {
-                    c.lyrics_shift_s = s;
-                    *dirty = true;
+            if let Some(p) = pointer() {
+                if !carry && p.y > clip_lane.bottom() + 8.0 {
+                    // Leaving the strip: the slide so far is undone.
+                    if let Some(c) = doc.clips.get_mut(i)
+                        && c.lyrics_shift_s != s0
+                    {
+                        c.lyrics_shift_s = s0;
+                        *dirty = true;
+                    }
+                    *lyric_drag = Some((i, x0, s0, true));
+                } else if carry {
+                    let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("lyric_carry")));
+                    if on_text(p) {
+                        let lane = text_lane_at(p.y, cue_lane.top()) as usize;
+                        let y = text_top + lane as f32 * TRACK_H;
+                        fg.rect_stroke(
+                            Rect::from_min_max(pos2(content.left(), y), pos2(content.right(), y + TRACK_H)),
+                            0.0,
+                            Stroke::new(1.5, t::ACCENT),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(ln) = line() {
+                        let shift = ui.ctx().input(|i| i.modifiers.shift);
+                        let label = format!("{}{}", ln.text, if shift { "  (word by word)" } else { "" });
+                        let g = fg.layout_no_wrap(label, FontId::proportional(12.0), Color32::WHITE);
+                        let at = p + vec2(12.0, -18.0);
+                        fg.rect_filled(Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)), 3.0, Color32::from_black_alpha(200));
+                        fg.galley(at, g, Color32::WHITE);
+                    }
+                    ui.ctx().set_cursor_icon(if on_text(p) { egui::CursorIcon::Copy } else { egui::CursorIcon::NoDrop });
+                } else if let Some(c) = doc.clips.get_mut(i) {
+                    let mut s = s0 + (p.x - x0) as f64 / pps_v;
+                    if snap {
+                        s = (s * 20.0).round() / 20.0;
+                    }
+                    if (c.lyrics_shift_s - s).abs() > 1e-6 {
+                        c.lyrics_shift_s = s;
+                        *dirty = true;
+                    }
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
             }
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         } else {
+            if carry
+                && let Some(p) = pointer()
+                && on_text(p)
+                && let Some(ln) = line()
+            {
+                let words = ui.ctx().input(|i| i.modifiers.shift);
+                add_lyric_cues(doc, i, std::slice::from_ref(&ln), words, text_lane_at(p.y, cue_lane.top()));
+                *dirty = true;
+            }
             *lyric_drag = None;
         }
     }
@@ -2360,12 +2463,12 @@ fn canvas(
                 let short: String = ln.text.chars().take(28).collect();
                 let short = if short.len() < ln.text.len() { format!("{short}…") } else { short };
                 if ui.button(format!("show \"{short}\" on screen")).clicked() {
-                    add_lyric_cues(doc, i, std::slice::from_ref(ln), false);
+                    add_lyric_cues(doc, i, std::slice::from_ref(ln), false, 1);
                     *dirty = true;
                     ui.close();
                 }
                 if ui.button("show it word by word").clicked() {
-                    add_lyric_cues(doc, i, std::slice::from_ref(ln), true);
+                    add_lyric_cues(doc, i, std::slice::from_ref(ln), true, 1);
                     *dirty = true;
                     ui.close();
                 }
@@ -2375,9 +2478,30 @@ fn canvas(
                 .on_hover_text("a text card per sung line on the second text lane;\nlines that already have text there are left alone")
                 .clicked()
             {
-                add_lyric_cues(doc, i, &l.lines, false);
+                add_lyric_cues(doc, i, &l.lines, false, 1);
                 *dirty = true;
                 ui.close();
+            }
+            if !l.saved() || sh != 0.0 {
+                let r = ui.button("save these lyrics into the song file").on_hover_text(
+                    "writes the timed lyrics (as you see them here, any drag included) into the song's own
+                     lyrics tag, so next time they load at once without looking up or listening again.
+                     Only the lyrics tag changes: cue points, beat grids and the audio are left alone.",
+                );
+                if r.clicked() {
+                    let saved = crate::lyrics::shifted((**l).clone(), sh);
+                    match crate::lyrics::save_to_song(&c.song, &saved) {
+                        Ok(()) => {
+                            for cl in doc.clips.iter_mut().filter(|x| x.song == c.song) {
+                                cl.lyrics_shift_s = 0.0;
+                            }
+                            crate::lyrics::forget_editor_song(&c.song);
+                            *dirty = true;
+                        }
+                        Err(e) => eprintln!("lyrics: couldn't save into {}: {e:#}", c.song.display()),
+                    }
+                    ui.close();
+                }
             }
             if sh != 0.0 && ui.button("reset the lyric timing").clicked() {
                 doc.clips[i].lyrics_shift_s = 0.0;
@@ -2786,15 +2910,15 @@ mod tests {
             Line { t0: 4.0, t1: 6.0, text: "money for nothing".into(), words: vec![w(4.0, "money"), w(4.5, "for"), w(5.0, "nothing")] },
             Line { t0: 5.5, t1: 8.0, text: "chicks for free".into(), words: vec![] },
         ];
-        add_lyric_cues(&mut doc, 0, &lines, false);
+        add_lyric_cues(&mut doc, 0, &lines, false, 1);
         // Clip-local seconds + the 1 s shift, at 2 beats a second; the first
         // card is cut where the next line starts.
         let b: Vec<(f64, f64)> = doc.cues.iter().map(|c| (c.beat, c.beats)).collect();
         assert_eq!(b, vec![(10.0, 3.0), (13.0, 5.0)]);
         // Again: the lane is taken, nothing is doubled.
-        add_lyric_cues(&mut doc, 0, &lines, false);
+        add_lyric_cues(&mut doc, 0, &lines, false, 1);
         assert_eq!(doc.cues.len(), 2);
-        add_lyric_cues(&mut doc, 0, &lines[..1], true);
+        add_lyric_cues(&mut doc, 0, &lines[..1], true, 1);
         let words: Vec<String> = doc
             .cues
             .iter()

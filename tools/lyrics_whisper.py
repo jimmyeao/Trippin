@@ -19,6 +19,41 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
+# Progress for Trippin's editor: "PROGRESS <0..1>" lines on stdout. The
+# separation is the first 40%, the transcription the rest; both report
+# through tqdm, which is swapped for this counter.
+STAGE = [0.0, 0.4]
+
+
+def say(x):
+    print(f"PROGRESS {min(max(x, 0.0), 1.0):.3f}", flush=True)
+
+
+class Counter:
+    def __init__(self, iterable=None, total=None, **_):
+        self.it = iterable
+        self.total = total if total else (len(iterable) if iterable is not None and hasattr(iterable, "__len__") else 1)
+        self.n = 0
+
+    def __iter__(self):
+        for x in self.it:
+            yield x
+            self.update(1)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def update(self, n=1):
+        self.n += n
+        a, b = STAGE
+        say(a + (b - a) * min(1.0, self.n / max(self.total, 1)))
+
+    def close(self):
+        pass
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -34,6 +69,10 @@ def main():
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
 
+    import tqdm
+
+    tqdm.tqdm = Counter
+    say(0.0)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     sep = get_model("htdemucs")
     sep.to(dev).eval()
@@ -44,7 +83,7 @@ def main():
     ref = x.mean(0)
     mu, sd = ref.mean(), ref.std() + 1e-8
     with torch.no_grad():
-        out = apply_model(sep, ((x - mu) / sd)[None], device=dev, split=True, overlap=0.25, progress=False)[0]
+        out = apply_model(sep, ((x - mu) / sd)[None], device=dev, split=True, overlap=0.25, progress=True)[0]
     out = out * sd + mu
     v = out[sep.sources.index("vocals")].mean(0).cpu().numpy()
     del sep, out
@@ -52,6 +91,8 @@ def main():
         torch.cuda.empty_cache()
     v16 = librosa.resample(v, orig_sr=44100, target_sr=16000).astype(np.float32)
 
+    STAGE[0], STAGE[1] = 0.4, 1.0
+    say(0.4)
     model = whisper.load_model(a.model, device=dev)
     r = model.transcribe(
         v16,
@@ -61,7 +102,7 @@ def main():
         no_speech_threshold=0.5,
         compression_ratio_threshold=2.2,
         temperature=(0.0, 0.2, 0.4),
-        verbose=None,
+        verbose=False,
     )
     words = []
     for seg in r["segments"]:

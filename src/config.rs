@@ -1006,7 +1006,21 @@ impl Default for Settings {
 /// from the repo), otherwise the platform config dir (`%APPDATA%\Trippin`,
 /// `~/Library/Application Support/Trippin`, `~/.config/trippin`) so an
 /// installed copy can still save.
+///
+/// Decided once, as an absolute path: a file dialog (the editor's Open)
+/// moves the working directory, and a `./trippin.json` run then lost its
+/// packs (clips "missing", reinstalls not seen) and would have saved its
+/// settings into the real ones in the app data folder.
 fn path() -> PathBuf {
+    static P: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let p = path_uncached();
+        std::path::absolute(&p).unwrap_or(p)
+    })
+    .clone()
+}
+
+fn path_uncached() -> PathBuf {
     let local = PathBuf::from("trippin.json");
     if local.exists() {
         return local;

@@ -4793,13 +4793,18 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
     let t0 = std::time::Instant::now();
     // By ear when the setting is on (or TRIPPIN_WHISPER=1) and the helper is here.
     whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
-    if whisper::enabled() && whisper::cached(path).is_none() {
+    if whisper::enabled() && whisper::cached(path).is_none() && !lyrics::track_meta(path).tag_lyrics.is_some_and(|t| t.trim_start().starts_with(lyrics::SAVED_MARK)) {
         println!("listening (Whisper on the separated vocal)…");
     }
     let Some(ly) = lyrics::for_song(path, &env, fps, true)? else {
         println!("no lyrics found");
         return Ok(());
     };
+    // TRIPPIN_LYRICS_SAVE=1: write them into the file's lyrics tag (as the editor's menu does).
+    if std::env::var_os("TRIPPIN_LYRICS_SAVE").is_some() && !ly.saved() {
+        lyrics::save_to_song(path, &ly)?;
+        println!("saved into {}", path.display());
+    }
     println!(
         "source: {}  instrumental: {}  placed: {}  offset: {:+.2} s  prominence: {:.1}  ({} lines, {:.0} ms)",
         ly.source,
