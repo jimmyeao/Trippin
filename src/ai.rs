@@ -1226,9 +1226,12 @@ timed lyrics, use the web lookup's hook if you have it. Never more than four wor
   - the neon sign: while unity_neon_wall is on air, text is not an overlay; its words are \
 bent into neon tube on the sign itself (style, pos, anim, fx and size don't apply; each new \
 text replaces the sign's words and they stay until the next). With no text it spells the \
-artist and title. A strong home for the title or a sung hook in a held block: put the text \
-on a block whose scene is unity_neon_wall, once or twice a track at most, a few words at a \
-time (13 letters a line, 4 lines).\n\
+artist and title. The owner likes it: use it in every track that has text, 2-3 sign \
+moments a track, each a block whose scene is unity_neon_wall with the text on it: the title \
+(in the intro, or the first beats of a drop) and the hook's key words where they are sung \
+(\"seq\":\"sung\" works: each sung word replaces the last on the sign). Hold the block at \
+least 8 bars so the words have time to write in. A few words at a time (13 letters a line, \
+4 lines). These sign moments count toward the track's 3-6 text moments.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
 whole song, never where text is up, and never over a video scene (names starting \
