@@ -105,6 +105,10 @@ overlays.
   unit spacing and strobed).
 - **No beat-synced flashes in tunnels or flight scenes.** They read as
   "jerky".
+- **No distortion effects on video footage** (owner's rule): every `Fx`
+  but Off and Anamorphic (`Fx::distorts`) is dropped while a `video_*`
+  scene is on, at the render loop's uniform, whoever set it (Auto, a
+  show, the user); the AI prompt says so too.
 - **Video footage** (owner's verdicts on Club Nights 2): no camera zoom
   punch on the beat — it doesn't work on footage; react through the lights
   (glints, streaks) instead. No crowds moving in unison or arms raised
@@ -1167,6 +1171,20 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
   bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
   singer.
+- **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
+  `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
+  125.7 BPM for two and a half minutes, then rises to 130, so its
+  one-tempo grid (127.2) put cues up to 0.76 s off and the bar a beat
+  off (19% of detected beats on it). The map walks the detected beats
+  from the first one (period following steady runs only, within 5%),
+  votes its own bar, extends back to t = 0, and is kept only when it
+  lands on clearly more beats than the one-tempo line (The Reflex 92%
+  vs 19%; God Is a DJ, steady, 94% both: no map). Every beat<->seconds
+  conversion goes through `Clip::beat_at`/`time_at` (or the grid
+  functions); never `first_beat + beat * 60 / bpm` by hand. The grid
+  cache (`beatcache`, `map_v`) re-detects older entries once. A show
+  built before keeps its cues in beats: rebuild to place them on the map.
+  `--beats <file>` prints the map every 64 beats.
 - **Synced lyric stamps run early** (`lyrics::refine`): LRCLIB line
   times led the singing by 0.45-1.45 s on four of the owner's tracks
   (words showed "a second early"), even when the file's length matched

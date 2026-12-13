@@ -31,6 +31,9 @@ pub struct Song {
     pub bpm: f64,
     /// Seconds where the beat grid starts (the "one" nearest t=0).
     pub first_beat: f64,
+    /// Seconds of each grid beat from `first_beat` on when the tempo moves
+    /// (`beats::tempo_map`); empty: one tempo.
+    pub beat_times: Vec<f64>,
     /// Spectral-flux onset envelope, one value per `HOP` samples.
     pub onsets: Vec<f32>,
     pub onset_fps: f64,
@@ -59,6 +62,7 @@ pub fn load(path: &Path) -> Result<Song> {
     let (onsets, bass) = onset_envelope(&mono, sr);
     let (mut bpm, first_beat) = estimate_bpm(&onsets, fps as f32).unwrap_or((120.0, 0.0));
     let mut first_beat = align_downbeat(&bass, fps, bpm, first_beat);
+    let mut beat_times = Vec::new();
     // Beat This! when its model is on hand: a regressed tempo (the
     // autocorrelation is often 0.1-0.3 BPM off — most of a beat of drift by
     // the end of a track) and real downbeats for the bar phase. Weak
@@ -72,6 +76,12 @@ pub fn load(path: &Path) -> Result<Song> {
                 } else {
                     align_downbeat(&bass, fps, g.bpm, g.first_downbeat)
                 };
+                // A beat map votes its own bar (the one-tempo line through a
+                // drifting song can't place it: The Reflex's was a beat off).
+                if g.beat_times.len() >= 2 {
+                    beat_times = g.beat_times.clone();
+                    first_beat = beat_times[0];
+                }
             }
             Err(e) => eprintln!("beat tracking failed for {}: {e:#}", path.display()),
         }
@@ -91,6 +101,7 @@ pub fn load(path: &Path) -> Result<Song> {
         duration,
         bpm,
         first_beat,
+        beat_times,
         onsets,
         onset_fps: fps,
         overview,

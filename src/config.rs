@@ -389,6 +389,13 @@ pub enum Fx {
 }
 
 impl Fx {
+    /// Bends or breaks up the picture (everything but Off and the
+    /// anamorphic streaks). Never over video footage (`video_*` scenes):
+    /// the owner's rule.
+    pub fn distorts(self) -> bool {
+        !matches!(self, Fx::Off | Fx::Anamorphic)
+    }
+
     pub const ALL: [Fx; 14] = [
         Fx::Off,
         Fx::MirrorX,

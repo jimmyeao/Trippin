@@ -578,10 +578,11 @@ impl Editor {
                 match res {
                     Ok(crate::ai::ShowBuild { cues, grids, note }) => {
                         if let Some(doc) = doc_opt.as_mut() {
-                            for (i, bpm, first_beat) in grids {
+                            for (i, bpm, first_beat, times) in grids {
                                 if let Some(c) = doc.clips.get_mut(i) {
                                     c.bpm = bpm;
                                     c.first_beat = first_beat;
+                                    c.beat_times = times;
                                 }
                             }
                             if *ai_replace {
@@ -594,6 +595,9 @@ impl Editor {
                             *dirty = true;
                         }
                         *message = format!("AI: {note}");
+                        // Done: back to the timeline (a failure keeps the
+                        // builder open to show it).
+                        *ai_open = false;
                     }
                     Err(e) => *message = format!("AI failed: {e}"),
                 }
@@ -1755,7 +1759,7 @@ fn canvas(
         }
         let mut b = 0u32;
         loop {
-            let lt = c.first_beat + b as f64 * spb;
+            let lt = c.time_at(b as f64);
             if lt >= c.duration_s {
                 break;
             }
@@ -1935,23 +1939,19 @@ fn canvas(
 
 
     // Clip timing constants, copied out so cue iteration can be mutable.
-    let clip_ts: Vec<(f64, f64, f64)> = doc
+    let clip_ts: Vec<(f64, f64, f64, Vec<f64>)> = doc
         .clips
         .iter()
-        .map(|c| (c.offset_s, c.first_beat, c.bpm))
+        .map(|c| (c.offset_s, c.first_beat, c.bpm, c.beat_times.clone()))
         .collect();
-    let cue_gt = |c: &Cue| -> f64 {
+    let at = |c: usize, beat: f64| -> f64 {
         clip_ts
-            .get(c.clip)
-            .map(|&(o, fb, bpm)| o + fb + c.beat * 60.0 / bpm)
+            .get(c)
+            .map(|(o, fb, bpm, ts)| o + crate::timeline::grid_time(*bpm, *fb, ts, beat))
             .unwrap_or(f64::MAX)
     };
-    let cue_ge = |c: &Cue| -> f64 {
-        clip_ts
-            .get(c.clip)
-            .map(|&(o, fb, bpm)| o + fb + (c.beat + c.beats.max(0.0)) * 60.0 / bpm)
-            .unwrap_or(f64::MAX)
-    };
+    let cue_gt = |c: &Cue| -> f64 { at(c.clip, c.beat) };
+    let cue_ge = |c: &Cue| -> f64 { at(c.clip, c.beat + c.beats.max(0.0)) };
 
     // A block's visible span ends where the next block on its track starts —
     // a covering block occludes its tail. AI shows emit scene cues that all
@@ -2743,6 +2743,7 @@ mod tests {
             onset_fps: 0.0,
             overview: vec![],
             lyrics_shift_s: 1.0,
+            beat_times: Vec::new(),
         };
         let mut doc = Timeline::default();
         doc.clips.push(clip);

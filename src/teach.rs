@@ -72,13 +72,13 @@ pub fn example_text(tl: &Timeline, online: bool) -> Result<String> {
     let mut out = String::new();
     for (ci, clip) in tl.clips.iter().enumerate() {
         let song = crate::song::load(&clip.song)?;
-        let a = crate::ai::analyze_song(ci, &song, clip.bpm, clip.first_beat);
+        let a = crate::ai::analyze_song(ci, &song, clip.bpm, clip.first_beat, &clip.beat_times);
         let (env, fps) = crate::ai::vocal_curve(&song);
         let ly = crate::lyrics::for_song(&clip.song, &env, fps, online)
             .ok()
             .flatten()
             .map(|l| crate::lyrics::shifted(l, clip.lyrics_shift_s));
-        let beat_of = |t: f64| (t - clip.first_beat) * clip.bpm / 60.0;
+        let beat_of = |t: f64| clip.beat_at(t);
         let _ = writeln!(out, "SHOW \"{}\" ({:.0} BPM, {} bars)", clip.name, clip.bpm, a.bars);
         let mut cues: Vec<_> = tl.cues.iter().filter(|c| c.clip == ci).collect();
         cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));

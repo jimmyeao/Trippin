@@ -273,13 +273,136 @@ fn regress(pts: &[(f64, f64, f64)]) -> Option<(f64, f64)> {
 
 /// A constant-tempo grid: seconds per beat and the time of a downbeat (the
 /// earliest at or after t = 0).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Grid {
     pub bpm: f64,
     pub first_downbeat: f64,
     /// How strongly the downbeats agreed on the bar phase (0.25 = no
     /// agreement among four phases, 1 = unanimous).
     pub phase_agreement: f32,
+    /// Song seconds of every grid beat from `first_downbeat` on, when the
+    /// tempo moves (`tempo_map`); empty when one tempo fits.
+    pub beat_times: Vec<f64>,
+}
+
+/// A grid beat may sit this far (seconds) off the one-tempo line before the
+/// song gets a beat map: about a 32nd note at 128 BPM.
+const MAP_SLACK_S: f64 = 0.06;
+
+/// The beat-by-beat grid of a song whose tempo moves (live drums, a
+/// speed-up: The Reflex runs 125.7 BPM for two and a half minutes, then
+/// rises to 130, so its one-tempo grid of 127.2 was a second out by the
+/// middle). Walks on from the grid's first downbeat one beat at a time,
+/// onto the detected beat near each prediction (the period following them
+/// slowly, within 10% of the grid's), coasting on the period where none
+/// is, then eases out the jitter. One step is always one beat, so the bar
+/// phase holds. Empty when the one-tempo grid is never more than
+/// `MAP_SLACK_S` off.
+pub fn tempo_map(beats: &[Beat], g: &Grid, dur: f64) -> Vec<f64> {
+    let p0 = 60.0 / g.bpm;
+    let conf: Vec<&Beat> = beats.iter().filter(|b| b.conf >= CONF_MIN).collect();
+    let det: Vec<f64> = conf.iter().map(|b| b.t as f64).collect();
+    if det.len() < 16 || !(p0 > 0.0) || dur <= 0.0 {
+        return Vec::new();
+    }
+    let nearest_i = |t: f64| -> usize {
+        let i = det.partition_point(|&x| x < t);
+        if i == 0 {
+            0
+        } else if i == det.len() || (det[i - 1] - t).abs() < (det[i] - t).abs() {
+            i - 1
+        } else {
+            i
+        }
+    };
+    // Walk on from the first detected beat (the one-tempo line through a
+    // drifting song can be beats off at its ends, so it can't place the
+    // start). The period only follows a steady run (this beat and the last
+    // two on a detected beat): a breakdown's scattered hits pulled it 2%
+    // slow on God Is a DJ and slipped the grid a beat and a half.
+    let mut times = vec![det[0]];
+    let mut hit: Vec<Option<usize>> = vec![Some(0)];
+    let (mut t, mut p, mut run) = (det[0], p0, 0);
+    while t < dur + p0 {
+        let pred = t + p;
+        let i = nearest_i(pred);
+        let next = if (det[i] - pred).abs() < 0.15 * p {
+            run += 1;
+            if run >= 3 {
+                p = (p + 0.1 * ((det[i] - t) - p)).clamp(0.95 * p0, 1.05 * p0);
+            }
+            hit.push(Some(i));
+            det[i]
+        } else {
+            run = 0;
+            hit.push(None);
+            pred
+        };
+        times.push(next);
+        t = next;
+    }
+    // The bar: detected downbeats on map beats vote for their index mod 4.
+    let mut votes = [0.0f32; 4];
+    for (k, h) in hit.iter().enumerate() {
+        if let Some(i) = h {
+            if conf[*i].down {
+                votes[k % 4] += conf[*i].conf;
+            }
+        }
+    }
+    let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    if std::env::var("TRIPPIN_BEATS_DEBUG").is_ok() {
+        eprintln!("tempo map bar votes {votes:?}, first beat {:.3}", times[0]);
+    }
+    // Back to the start of the song at the opening spacing, then from the
+    // first downbeat on (beat 0 is the one nearest t = 0, as on a grid).
+    let p_in = (times[1] - times[0]).max(1e-3);
+    let mut pre = 0usize;
+    while times[0] - p_in >= 0.0 {
+        times.insert(0, times[0] - p_in);
+        pre += 1;
+    }
+    let drop = (phase + pre) % 4;
+    times.drain(..drop.min(times.len()));
+    if times.len() < 16 {
+        return Vec::new();
+    }
+    // Ease out the jitter: each beat onto the line through the 13 around it.
+    let n = times.len();
+    let smooth: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(6), (i + 6).min(n - 1));
+            let pts: Vec<(f64, f64)> = (a..=b).map(|k| (k as f64, times[k])).collect();
+            let m = pts.len() as f64;
+            let (sx, sy) = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+            let (mx, my) = (sx / m, sy / m);
+            let (sxy, sxx) = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + (p.0 - mx) * (p.1 - my), s.1 + (p.0 - mx) * (p.0 - mx)));
+            let slope = if sxx > 0.0 { sxy / sxx } else { p0 };
+            my + slope * (i as f64 - mx)
+        })
+        .collect();
+    let on_line = |d: f64| g.first_downbeat + ((d - g.first_downbeat) / p0).round() * p0;
+    let off = smooth.iter().filter(|&&x| x <= dur).map(|&x| (x - on_line(x)).abs()).fold(0.0, f64::max);
+    if off < MAP_SLACK_S {
+        return Vec::new();
+    }
+    // Only a map that lands on clearly more of the detected beats than the
+    // one-tempo grid does.
+    let hits = |near: &dyn Fn(f64) -> f64| det.iter().filter(|&&d| (near(d) - d).abs() < 0.07).count() as f64 / det.len() as f64;
+    let on_map = |d: f64| {
+        let i = smooth.partition_point(|&x| x < d);
+        let a = if i > 0 { smooth[i - 1] } else { f64::MAX };
+        let b = smooth.get(i).copied().unwrap_or(f64::MAX);
+        if (a - d).abs() < (b - d).abs() { a } else { b }
+    };
+    let (line, map) = (hits(&on_line), hits(&on_map));
+    if std::env::var("TRIPPIN_BEATS_DEBUG").is_ok() {
+        eprintln!("tempo map: {:.0}% of beats on it, {:.0}% on the one-tempo grid, {off:.2}s apart at most", map * 100.0, line * 100.0);
+    }
+    if map < line + 0.05 {
+        return Vec::new();
+    }
+    smooth
 }
 
 /// Fit one tempo + bar phase to detected beats (BeatDis `fit_constant`):
@@ -419,6 +542,7 @@ pub fn fit_grid(beats: &[Beat], max_bpm: f64) -> Option<Grid> {
         bpm: 60.0 / period,
         first_downbeat: t0,
         phase_agreement,
+        beat_times: Vec::new(),
     })
 }
 
@@ -430,18 +554,25 @@ pub fn song_grid(path: &Path, mono: &[f32], sr: u32, max_bpm: f64) -> Result<Gri
     if let Some(k) = &key {
         if let Ok(t) = std::fs::read_to_string(cache.join(format!("{k}.json"))) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
-                if let (Some(bpm), Some(t0), Some(a)) = (
+                // Entries from before beat maps (no "map_v") are detected again.
+                if let (Some(bpm), Some(t0), Some(a), Some(_)) = (
                     v["bpm"].as_f64(),
                     v["first_downbeat"].as_f64(),
                     v["phase_agreement"].as_f64(),
+                    v["map_v"].as_u64(),
                 ) {
                     // Grids cached before the double-tempo line read slow
                     // tracks at half tempo; a downbeat is still a downbeat.
                     let bpm = if bpm < max_bpm / 2.0 { bpm * 2.0 } else { bpm };
+                    let beat_times = v["map"]
+                        .as_array()
+                        .map(|m| m.iter().filter_map(|x| x.as_f64()).collect())
+                        .unwrap_or_default();
                     return Ok(Grid {
                         bpm,
                         first_downbeat: t0,
                         phase_agreement: a as f32,
+                        beat_times,
                     });
                 }
             }
@@ -449,7 +580,8 @@ pub fn song_grid(path: &Path, mono: &[f32], sr: u32, max_bpm: f64) -> Result<Gri
     }
     let mut tr = Tracker::load()?;
     let beats = tr.detect(mono, sr)?;
-    let g = fit_grid(&beats, max_bpm).ok_or_else(|| anyhow!("too few confident beats"))?;
+    let mut g = fit_grid(&beats, max_bpm).ok_or_else(|| anyhow!("too few confident beats"))?;
+    g.beat_times = tempo_map(&beats, &g, mono.len() as f64 / sr.max(1) as f64);
     if let Some(k) = key {
         let _ = std::fs::create_dir_all(&cache);
         let _ = std::fs::write(
@@ -458,6 +590,8 @@ pub fn song_grid(path: &Path, mono: &[f32], sr: u32, max_bpm: f64) -> Result<Gri
                 "bpm": g.bpm,
                 "first_downbeat": g.first_downbeat,
                 "phase_agreement": g.phase_agreement,
+                "map_v": 1,
+                "map": g.beat_times.iter().map(|t| (t * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
             })
             .to_string(),
         );
@@ -483,6 +617,45 @@ fn cache_key(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Beats speeding up from 125 to 130 BPM over 4 minutes (with a little
+    /// jitter and a 16-beat drumless gap), downbeat every 4.
+    fn drifting(from: f64, to: f64, secs: f64) -> Vec<Beat> {
+        let (mut t, mut k, mut v) = (0.5f64, 0usize, Vec::new());
+        while t < secs {
+            let bpm = from + (to - from) * t / secs;
+            let gap = (200..216).contains(&k);
+            if !gap {
+                let j = 0.004 * (((k * 7919) % 11) as f64 / 11.0 - 0.5);
+                v.push(Beat { t: (t + j) as f32, conf: 0.9, down: k % 4 == 0 });
+            }
+            t += 60.0 / bpm;
+            k += 1;
+        }
+        v
+    }
+
+    #[test]
+    fn tempo_map_follows_a_moving_tempo() {
+        let beats = drifting(125.0, 130.0, 240.0);
+        let mut g = fit_grid(&beats, 150.0).unwrap();
+        g.beat_times = tempo_map(&beats, &g, 240.0);
+        assert!(!g.beat_times.is_empty(), "a moving tempo gets a map");
+        // Every detected beat sits on a map beat, the bar on the downbeats.
+        let conf: Vec<f64> = beats.iter().map(|b| b.t as f64).collect();
+        for (i, b) in beats.iter().enumerate() {
+            let k = g.beat_times.iter().position(|&x| (x - b.t as f64).abs() < 0.03);
+            let k = k.unwrap_or_else(|| panic!("beat {i} at {} off the map", b.t));
+            if b.down {
+                assert_eq!(k % 4, 0, "downbeat at {} on map beat {k}", b.t);
+            }
+        }
+        assert!(conf.len() > 400);
+        // A steady track keeps its one tempo.
+        let steady = drifting(128.0, 128.0, 240.0);
+        let g = fit_grid(&steady, 150.0).unwrap();
+        assert!(tempo_map(&steady, &g, 240.0).is_empty());
+    }
 
     /// 124 BPM, downbeats on beats 2, 6, 10… (bar phase 2), a beatless
     /// low-confidence intro with double-time junk, one drum-roll "downbeat"
@@ -651,6 +824,22 @@ pub fn beat_test(path: &Path) -> Result<()> {
                 g.phase_agreement * 100.0,
                 shift.rem_euclid(4)
             );
+            let map = tempo_map(&beats, &g, song.duration);
+            if map.is_empty() {
+                println!("one tempo fits (no beat map)");
+            } else {
+                let p0 = 60.0 / g.bpm;
+                let mut k = 0;
+                while k + 64 < map.len() {
+                    println!(
+                        "  beat {k:>4} at {:>6.1}s: {:>6.2} BPM, {:+.2}s from the one-tempo grid's nearest beat",
+                        map[k],
+                        64.0 * 60.0 / (map[k + 64] - map[k]),
+                        map[k] - (g.first_downbeat + ((map[k] - g.first_downbeat) / p0).round() * p0)
+                    );
+                    k += 64;
+                }
+            }
         }
         None => println!("beat-this grid: too few confident beats"),
     }

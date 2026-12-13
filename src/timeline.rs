@@ -40,6 +40,44 @@ pub struct Clip {
     /// up by hand); any shift counts as placed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub lyrics_shift_s: f64,
+    /// Song seconds of each grid beat from `first_beat` on, for a song
+    /// whose tempo moves (`beats::tempo_map`); empty: one tempo, `bpm`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_times: Vec<f64>,
+}
+
+/// Beat -> song seconds on a grid: the beat map when there is one (beat k
+/// at `times[k]`, straight between, the end beats' spacing carried on past
+/// either end), else `first_beat + beat * 60 / bpm`.
+pub fn grid_time(bpm: f64, first_beat: f64, times: &[f64], beat: f64) -> f64 {
+    let n = times.len();
+    if n < 2 {
+        return first_beat + beat * 60.0 / bpm;
+    }
+    if beat <= 0.0 {
+        return times[0] + beat * (times[1] - times[0]);
+    }
+    let k = beat.floor() as usize;
+    if k >= n - 1 {
+        return times[n - 1] + (beat - (n - 1) as f64) * (times[n - 1] - times[n - 2]);
+    }
+    times[k] + (beat - k as f64) * (times[k + 1] - times[k])
+}
+
+/// Song seconds -> beat on a grid (`grid_time`'s inverse).
+pub fn grid_beat(bpm: f64, first_beat: f64, times: &[f64], t: f64) -> f64 {
+    let n = times.len();
+    if n < 2 {
+        return (t - first_beat) * bpm / 60.0;
+    }
+    if t <= times[0] {
+        return (t - times[0]) / (times[1] - times[0]);
+    }
+    if t >= times[n - 1] {
+        return (n - 1) as f64 + (t - times[n - 1]) / (times[n - 1] - times[n - 2]);
+    }
+    let k = times.partition_point(|&x| x <= t) - 1;
+    k as f64 + (t - times[k]) / (times[k + 1] - times[k])
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -59,19 +97,17 @@ impl Clip {
             onset_fps: song.onset_fps,
             overview: song.overview.clone(),
             lyrics_shift_s: 0.0,
+            beat_times: song.beat_times.clone(),
         }
     }
 
-    pub fn beats_per_sec(&self) -> f64 {
-        self.bpm / 60.0
-    }
     /// Clip-local seconds → beat position (beat 0 = first_beat).
     pub fn beat_at(&self, local_s: f64) -> f64 {
-        (local_s - self.first_beat) * self.beats_per_sec()
+        grid_beat(self.bpm, self.first_beat, &self.beat_times, local_s)
     }
     /// Beat position → clip-local seconds.
     pub fn time_at(&self, beat: f64) -> f64 {
-        self.first_beat + beat / self.beats_per_sec()
+        grid_time(self.bpm, self.first_beat, &self.beat_times, beat)
     }
     /// Cue beat → global timeline seconds.
     pub fn cue_time(&self, beat: f64) -> f64 {
@@ -517,17 +553,11 @@ impl Timeline {
     pub fn sort_cues(&mut self) {
         // Global time needs clip offsets — copy them out so the sort
         // doesn't borrow `self` while sorting `self.cues`.
-        let offs: Vec<(f64, f64, f64)> = self
-            .clips
-            .iter()
-            .map(|c| (c.offset_s, c.first_beat, c.bpm))
-            .collect();
-        let t_of = |c: &Cue| -> f64 {
-            offs.get(c.clip)
-                .map(|&(o, fb, bpm)| o + fb + c.beat * 60.0 / bpm)
-                .unwrap_or(f64::MAX)
-        };
-        self.cues.sort_by(|a, b| t_of(a).total_cmp(&t_of(b)));
+        let mut cues = std::mem::take(&mut self.cues);
+        let clips = &self.clips;
+        let t_of = |c: &Cue| -> f64 { clips.get(c.clip).map_or(f64::MAX, |k| k.cue_time(c.beat)) };
+        cues.sort_by(|a, b| t_of(a).total_cmp(&t_of(b)));
+        self.cues = cues;
     }
 
     /// Cues whose global time lies in (after_s, up_to_s].
@@ -545,7 +575,7 @@ impl Timeline {
     /// Global end time of a cue block (start + beats→seconds in its clip).
     pub fn cue_end_s(&self, cue: &Cue) -> Option<f64> {
         let c = self.clips.get(cue.clip)?;
-        Some(c.offset_s + c.first_beat + (cue.beat + cue.beats.max(0.0)) * 60.0 / c.bpm)
+        Some(c.cue_time(cue.beat + cue.beats.max(0.0)))
     }
 
     /// Everything the playhead crosses in (after_s, up_to_s], ordered: cue
@@ -696,6 +726,7 @@ impl Timeline {
                     onset_fps: doc.onset_fps.take().unwrap_or(0.0),
                     overview: doc.overview.take().unwrap_or_default(),
                     lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
                 });
             }
         }
@@ -1191,6 +1222,7 @@ mod tests {
             onset_fps: 0.0,
             overview: vec![],
             lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
         });
         let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
         tl.cues = vec![
@@ -1228,6 +1260,7 @@ mod tests {
             onset_fps: 0.0,
             overview: Vec::new(),
             lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
         }
     }
 
@@ -1395,6 +1428,19 @@ mod tests {
             name: name.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn beat_map_round_trip() {
+        let times: Vec<f64> = (0..100).map(|k| 1.0 + k as f64 * 0.5 + (k * k) as f64 * 0.0005).collect();
+        for b in [-2.5, 0.0, 0.25, 7.5, 50.0, 98.9, 99.0, 104.0] {
+            let t = grid_time(120.0, 1.0, &times, b);
+            assert!((grid_beat(120.0, 1.0, &times, t) - b).abs() < 1e-9, "beat {b}");
+        }
+        assert_eq!(grid_time(120.0, 1.0, &times, 10.0), times[10]);
+        // No map: the one-tempo line.
+        assert_eq!(grid_time(120.0, 1.0, &[], 4.0), 3.0);
+        assert_eq!(grid_beat(120.0, 1.0, &[], 3.0), 4.0);
     }
 
     #[test]

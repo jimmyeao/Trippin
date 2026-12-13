@@ -2105,7 +2105,11 @@ fn render_loop(
             flash: if s.photo_safe { 0.0 } else { dir.flash },
             flow: flow as f32,
             master: master * strobe_gate,
-            fx: if s.fx_auto { fx_current } else { s.fx }.index(),
+            fx: {
+                // No distortion over video footage, whoever asked for it.
+                let fx = if s.fx_auto { fx_current } else { s.fx };
+                if fx.distorts() && r.scene_name(dir.scene).starts_with("video_") { Fx::Off } else { fx }.index()
+            },
             fx_amt: s.fx_amt,
             spectrum,
             waveform,
@@ -4189,7 +4193,7 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
         conf.model,
         song.name,
         song.bpm,
-        (song.duration - song.first_beat) * song.bpm / 60.0
+        timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
     );
     let ai::ShowBuild { cues, note, .. } = ai::build_show(&[clip], &scenes, &routines, &conf)?;
     println!("{note}");
@@ -4696,7 +4700,7 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
         ly.lines.len(),
         t0.elapsed().as_secs_f64() * 1000.0
     );
-    let bar = |t: f64| (t - song.first_beat) * song.bpm / 60.0 / 4.0;
+    let bar = |t: f64| timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, t) / 4.0;
     // The fine timing after it's applied: should be about 0 (`lyrics::refine`).
     if !ly.lines.is_empty() {
         println!("left over after the fine timing: {:?} s", lyrics::refine(&ly.lines, &env, fps, 0.0, 0.0));

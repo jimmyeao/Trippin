@@ -197,6 +197,8 @@ pub struct ClipAnalysis {
     pub beat_onsets: Vec<f32>,
     /// Seconds into the file of beat 0 (the grid the bars count on).
     pub first_beat: f64,
+    /// The beat map when the tempo moves (`Clip::beat_times`).
+    pub beat_times: Vec<f64>,
     /// Sung words placed on this file (beat from the clip's beat 0, word),
     /// from its lyrics when they line up: text cues with "seq":"sung".
     pub words: Vec<(f64, String)>,
@@ -218,13 +220,14 @@ pub fn analyze_song(
     song: &crate::song::Song,
     bpm: f64,
     first_beat: f64,
+    times: &[f64],
 ) -> ClipAnalysis {
     let (rms, mid_share, air_share, mid_flat) = band_frames(&song.mono, song.sr);
     let vocal = vocal_envelope(&rms, &mid_share, &mid_flat);
-    let beats = ((song.duration - first_beat).max(0.0)) * bpm / 60.0;
+    let beats = crate::timeline::grid_beat(bpm, first_beat, times, song.duration).max(0.0);
     let bars = (beats / 4.0).ceil() as usize;
-    let hop_at_beat =
-        |b: f64| ((first_beat + b * 60.0 / bpm) * song.sr as f64 / HOP as f64) as usize;
+    let time_of = |b: f64| crate::timeline::grid_time(bpm, first_beat, times, b);
+    let hop_at_beat = |b: f64| (time_of(b) * song.sr as f64 / HOP as f64).max(0.0) as usize;
 
     let mut energy = vec![0.0f32; bars];
     let mut onsets = vec![0.0f32; bars];
@@ -253,8 +256,9 @@ pub fn analyze_song(
     norm_inplace(&mut onsets);
     norm_inplace(&mut voc);
     let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids);
-    a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, first_beat, bpm, beats);
+    a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
     a.first_beat = first_beat;
+    a.beat_times = times.to_vec();
     a
 }
 
@@ -262,7 +266,7 @@ pub fn analyze_song(
 /// missing): energy from the ~1600-point overview, onsets from the stored
 /// envelope. Vocal/air can't be recovered — reported as silence.
 pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
-    let beats = ((c.duration_s - c.first_beat).max(0.0)) * c.bpm / 60.0;
+    let beats = c.beat_at(c.duration_s).max(0.0);
     let bars = (beats / 4.0).ceil() as usize;
     let mut energy = vec![0.0f32; bars];
     let mut onsets = vec![0.0f32; bars];
@@ -274,9 +278,9 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         if f1 > f0 {
             energy[bar] = mean(&c.overview[f0..f1.min(c.overview.len())]);
         }
-        let h0 = (c.first_beat + bar as f64 * 4.0 * 60.0 / c.bpm) * c.onset_fps;
-        let h1 = (c.first_beat + (bar as f64 + 1.0) * 4.0 * 60.0 / c.bpm) * c.onset_fps;
-        let (h0, h1) = (h0 as usize, (h1 as usize).min(c.onsets.len()));
+        let h0 = c.time_at(bar as f64 * 4.0) * c.onset_fps;
+        let h1 = c.time_at((bar as f64 + 1.0) * 4.0) * c.onset_fps;
+        let (h0, h1) = (h0.max(0.0) as usize, (h1.max(0.0) as usize).min(c.onsets.len()));
         if h1 > h0 {
             onsets[bar] = c.onsets[h0..h1].iter().filter(|&&v| v > on_floor).count() as f32
                 / (h1 - h0) as f32;
@@ -284,7 +288,7 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
     }
     norm_inplace(&mut energy);
     norm_inplace(&mut onsets);
-    finish_analysis(
+    let mut a = finish_analysis(
         clip,
         &c.name,
         c.bpm,
@@ -294,7 +298,10 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         vec![0.0; bars],
         vec![0.0; bars],
         vec![0.0; bars],
-    )
+    );
+    a.first_beat = c.first_beat;
+    a.beat_times = c.beat_times.clone();
+    a
 }
 
 /// One FFT pass per HOP: RMS plus band shares and mid-band spectral flatness
@@ -385,12 +392,12 @@ fn onset_floor(env: &[f32]) -> f32 {
 }
 
 /// Fraction of onset-envelope hops above `floor` in each beat.
-fn beat_density(env: &[f32], floor: f32, fps: f64, first_beat: f64, bpm: f64, beats: f64) -> Vec<f32> {
+fn beat_density(env: &[f32], floor: f32, fps: f64, time_of: &dyn Fn(f64) -> f64, beats: f64) -> Vec<f32> {
     let n = beats.ceil().max(0.0) as usize;
     (0..n)
         .map(|b| {
-            let h0 = ((first_beat + b as f64 * 60.0 / bpm) * fps) as usize;
-            let h1 = (((first_beat + (b + 1) as f64 * 60.0 / bpm) * fps) as usize).min(env.len());
+            let h0 = (time_of(b as f64) * fps).max(0.0) as usize;
+            let h1 = ((time_of((b + 1) as f64) * fps).max(0.0) as usize).min(env.len());
             if h1 <= h0 {
                 return 0.0;
             }
@@ -578,6 +585,7 @@ fn finish_analysis(
         fills,
         beat_onsets: Vec::new(),
         first_beat: 0.0,
+        beat_times: Vec::new(),
         words: Vec::new(),
     }
 }
@@ -801,13 +809,16 @@ pub fn build_show(
             Ok(song) => {
                 // A fresher grid than the clip's (Beat This! arrived since it
                 // was added): adopt it, so blocks and cues sit on real bars.
-                if (song.bpm - c.bpm).abs() > 1e-3 || (song.first_beat - c.first_beat).abs() > 1e-3
+                if (song.bpm - c.bpm).abs() > 1e-3
+                    || (song.first_beat - c.first_beat).abs() > 1e-3
+                    || song.beat_times != c.beat_times
                 {
-                    grids.push((i, song.bpm, song.first_beat));
+                    grids.push((i, song.bpm, song.first_beat, song.beat_times.clone()));
                     c.bpm = song.bpm;
                     c.first_beat = song.first_beat;
+                    c.beat_times = song.beat_times.clone();
                 }
-                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat));
+                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat, &c.beat_times));
                 let (env, fps) = vocal_curve(&song);
                 let found = crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online)
                     .map(|l| l.map(|l| crate::lyrics::shifted(l, c.lyrics_shift_s)));
@@ -819,7 +830,7 @@ pub fn build_show(
                                     .lines
                                     .iter()
                                     .flat_map(|ln| ln.words.iter())
-                                    .map(|w| ((w.t - c.first_beat) * c.bpm / 60.0, w.text.clone()))
+                                    .map(|w| (c.beat_at(w.t), w.text.clone()))
                                     .collect();
                             }
                         }
@@ -922,7 +933,8 @@ pub struct ShowBuild {
     pub cues: Vec<Cue>,
     /// Clips whose beat grid was re-detected: (clip index, bpm, first beat).
     /// Apply before adding `cues` — they're placed on the new grids.
-    pub grids: Vec<(usize, f64, f64)>,
+    /// The beat map rides along (empty: one tempo).
+    pub grids: Vec<(usize, f64, f64, Vec<f64>)>,
     /// Human-readable summary + warnings.
     pub note: String,
 }
@@ -1070,7 +1082,9 @@ timed lyrics, use the web lookup's hook if you have it. Never more than four wor
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
-whole song, and never where text is up. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
+whole song, never where text is up, and never over a video scene (names starting \
+\"video_\": real footage is never distorted; only anamorphic is allowed there, and the app \
+drops the rest). What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
 kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
 refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
 anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
@@ -1107,7 +1121,7 @@ peak, sung breakdown, instrumental breakdown):\n\
 /// model would see — the prompt-tuning / sanity-check path.
 pub fn analyze_file(path: &std::path::Path) -> Result<String> {
     let song = crate::song::load(path)?;
-    let a = analyze_song(0, &song, song.bpm, song.first_beat);
+    let a = analyze_song(0, &song, song.bpm, song.first_beat, &song.beat_times);
     let payload = serde_json::to_string_pretty(&json!({
         "name": a.name, "bpm": (a.bpm * 10.0).round() / 10.0,
         "bars": a.bars, "beats": a.beats.round() as i64,
@@ -1762,8 +1776,7 @@ fn lyrics_json(a: &ClipAnalysis, l: &crate::lyrics::Lyrics) -> Value {
         "text": text,
     });
     if l.timed() && l.placed {
-        let first_beat = a.first_beat;
-        let beat_of = |t: f64| (t - first_beat) * a.bpm / 60.0;
+        let beat_of = |t: f64| crate::timeline::grid_beat(a.bpm, a.first_beat, &a.beat_times, t);
         let mut by_block: Vec<Value> = Vec::new();
         for (i, (_, s, e)) in a.blocks.iter().enumerate() {
             let (b0, b1) = (*s as f64 * 4.0, (*e + 1) as f64 * 4.0);
@@ -3592,6 +3605,7 @@ mod tests {
             onset_fps: 0.0,
             overview: vec![],
             lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
         }
     }
 
@@ -3870,6 +3884,7 @@ mod tests {
             fills: vec![],
             beat_onsets: vec![],
             first_beat: 0.0,
+            beat_times: Vec::new(),
             words: vec![],
         }
     }
