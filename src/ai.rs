@@ -1223,6 +1223,12 @@ timed lyrics, use the web lookup's hook if you have it. Never more than four wor
   - breakdowns: one quiet word or the artist, \"anim\":\"type\", style \"neon\" or \"wave\", \
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
+  - the neon sign: while unity_neon_wall is on air, text is not an overlay; its words are \
+bent into neon tube on the sign itself (style, pos, anim, fx and size don't apply; each new \
+text replaces the sign's words and they stay until the next). With no text it spells the \
+artist and title. A strong home for the title or a sung hook in a held block: put the text \
+on a block whose scene is unity_neon_wall, once or twice a track at most, a few words at a \
+time (13 letters a line, 4 lines).\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
 whole song, never where text is up, and never over a video scene (names starting \

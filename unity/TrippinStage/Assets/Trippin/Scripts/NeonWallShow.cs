@@ -1,7 +1,8 @@
 // unity_neon_wall: a neon sign wall. Real words bent in glass tube (NeonFont)
 // on a dark panel among hanging cables, each line underlined in tube: the
 // track playing now ("Artist - Title" on lines of their own), else the DJ
-// name, else TRIPPIN (Trippin sends it as ShowState.text). The letters are
+// name, else TRIPPIN; or, in a timeline show, the text cued while the sign
+// is on air, which Trippin then keeps off its overlay (ShowState.text). The letters are
 // the only lights, so the cables and the wet floor catch them (LitKit).
 //  - Shape: each line's underline is a level meter, its lit length that
 //    line's band of the spectrum (top line = bass). The letters stay whole
@@ -111,7 +112,7 @@ namespace TrippinStage
                     var strokes = NeonFont.Strokes(ch);
                     if (strokes.Count > 0)
                     {
-                        var L = new Letter { pos = new Vector3(x, y, Zg - Kit.H(n + li * 31, 8) * 0.03f), delay = n * 0.05f + li * 0.15f };
+                        var L = new Letter { pos = new Vector3(x, y, Zg - Kit.H(n + li * 31, 8) * 0.03f), delay = n * 0.03f + li * 0.08f };
                         foreach (var st in strokes)
                         {
                             var pts = new List<Vector3>();
@@ -128,7 +129,7 @@ namespace TrippinStage
                     x += Adv; n++;
                 }
                 // The line's underline, in tube.
-                var u = new Letter { pos = new Vector3(-w * 0.5f, y - 0.22f, Zg), underline = true, delay = li * 0.15f + 0.3f, band = lines.Count > 1 ? li / (lines.Count - 1f) : 0.3f };
+                var u = new Letter { pos = new Vector3(-w * 0.5f, y - 0.22f, Zg), underline = true, delay = li * 0.08f + 0.15f, band = lines.Count > 1 ? li / (lines.Count - 1f) : 0.3f };
                 u.strokes.Add(LitMesh.Tube(new[] { Vector3.zero, new Vector3(w, 0f, 0f) }, 0.022f, 64, 10, "underline"));
                 _letters.Add(u);
             }
@@ -168,7 +169,7 @@ namespace TrippinStage
                 target = Mathf.Lerp(target, 0.15f, rx.tension * 0.8f);
                 target = Mathf.Lerp(target, 1f, rx.impact);
                 // New words draw in one letter after another (share starts below zero).
-                L.share = L.share < 0f ? L.share + dt * 1.5f : Eased.Follow(L.share, target, 10f, 2.5f, dt);
+                L.share = L.share < 0f ? L.share + dt * 3f : Eased.Follow(L.share, target, 10f, 2.5f, dt);
                 float sh = Mathf.Clamp01(L.share);
                 float level = (0.3f + wave) * gain * (1f + rx.impact * 0.8f) * 2.4f;
                 var col = L.underline ? colB : colA;
