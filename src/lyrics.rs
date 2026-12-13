@@ -1188,20 +1188,10 @@ pub fn with_ear(base: Option<Lyrics>, ear: &crate::whisper::Ear) -> Option<Lyric
     match base {
         Some(mut ly) if ly.timed() => {
             let (marked, fit) = place_by_ear_marked(&ly.lines, heard, true);
-            // An unheard line riding with the line before keeps its place
-            // only where the vocal is sung: this edit of Silence skips the
-            // first "In this white wave" verse, and it was put over 12 s of
-            // no vocal at all.
-            let sung_at = |t: f64| runs.is_empty() || runs.iter().any(|r| t >= r.0 - 0.6 && t <= r.1);
-            // ...and only where nothing else was heard: the singing there is
-            // other words. Silence's skipped "In this white wave" was slotted
-            // in over the heard "I can't help this longing" (owner: it came
-            // up in the instrumental, nowhere near where it's sung).
-            let taken = |l: &Line| {
-                let end = l.words.last().map_or(l.t1, |w| w.t + 0.3).max(l.t0 + 0.5);
-                heard.iter().any(|w| w.t0 < end && w.t1 > l.t0 + 0.15)
-            };
-            let mut lines: Vec<Line> = marked.into_iter().filter(|(_, h, l)| *h || (sung_at(l.t0) && !taken(l))).map(|(_, _, l)| l).collect();
+            // Placed by ear, only what was heard stays (owner: "we should only
+            // hit things we have confidence in"): the guessed lines went to
+            // the AI as timed and it put one up in an instrumental.
+            let mut lines: Vec<Line> = marked.into_iter().filter(|(_, h, _)| *h).map(|(_, _, l)| l).collect();
             // A line ends with the singing, not at the next line: held to the
             // next one, a card stayed up through 6 s of no vocal.
             for l in &mut lines {

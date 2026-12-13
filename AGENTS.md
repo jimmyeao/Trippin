@@ -1226,10 +1226,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   split per word; one they sing only elsewhere in the song is left out.
   Line cards are never moved by `text_off_other_words` (cut short at the
   next line instead): moving one put "In this white wave" into Silence's
-  instrumental. By ear, an unheard lyric line is kept only where the vocal
-  is sung *and* Whisper heard no other words (`with_ear`'s `taken`): this
-  edit skips a verse, and the LRC line was slotted over the heard "I can't
-  help this longing".
+  instrumental. **Placed by ear, only heard lines are kept** (`with_ear`;
+  owner: "we should only hit things we have confidence in"): guessed lines
+  went to the AI as timed in `by_block`, and this edit of Silence skips a
+  verse the LRC has, so the model put it over the instrumental.
 - **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
   is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
   `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines
