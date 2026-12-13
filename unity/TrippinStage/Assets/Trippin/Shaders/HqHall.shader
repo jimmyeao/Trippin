@@ -34,12 +34,13 @@ Shader "Trippin/HqHall"
             #pragma target 4.5
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            #define NP 9
+            #define NP 10
             float _Mode, _Idx;
             float4 _NHall;          // half width, bottom y, top y, first portal z
             float4 _NStep;          // portal spacing z, tube radius, count, fog distance
-            float4 _NLv[NP];        // x: level (HDR), y: lit share of the loop 0..1
+            float4 _NLv[NP];        // x: level (HDR), y: lit share of the loop 0..1, z: the portal's z
             float4 _NCol[NP];       // rgb colour of each portal's gas
+            float _NScroll;         // how far the hall has travelled (textures scroll with it)
             float4 _NAmb;           // rgb: ambient fill in the hall; w: how much light the tubes cast
 
             struct A { float4 pos : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; };
@@ -113,7 +114,7 @@ Shader "Trippin/HqHall"
                 {
                     float lv = _NLv[i].x;
                     if (lv <= 0.001) continue;
-                    float z = _NHall.w + i * _NStep.x;
+                    float z = _NLv[i].z;
                     float L = saturate(_NLv[i].y) * half_;
                     float3 c = _NCol[i].rgb * lv * _NAmb.w;
                     // Top (from the centre out to both corners).
@@ -164,24 +165,25 @@ Shader "Trippin/HqHall"
                     float3 base; float metal, rough;
                     if (mode == 0)
                     {
-                        float big = F2(p.xz * 0.35);
-                        float fine = F2(p.xz * 18.0);
+                        float2 fq = float2(p.x, p.z + _NScroll);
+                        float big = F2(fq * 0.35);
+                        float fine = F2(fq * 18.0);
                         float wet = smoothstep(0.42, 0.62, big);
                         base = lerp(0.018, 0.05, fine).xxx;
                         metal = 0.0;
                         rough = lerp(0.5, 0.05, wet);
                         // Grain in the normal.
                         float e = 0.004;
-                        float gx = F2((p.xz + float2(e, 0)) * 18.0) - fine, gz = F2((p.xz + float2(0, e)) * 18.0) - fine;
+                        float gx = F2((fq + float2(e, 0)) * 18.0) - fine, gz = F2((fq + float2(0, e)) * 18.0) - fine;
                         n = normalize(n + float3(-gx, 0, -gz) * 0.6 * (1.0 - wet));
                     }
                     else if (mode == 1 || mode == 2)
                     {
-                        float streak = F2(float2(p.z * 3.0, (mode == 1 ? p.y : p.x) * 90.0));
+                        float streak = F2(float2((p.z + _NScroll) * 3.0, (mode == 1 ? p.y : p.x) * 90.0));
                         base = (mode == 1 ? 0.05 : 0.03).xxx;
                         metal = 0.9;
                         rough = (mode == 1 ? 0.34 : 0.5) * lerp(0.88, 1.12, streak);
-                        float seam = frac(p.z * 0.5);
+                        float seam = frac((p.z + _NScroll) * 0.5);
                         seam = smoothstep(0.0, 0.012, seam) * smoothstep(1.0, 0.988, seam);
                         base *= lerp(0.25, 1.0, seam);
                     }
