@@ -105,10 +105,12 @@ overlays.
   unit spacing and strobed).
 - **No beat-synced flashes in tunnels or flight scenes.** They read as
   "jerky".
-- **No distortion effects on video footage** (owner's rule): every `Fx`
-  but Off and Anamorphic (`Fx::distorts`) is dropped while a `video_*`
-  scene is on, at the render loop's uniform, whoever set it (Auto, a
-  show, the user); the AI prompt says so too.
+- **No distortion effects on video footage, lasers or stage rigs**
+  (owner's rule: "distortion effects can ruin the look" of lasers): every
+  `Fx` but Off and Anamorphic (`Fx::distorts`) is dropped while a
+  `SceneMeta::clean` scene is on (`video_*`, a name with "laser" or
+  "beam", or the `stage` tag), at the render loop's uniform, whoever set
+  it (Auto, a show, the user); the AI prompt says so too.
 - **Video footage** (owner's verdicts on Club Nights 2): no camera zoom
   punch on the beat — it doesn't work on footage; react through the lights
   (glints, streaks) instead. No crowds moving in unison or arms raised
@@ -1211,7 +1213,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `text_top_up` puts the title and the most repeated 2-4 word phrase up
   where they're sung until there are 5 text moments; `hold_cap` splits a
   scene held past 3 bars in a groove (2 in a build, 6 calm, x1.5 flights)
-  at the middle bar.
+  at the middle bar. `canon_budget`: the model set canon "on" once and
+  never off, so the three-dancer trio was on all show (owner: "always
+  uses the full set of 3"); now only drop/peak blocks the plan asked for
+  it in, 8 bars at a stretch, a quarter of the song at most, and an
+  explicit Off from beat 0 so Auto's canon roll can't creep in.
 - **Text: quotes are never kerned into a neighbour, and get air**
   (`text.rs` `rasterize_pad`): in Bahnschrift an apostrophe sat flush on a
   T's crossbar, so lyric text "DON'T" read as DONT. A text cue fired in

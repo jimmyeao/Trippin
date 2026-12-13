@@ -1215,8 +1215,8 @@ timed lyrics, use the web lookup's hook if you have it. Never more than four wor
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
 whole song, never where text is up, and never over a video scene (names starting \
-\"video_\": real footage is never distorted; only anamorphic is allowed there, and the app \
-drops the rest). What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
+\"video_\": real footage is never distorted) or a laser, beam or stage-rig scene (their \
+clean lines are the look): only anamorphic is allowed on those, and the app drops the rest. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
 kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
 refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
 anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
@@ -1402,6 +1402,9 @@ pub struct SceneMeta {
     pub colour: String,
     /// Its tags (scene_tags.json), comma-separated.
     pub tags: String,
+    /// Never distorted by an fx (mirror, kaleido, glass...): footage, and
+    /// lasers, beams and stage rigs, whose clean lines are the look.
+    pub clean: bool,
 }
 
 pub fn scene_meta(name: &str) -> SceneMeta {
@@ -1447,6 +1450,15 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_tags.json")).unwrap_or_default()
     });
     let field = |k: &str| cat.get(name).and_then(|c| c[k].as_str()).unwrap_or("").to_string();
+    let tag_list = tags
+        .get(name)
+        .and_then(|t| t.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
+        .unwrap_or_default();
+    let clean = name.starts_with("video_")
+        || name.contains("laser")
+        || name.contains("beam")
+        || tag_list.split(',').any(|t| t == "stage");
     let m = SceneMeta {
         about,
         energy: e,
@@ -1455,11 +1467,8 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         see: field("see"),
         mood: field("mood"),
         colour: field("colour"),
-        tags: tags
-            .get(name)
-            .and_then(|t| t.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
-            .unwrap_or_default(),
+        tags: tag_list,
+        clean,
     };
     cache
         .lock()
@@ -3335,6 +3344,7 @@ fn expand_plan(
         }
 
         dancer_budget(a, cues, warnings);
+        canon_budget(a, cues, warnings);
         text_top_up(a, cues, scenes, routines, warnings);
         pace_show(a, cues, scenes, &chosen, warnings);
         text_off_other_words(a, cues, warnings);
@@ -3631,6 +3641,95 @@ fn dancer_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<Strin
         gone.len(),
         on_bars * 100 / total.max(1)
     ));
+}
+
+/// The canon (two companions beside the dancer) is a drop's payoff, not
+/// her default (owner: "seems to always use the full set of 3 on screen";
+/// the model set canon "on" at beat 16 of The Reflex and never off). It
+/// plays only in drop and peak blocks the plan wanted it in and the dancer
+/// is on, 8 bars at a time and at most a quarter of the song, and is off
+/// everywhere else, from
+/// the first beat (so Auto's own canon roll stays out of the show too).
+fn canon_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    const MAX_SHARE: f64 = 0.25;
+    let n = a.blocks.len();
+    if n == 0 {
+        return;
+    }
+    let mine = |c: &Cue| c.clip == a.clip;
+    let mut by_beat: Vec<&Cue> = cues.iter().filter(|c| mine(c)).collect();
+    by_beat.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+    let span = |i: usize| ((a.blocks[i].1 * 4) as f64, ((a.blocks[i].2 + 1) * 4) as f64);
+    let bars = |i: usize| a.blocks[i].2 + 1 - a.blocks[i].1;
+    // Dancer on, and canon wanted (on or auto), a beat into each block.
+    let mut dancer = vec![false; n];
+    let mut wanted = vec![false; n];
+    let mut asked = 0usize;
+    for i in 0..n {
+        let b = span(i).0 + 1.0;
+        let (mut on, mut want) = (false, false);
+        for c in by_beat.iter().take_while(|c| c.beat <= b + 1e-6) {
+            match &c.kind {
+                CueKind::Dancer(v) => on = *v,
+                CueKind::Clip(_) => on = true,
+                CueKind::Canon(t) => want = !matches!(t, Tristate::Off),
+                _ => {}
+            }
+        }
+        dancer[i] = on;
+        wanted[i] = want;
+        asked += usize::from(want && on);
+    }
+    let total: usize = (0..n).map(bars).sum();
+    let mut keep: Vec<bool> = (0..n)
+        .map(|i| wanted[i] && dancer[i] && matches!(a.blocks[i].0.as_str(), "drop" | "peak"))
+        .collect();
+    // 8 bars at a stretch: a long run of drops gets the trio for its first
+    // 8 bars, then the dancer alone for a block before it may come back.
+    let mut run = 0usize;
+    for i in 0..n {
+        if !keep[i] {
+            run = 0;
+        } else if run + bars(i) > 8 && run > 0 {
+            keep[i] = false;
+            run = 0;
+        } else {
+            run += bars(i);
+        }
+    }
+    // Over a quarter: thin runs of back-to-back drops first (every other
+    // block), then the latest.
+    loop {
+        let share = (0..n).filter(|&i| keep[i]).map(bars).sum::<usize>() as f64 / total.max(1) as f64;
+        if share <= MAX_SHARE {
+            break;
+        }
+        let j = (1..n).rev().find(|&i| keep[i] && keep[i - 1]).or_else(|| (0..n).rev().find(|&i| keep[i]));
+        let Some(j) = j else { break };
+        keep[j] = false;
+    }
+    let before = cues.iter().filter(|c| mine(c) && matches!(c.kind, CueKind::Canon(Tristate::On | Tristate::Auto))).count();
+    cues.retain(|c| !(mine(c) && matches!(c.kind, CueKind::Canon(_))));
+    if !keep[0] {
+        cues.push(Cue { clip: a.clip, beat: 0.0, beats: 4.0, kind: CueKind::Canon(Tristate::Off) });
+    }
+    for i in 0..n {
+        let prev = i > 0 && keep[i - 1];
+        if keep[i] && !prev {
+            cues.push(Cue { clip: a.clip, beat: span(i).0, beats: 4.0, kind: CueKind::Canon(Tristate::On) });
+        }
+        if !keep[i] && prev {
+            cues.push(Cue { clip: a.clip, beat: span(i).0, beats: 4.0, kind: CueKind::Canon(Tristate::Off) });
+        }
+    }
+    let on_bars: usize = (0..n).filter(|&i| keep[i]).map(bars).sum();
+    if before > 0 || asked > 0 {
+        warnings.push(format!(
+            "clip {}: canon trio only in drops (on {}% of the song)",
+            a.clip,
+            on_bars * 100 / total.max(1)
+        ));
+    }
 }
 
 /// Words on screen are part of the show (owner: "hardly any text"; the
@@ -4584,6 +4683,41 @@ mod tests {
             ],
             "{w:?}"
         );
+    }
+
+    #[test]
+    fn canon_trio_only_in_drops() {
+        let a = analysis();
+        let mut cues = vec![
+            Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(true) },
+            Cue { clip: 0, beat: 16.0, beats: 4.0, kind: CueKind::Canon(Tristate::On) },
+        ];
+        let mut w = Vec::new();
+        canon_budget(&a, &mut cues, &mut w);
+        cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        let got: Vec<(f64, String)> = cues
+            .iter()
+            .filter(|c| matches!(c.kind, CueKind::Canon(_)))
+            .map(|c| (c.beat, format!("{:?}", c.kind)))
+            .collect();
+        // Asked for from beat 16 to the end: only the drop and the peak.
+        assert_eq!(
+            got,
+            vec![(0.0, "Canon(Off)".into()), (64.0, "Canon(On)".into()), (96.0, "Canon(Off)".into())],
+            "{w:?}"
+        );
+        // Never asked for: off throughout.
+        let mut none = vec![Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(true) }];
+        canon_budget(&a, &mut none, &mut w);
+        assert!(!none.iter().any(|c| matches!(c.kind, CueKind::Canon(Tristate::On))));
+    }
+
+    #[test]
+    fn clean_scenes_take_no_distortion() {
+        for s in ["laser_show", "beam_sweep", "stage_rig", "video_club_lasers"] {
+            assert!(scene_meta(s).clean, "{s}");
+        }
+        assert!(!scene_meta("aurora").clean);
     }
 
     #[test]

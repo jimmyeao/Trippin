@@ -2115,9 +2115,10 @@ fn render_loop(
             flow: flow as f32,
             master: master * strobe_gate,
             fx: {
-                // No distortion over video footage, whoever asked for it.
+                // No distortion over footage, lasers or stage rigs, whoever
+                // asked for it: their clean lines are the look.
                 let fx = if s.fx_auto { fx_current } else { s.fx };
-                if fx.distorts() && r.scene_name(dir.scene).starts_with("video_") { Fx::Off } else { fx }.index()
+                if fx.distorts() && crate::ai::scene_meta(r.scene_name(dir.scene)).clean { Fx::Off } else { fx }.index()
             },
             fx_amt: s.fx_amt,
             spectrum,
