@@ -4012,7 +4012,10 @@ fn hold_cap(
 pub const NEON_SIGN: &str = "unity_neon_wall";
 /// Most sign moments a song gets (also its visit cap in `spread_scenes`).
 const SIGN_MAX: usize = 6;
-/// Beats a sign moment holds, so the words have time to write in.
+/// Beats a sign moment holds at least (the words write in) and at most
+/// (with no words up the sign spells the title, which outstayed its
+/// welcome over a fixed 8 bars: owner).
+const SIGN_MIN: f64 = 16.0;
 const SIGN_HOLD: f64 = 32.0;
 
 /// The neon sign gets the words (owner: the model used it twice at the
@@ -4026,21 +4029,27 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
     if !scenes.iter().any(|s| s == NEON_SIGN) || a.beats < 64.0 {
         return;
     }
-    let mut texts: Vec<f64> = cues
+    let mut texts: Vec<(f64, f64)> = cues
         .iter()
         .filter(|c| c.clip == a.clip && matches!(&c.kind, CueKind::Text(t) if !t.text.trim().is_empty()))
-        .map(|c| c.beat)
+        .map(|c| (c.beat, c.beat + c.beats.max(0.25)))
         .collect();
-    texts.sort_by(f64::total_cmp);
-    // Text moments: runs of words under 8 beats apart, by where they start.
-    let mut moments: Vec<f64> = Vec::new();
-    let mut last = f64::NEG_INFINITY;
-    for &b in &texts {
-        if b - last > 8.0 {
-            moments.push(b);
+    texts.sort_by(|x, y| x.0.total_cmp(&y.0));
+    // Text moments: runs of words under 8 beats apart, by where they start;
+    // with where their words end, so the sign leaves a bar after them.
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for &(b, e) in &texts {
+        match runs.last_mut() {
+            Some(r) if b - r.1 <= 8.0 => r.1 = r.1.max(e),
+            _ => runs.push((b, e)),
         }
-        last = b;
     }
+    let moments: Vec<f64> = runs.iter().map(|r| r.0).collect();
+    let span = |start: f64| {
+        let words_end = runs.iter().find(|r| r.0 >= start - 1e-6).map_or(start, |r| r.1);
+        let end = ((words_end + 4.0) / 4.0).ceil() * 4.0;
+        end.clamp(start + SIGN_MIN, start + SIGN_HOLD).min(a.beats)
+    };
     let want = ((a.beats / 96.0).round() as usize).clamp(3, SIGN_MAX);
     let mut on: Vec<f64> = moments
         .iter()
@@ -4056,7 +4065,7 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
             .filter(|&m| !on.iter().any(|&o| (o - m).abs() < SIGN_HOLD + 1.0))
             .filter(|&m| {
                 let start = (m / 4.0).floor() * 4.0;
-                !in_stutter(start, (start + SIGN_HOLD).min(a.beats))
+                !in_stutter(start, span(start))
             })
             .max_by(|x, y| {
                 let d = |m: f64| on.iter().map(|&o| (o - m).abs()).fold(f64::INFINITY, f64::min);
@@ -4064,7 +4073,7 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
             });
         let Some(m) = best else { break };
         let start = (m / 4.0).floor() * 4.0;
-        let end = (start + SIGN_HOLD).min(a.beats);
+        let end = span(start);
         let back = scene_at(cues, a.clip, end - 1e-3);
         cues.retain(|c| !(c.clip == a.clip && c.beat >= start - 1e-6 && c.beat < end - 1e-6 && matches!(c.kind, CueKind::Scene(_))));
         cues.push(Cue { clip: a.clip, beat: start, beats: a.beats - start, kind: CueKind::Scene(NEON_SIGN.into()) });
