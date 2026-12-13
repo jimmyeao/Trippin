@@ -41,7 +41,7 @@ pub struct CatalogEntry {
     pub asset: (&'static str, &'static str),
 }
 
-const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/packs-v2";
+const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/packs-v3";
 
 pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
@@ -51,7 +51,7 @@ pub const CATALOG: &[CatalogEntry] = &[
                 down an avenue, over the rooftops, between towers and under a bridge, a neon \
                 alley and highway light trails.",
         size_mb: 307,
-        asset: ("night-city-1.1.trippinpack", "dcdbf18a73e9692c2693a3e4be5f5286eab65f7d92d6537927cf5c8df6d2c96e"),
+        asset: ("night-city-1.2.trippinpack", "44295c625e9528bfab5670156727b0c557bad9a480f143b80794d9b23f67cd9a"),
     },
     CatalogEntry {
         id: "club-nights",
@@ -59,7 +59,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         about: "Four video scenes: club lasers, a club light rig, and flights over a club crowd \
                 and through a warehouse rave.",
         size_mb: 105,
-        asset: ("club-nights-1.1.trippinpack", "7b18b7b1078c1304e2f5466ec66b2a9c2e819e87482003d3290a3b7a560f8d03"),
+        asset: ("club-nights-1.2.trippinpack", "22a5dd31473cef5be5fcaf74958ba9636742ecb9ba6c14eaf37f7d320f789050"),
     },
     CatalogEntry {
         id: "liquid",
@@ -67,7 +67,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         about: "Three video scenes: ink blooming in water, coloured smoke and liquid chrome, \
                 swirled by the music.",
         size_mb: 87,
-        asset: ("liquid-1.trippinpack", "47db566017242e0bc459b54fcb0a5fd2771e1e824ceedfdd29d1247766d06e30"),
+        asset: ("liquid-1.1.trippinpack", "e52108c288427eeeefde7ddd3fcf30429d81dbdff6e9cbc8f0233b2db784e6da"),
     },
     CatalogEntry {
         id: "club-nights-2",
@@ -75,7 +75,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         about: "Four club scenes locked to the bar: the decks, a speaker cone, an LED wall and a \
                 laser tunnel. The lights flare on the kicks, fills stutter, drops scratch.",
         size_mb: 100,
-        asset: ("club-nights-2-1.1.trippinpack", "0281ed87236ca54fc369ef8c82fd0f174d4a71d29375e391745c7c2ea7709146"),
+        asset: ("club-nights-2-1.2.trippinpack", "e41f72f96f92b8d7979166619b36accf542ff04a5bbd3b523ccc7b0ef1102cba"),
     },
     CatalogEntry {
         id: "liquid-2",
@@ -84,7 +84,7 @@ pub const CATALOG: &[CatalogEntry] = &[
                 crown, paint leaping off a speaker, a jellyfish, a powder burst, molten gold and ink \
                 drops, swirled by the music.",
         size_mb: 227,
-        asset: ("liquid-2-1.1.trippinpack", "a341eaa86589c67c072e23b23a299ea81cb98cce19133318a82e4393c54fd94e"),
+        asset: ("liquid-2-1.2.trippinpack", "b6d586e89165226bb1a8b63565faba711f12dbca14da1a0d539cc36d820f71b2"),
     },
     CatalogEntry {
         id: "dance-floor",
@@ -92,7 +92,15 @@ pub const CATALOG: &[CatalogEntry] = &[
         about: "Nine scenes locked to the bar: a b-boy, a popper, LED poi, a solo dancer, a drummer, \
                 feet on a light-up floor, and the mixer, the vinyl and the moving heads.",
         size_mb: 207,
-        asset: ("dance-floor-1.1.trippinpack", "f9b9b89be3ef1ff65083039ab7e5a4f8ba431281bf590f8484270a38f544f8b1"),
+        asset: ("dance-floor-1.2.trippinpack", "8862b4598a6d4191b9a2ce66bdfef1ce91ca4c57d8903653c989511140669468"),
+    },
+    CatalogEntry {
+        id: "studio",
+        name: "Studio",
+        about: "Path-traced footage rendered for Trippin, locked to the bar. First up: a neon hall \
+                of tube portals over wet concrete, a wave of light running through on every beat.",
+        size_mb: 12,
+        asset: ("studio-1.trippinpack", "98f037cd35da9dd1a52e0db0149a9b3f31513a753bacddedf0ebc8b1245a36d9"),
     },
 ];
 

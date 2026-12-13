@@ -1,7 +1,7 @@
 {
   "id": "studio",
   "name": "Studio",
-  "version": "0.1",
+  "version": "1",
   "api": 1,
-  "about": "Path-traced loops rendered in Blender (tools/blender_*.py), locked to the bar: lit materials, practical light fixtures, restrained colour. A pilot of the Resolume-footage quality bar."
+  "about": "Path-traced footage rendered for Trippin, locked to the bar. First up: a neon hall of tube portals over wet concrete, a wave of light running through on every beat."
 }
