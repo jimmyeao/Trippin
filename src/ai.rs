@@ -1232,8 +1232,8 @@ one), spread over the WHOLE track, never bunched at the start: the title in the 
 one in each later section that has words, i.e. each chorus or hook, a breakdown's quiet line, \
 the last drop, the outro. Each is a block whose scene is unity_neon_wall with the text on it: \
 the title, or the hook's key words where they are sung (\"seq\":\"sung\" works: each sung \
-word replaces the last on the sign). Hold the block at least 8 bars so the words have time to \
-write in. A few words at a time (13 letters a line, 4 lines). Sign moments may be most of the \
+word replaces the last on the sign). Hold the block about 4 bars, ending a bar \
+after the last word (with no words up the sign spells the title). A few words at a time (13 letters a line, 4 lines). Sign moments may be most of the \
 track's text moments.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \

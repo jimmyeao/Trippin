@@ -1240,7 +1240,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   live now-playing source, which still reports what played before. The
   model used the sign twice at the start of a song and never again, so
   `sign_moments` puts 3-6 text moments (one per ~96 beats) on it, spread
-  over the song, 8 bars each, after `pace_show` (so `hold_cap` can't split
+  over the song, each from the bar its words start to a bar after they end
+  (4-8 bars: an empty sign spells the title, which outstayed a fixed 8
+  bars), after `pace_show` (so `hold_cap` can't split
   them); `spread_scenes` lets it visit `SIGN_MAX` times.
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
