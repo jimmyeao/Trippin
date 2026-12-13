@@ -4133,10 +4133,11 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
         }
         // Hold the words to the cut: the whole phrase after the last word.
         if end - r.1 >= 1.0 {
-            // The phrase's last words that fit the sign (4 lines of 13).
+            // The phrase's last words that fit the sign (4 lines of up to
+            // 32: it widens its lines rather than drop words, from engine v24).
             let mut phrase = String::new();
             for t in r.2.iter().rev() {
-                if !phrase.is_empty() && phrase.len() + t.len() + 1 > 44 {
+                if !phrase.is_empty() && phrase.len() + t.len() + 1 > 120 {
                     break;
                 }
                 phrase = if phrase.is_empty() { t.clone() } else { format!("{t} {phrase}") };

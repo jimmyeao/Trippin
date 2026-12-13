@@ -62,8 +62,20 @@ namespace TrippinStage
             }
         }
 
-        /// Upper-case words wrapped into at most MaxLines lines; " - " starts a new line.
+        /// Upper-case words wrapped into at most MaxLines lines; " - " starts a
+        /// new line. Every word is spelled: a long line widens the lines (the
+        /// camera frames the width) rather than losing its end, which cut sung
+        /// lines short ("...THAT I'D GET CAUGHT UP" lost words at 4 lines of 13).
         static List<string> Wrap(string text)
+        {
+            List<string> lines = WrapAt(text, MaxChars);
+            for (int max = MaxChars + 1; lines.Count > MaxLines && max <= 32; max++)
+                lines = WrapAt(text, max);
+            if (lines.Count == 0) lines.Add("TRIPPIN");
+            return lines;
+        }
+
+        static List<string> WrapAt(string text, int maxChars)
         {
             var lines = new List<string>();
             foreach (var part in text.ToUpperInvariant().Split(new[] { " - ", " – ", "\n" }, System.StringSplitOptions.RemoveEmptyEntries))
@@ -73,15 +85,12 @@ namespace TrippinStage
                 {
                     var w = w0.Trim();
                     if (w.Length == 0) continue;
-                    if (w.Length > MaxChars) w = w.Substring(0, MaxChars);
                     if (cur.Length == 0) cur = w;
-                    else if (cur.Length + 1 + w.Length <= MaxChars) cur += " " + w;
+                    else if (cur.Length + 1 + w.Length <= maxChars) cur += " " + w;
                     else { lines.Add(cur); cur = w; }
                 }
                 if (cur.Length > 0) lines.Add(cur);
             }
-            if (lines.Count > MaxLines) lines.RemoveRange(MaxLines, lines.Count - MaxLines);
-            if (lines.Count == 0) lines.Add("TRIPPIN");
             return lines;
         }
 
