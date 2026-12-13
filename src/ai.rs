@@ -1442,12 +1442,7 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     if ["laser", "festival", "rave", "strobe", "club"].iter().any(|k| low.contains(k)) {
         e = e.max(0.6);
     }
-    let flight = [
-        "tunnel", "flight", " fly", "flies", "flying", "drive", "driving", "warp", "corridor",
-        "highway", "road", "racing", "_run", "runner", "zoom",
-    ]
-    .iter()
-    .any(|k| low.contains(k));
+    let flight = is_flight(name, &about);
     let tags = TAGS.get_or_init(|| {
         dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_tags.json")).unwrap_or_default()
     });
@@ -1685,6 +1680,25 @@ impl SceneHistory {
 }
 
 /// A clip's scene cues in order: (beat, scene, cue index).
+/// Does a scene fly, drive or tunnel (no strobes or flashes on it)?
+/// Whole words of its blurb: substrings made "direct-drive turntables"
+/// (unity_decks) and "spectrum-driven swells" (unity_ocean) driving scenes.
+fn is_flight(name: &str, about: &str) -> bool {
+    if name.contains("_run") {
+        return true;
+    }
+    let low = format!("{} {}", name.replace('_', " "), about.to_lowercase());
+    let words = low.split(|c: char| !(c.is_alphanumeric() || c == '-'));
+    let starts = [
+        "tunnel", "flight", "flyover", "flythrough", "warp", "corridor", "highway", "road", "racing", "runner",
+        "zoom", "coaster",
+    ];
+    let exact = ["fly", "flies", "flying", "drive", "drives", "driving"];
+    words.into_iter().any(|w| {
+        !w.is_empty() && (exact.contains(&w) || starts.iter().any(|k| w.starts_with(k)))
+    })
+}
+
 /// A Unity show is never on for under a beat (a stutter's or fill's
 /// flips): the engine runs one show at a time, so flipping to and from
 /// one every half beat shows a stale or wrong frame. Such a cue keeps the
@@ -3560,6 +3574,18 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Strobe(true)))
         .map(span)
         .collect();
+    // A card up for 2+ beats before a strobe ends where the strobe starts
+    // (the opening title ran into the intro's first stutter and was lost);
+    // anything else under a strobe goes.
+    for c in cues.iter_mut().filter(|c| c.clip == clip && matches!(c.kind, CueKind::Text(_))) {
+        if let Some(&(s, _)) = strobes
+            .iter()
+            .filter(|&&(s, e)| c.beat < e && c.beat + c.beats > s && s - c.beat >= 2.0)
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+        {
+            c.beats = s - c.beat;
+        }
+    }
     let before = cues.len();
     cues.retain(|c| {
         !(c.clip == clip
@@ -4068,6 +4094,7 @@ mod tests {
             Cue { clip: 0, beat: 20.0, beats: 4.0, kind: CueKind::Fx(Fx::MirrorX) },
             Cue { clip: 0, beat: 12.0, beats: 8.0, kind: CueKind::Echo(0.7) },
             text(40.0, 4.0),
+            text(43.0, 2.0),
             Cue { clip: 0, beat: 42.0, beats: 2.0, kind: CueKind::Strobe(true) },
         ];
         let mut w = Vec::new();
@@ -4080,14 +4107,40 @@ mod tests {
         // The cut waits for the words to go.
         assert_eq!(at(&|k| matches!(k, CueKind::Scene(s) if s == "levels")), vec![24.0]);
         // The kaleido is off under the words; the mirror asked for under
-        // them arrives when they're gone.
-        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::Off))), vec![16.0]);
-        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::MirrorX))), vec![24.0]);
+        // them arrives when they're gone (and is back after the card at 40).
+        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::Off))), vec![16.0, 40.0]);
+        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::MirrorX))), vec![24.0, 42.0]);
         // The echo stops where the words start.
         let echo = cues.iter().find(|c| matches!(c.kind, CueKind::Echo(_))).unwrap();
         assert_eq!((echo.beat, echo.beats), (12.0, 4.0));
-        // The card on the strobe is gone; the other stays.
-        assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0]);
+        // The card that starts on the strobe is gone; the one up two beats
+        // before it ends where it starts.
+        assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0, 40.0]);
+        assert!(cues.iter().any(|c| matches!(c.kind, CueKind::Text(_)) && c.beat == 40.0 && c.beats == 2.0));
+    }
+
+    #[test]
+    #[ignore]
+    fn print_flight_changes() {
+        // cargo test -- --ignored --nocapture print_flight_changes
+        let dir = crate::render::find_shader_dir().unwrap();
+        for n in crate::packs::scene_names(&dir) {
+            let about = crate::packs::scene_file(&dir, &n)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .map(|s| scene_blurb(&s))
+                .unwrap_or_default();
+            let low = format!("{n} {}", about.to_lowercase());
+            let old = [
+                "tunnel", "flight", " fly", "flies", "flying", "drive", "driving", "warp", "corridor",
+                "highway", "road", "racing", "_run", "runner", "zoom",
+            ]
+            .iter()
+            .any(|k| low.contains(k));
+            let new = is_flight(&n, &about);
+            if old != new {
+                println!("{n}: {old} -> {new}  | {about}");
+            }
+        }
     }
 
     #[test]
