@@ -990,8 +990,17 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
         std::fs::write(&p, format!("{system}\n\n===== user =====\n{user}"))?;
         return Err(anyhow!("request written to {} (TRIPPIN_AI_DUMP), not sent", p.to_string_lossy()));
     }
-    let text = request_json(conf, &system, &user)
-        .with_context(|| format!("{} request failed", conf.provider.label()))?;
+    // `TRIPPIN_AI_REPLAY=<file>`: use a saved reply instead of asking
+    // (re-expand a plan after changing the rules, at no cost);
+    // `TRIPPIN_AI_SAVE=<file>`: keep each reply there.
+    let text = match std::env::var_os("TRIPPIN_AI_REPLAY") {
+        Some(p) => std::fs::read_to_string(&p).with_context(|| format!("TRIPPIN_AI_REPLAY {}", p.to_string_lossy()))?,
+        None => request_json(conf, &system, &user)
+            .with_context(|| format!("{} request failed", conf.provider.label()))?,
+    };
+    if let Some(p) = std::env::var_os("TRIPPIN_AI_SAVE") {
+        let _ = std::fs::write(&p, &text);
+    }
     // The model's reading of each song (what it's about, and how that set
     // the look), shown with the build's note so the choices can be checked.
     if let Ok(v) = extract_json(&text) {
@@ -2702,6 +2711,17 @@ fn expand_plan(
             // back on each slice (at most every half beat).
             let (b0, b1) = ((*from_bar * 4) as f64, ((*to_bar + 1) * 4) as f64);
             for &(s0, len, div) in a.stutters.iter().filter(|st| st.0 >= b0 && st.0 < b1) {
+                // The scene on air at the stutter: an in-block cut may have
+                // replaced the block's own by then.
+                let scene = cues
+                    .iter()
+                    .filter(|c| c.clip == a.clip && c.beat <= s0 + 1e-6)
+                    .filter_map(|c| match &c.kind {
+                        CueKind::Scene(n) => Some((c.beat, n)),
+                        _ => None,
+                    })
+                    .fold(None::<(f64, &String)>, |m, x| if m.is_none_or(|m| x.0 >= m.0) { Some(x) } else { m })
+                    .map_or_else(|| scene.clone(), |x| x.1.clone());
                 let flight = scene_meta(&scene).flight;
                 let mut hit = match it["stutter"].as_str() {
                     Some(k @ ("cuts" | "strobe" | "flash")) => k,
@@ -3421,43 +3441,52 @@ fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Ve
     let sung_in = |s: f64, e: f64| -> Vec<String> {
         a.words.iter().filter(|w| w.0 >= s - 0.25 && w.0 < e).map(|w| norm(&w.1)).collect()
     };
-    let (mut moved, mut dropped) = (0, 0);
-    let mut i = 0;
-    while i < cues.len() {
-        let c = &cues[i];
-        let CueKind::Text(t) = &c.kind else {
-            i += 1;
-            continue;
-        };
-        if c.clip != a.clip {
-            i += 1;
-            continue;
+    // Text cues of this clip by time, in runs: a word sequence ("THE",
+    // "REFLEX") moves as one, or the title splits.
+    let mut idx: Vec<usize> = (0..cues.len())
+        .filter(|&i| cues[i].clip == a.clip && matches!(cues[i].kind, CueKind::Text(_)))
+        .collect();
+    idx.sort_by(|&x, &y| cues[x].beat.total_cmp(&cues[y].beat));
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for i in idx {
+        match runs.last_mut() {
+            Some(r) if cues[i].beat - (cues[*r.last().unwrap()].beat + cues[*r.last().unwrap()].beats) <= 1.0 => r.push(i),
+            _ => runs.push(vec![i]),
         }
-        let len = c.beats.max(0.5);
+    }
+    let clash = |c: &Cue, d: f64| {
+        let CueKind::Text(t) = &c.kind else { return false };
+        let s = c.beat + d;
         let mine: Vec<String> = t.text.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
-        let clash = |s: f64| {
-            let sung = sung_in(s, s + len);
-            !sung.is_empty() && !mine.iter().all(|w| sung.contains(w))
-        };
-        if !clash(c.beat) {
-            i += 1;
+        let sung = sung_in(s, s + c.beats.max(0.5));
+        !sung.is_empty() && !mine.iter().all(|w| sung.contains(w))
+    };
+    let (mut moved, mut dropped) = (0, 0);
+    let mut gone = Vec::new();
+    for r in runs {
+        if !r.iter().any(|&i| clash(&cues[i], 0.0)) {
             continue;
         }
-        let b0 = c.beat;
+        let (first, last) = (cues[r[0]].beat, r.iter().map(|&i| cues[i].beat + cues[i].beats.max(0.5)).fold(0.0, f64::max));
         let to = (1..=8)
-            .flat_map(|k| [b0 - k as f64, b0 + k as f64])
-            .find(|&s| s >= 0.0 && s + len <= a.beats && !clash(s));
+            .flat_map(|k| [-(k as f64), k as f64])
+            .find(|&d| first + d >= 0.0 && last + d <= a.beats && !r.iter().any(|&i| clash(&cues[i], d)));
         match to {
-            Some(s) => {
-                cues[i].beat = s;
-                moved += 1;
-                i += 1;
+            Some(d) => {
+                for &i in &r {
+                    cues[i].beat += d;
+                }
+                moved += r.len();
             }
             None => {
-                cues.remove(i);
-                dropped += 1;
+                dropped += r.len();
+                gone.extend(r);
             }
         }
+    }
+    gone.sort_unstable();
+    for i in gone.into_iter().rev() {
+        cues.remove(i);
     }
     if moved + dropped > 0 {
         warnings.push(format!(
@@ -4021,6 +4050,10 @@ mod tests {
         let mut w = Vec::new();
         text_off_other_words(&a, &mut cues, &mut w);
         let at: Vec<f64> = cues.iter().map(|c| c.beat).collect();
+        // A title in two cues moves as one (it split: "THE" alone).
+        let mut two = vec![text(33.0, 1.0, "THE"), text(34.0, 1.0, "REFLEX")];
+        text_off_other_words(&a, &mut two, &mut w);
+        assert_eq!(two.iter().map(|c| c.beat).collect::<Vec<_>>(), vec![30.0, 31.0]);
         // The title moves to the nearest clear stretch (just before the
         // singing); the sung word and the clear one stay.
         assert_eq!(at, vec![30.0, 40.0, 50.0], "{w:?}");

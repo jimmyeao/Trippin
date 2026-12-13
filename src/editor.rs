@@ -475,6 +475,10 @@ impl Editor {
                             }
                         }
 
+                        // Where the left-hand buttons end: the status line
+                        // gets only the room between them and the right-hand
+                        // group (it overlapped "+ marker").
+                        let left_end = ui.min_rect().right();
                         // Right edge: zoom · AI show · Save · name · status.
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
@@ -546,7 +550,8 @@ impl Editor {
                                 if *busy {
                                     ui.spinner();
                                 }
-                                if !message.is_empty() {
+                                let room = ui.cursor().max.x - left_end - 10.0;
+                                if !message.is_empty() && room > 40.0 {
                                     let failed = message.starts_with("load failed")
                                         || message.starts_with("save failed")
                                         || message.starts_with("open failed");
@@ -556,9 +561,12 @@ impl Editor {
                                     // One line: an AI build's note runs to a
                                     // paragraph and pushed the whole editor
                                     // down (the full text is on hover).
+                                    // ~5.6 px a character at 11 pt.
+                                    let fit = ((room / 5.6) as usize).min(60);
                                     let mut short: String =
-                                        message.lines().next().unwrap_or("").chars().take(44).collect();
-                                    if short.len() < message.len() {
+                                        message.lines().next().unwrap_or("").chars().take(fit).collect();
+                                    if short.len() < message.len() && fit > 3 {
+                                        short.pop();
                                         short.push('\u{2026}');
                                     }
                                     let g = ui.painter().layout_no_wrap(
