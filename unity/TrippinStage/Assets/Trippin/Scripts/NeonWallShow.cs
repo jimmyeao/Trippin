@@ -186,23 +186,24 @@ namespace TrippinStage
             PushLights(30f, 0.004f);
             hazeScale = 0.6f;
 
-            // Shots: wide (fits the text), close along a line, low; a slow dolly.
+            // Shots: every one keeps the whole text in frame and readable
+            // (owner: a close-up on one line and a steep low angle weren't):
+            // frontal, then gentle three-quarter views from the left and from
+            // low right (under ~20 degrees), each drifting a little.
             int sb = Mathf.FloorToInt(b / 32f);
             if (sb != _shot) { _shot = sb; rig.Snap(); }
             float dolly = Mathf.Sin(travel / 64f * Mathf.PI * 2f);
-            float wideZ = Mathf.Max(5f, (_halfW + 0.8f) / (Mathf.Tan(25f * Mathf.Deg2Rad) * cam.aspect));
-            Vector3 pos, look; float fd;
+            float wideZ = Mathf.Max(5f, (_halfW + 0.9f) / (Mathf.Tan(25f * Mathf.Deg2Rad) * cam.aspect));
+            float midY = (_top + _bottom) * 0.5f;
+            Vector3 look = new Vector3(0f, midY, 0f), pos;
             switch (((sb % 3) + 3) % 3)
             {
                 default:
-                case 0: pos = new Vector3(dolly * 0.8f, Yc, -wideZ); look = new Vector3(dolly * 0.4f, Yc, 0f); fd = wideZ; break;
-                case 1:
-                    {
-                        float x = dolly * _halfW * 0.7f;
-                        pos = new Vector3(x + 1.2f, _top - 0.3f, -2.6f); look = new Vector3(x, _top - 0.6f, 0f); fd = 2.8f; break;
-                    }
-                case 2: pos = new Vector3(dolly * _halfW * 0.5f, 0.4f, -wideZ * 0.75f); look = new Vector3(dolly * _halfW * 0.3f, Yc + 0.4f, 0f); fd = wideZ * 0.8f; break;
+                case 0: pos = new Vector3(dolly * 0.5f, midY + 0.1f, -wideZ); break;
+                case 1: pos = new Vector3(-wideZ * 0.32f + dolly * 0.4f, midY + 0.4f, -wideZ * 1.08f); break;
+                case 2: pos = new Vector3(wideZ * 0.3f + dolly * 0.4f, midY - 0.7f, -wideZ * 1.08f); break;
             }
+            float fd = Vector3.Distance(pos, look);
             rig.Move(cam, pos, look, dt, 2f);
             cam.fieldOfView = 50f;
             HqPost.Focus(fd, calm > 0.5f ? 4f : 5.6f, 50f);
