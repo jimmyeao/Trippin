@@ -127,6 +127,24 @@ namespace TrippinStage
             return cur;
         }
 
+        /// Rounds a polyline's corners with a bend of about `d` metres (a fixed
+        /// radius, like bent glass tube; Smooth alone cuts long corners deep).
+        public static List<Vector3> Fillet(IList<Vector3> pts, float d, int iters = 3)
+        {
+            var dense = new List<Vector3> { pts[0] };
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                var a = pts[i]; var b = pts[i + 1];
+                float len = Vector3.Distance(a, b);
+                if (len < 1e-5f) continue;
+                float e = Mathf.Min(d, len * 0.3f) / len;
+                if (i > 0) dense.Add(Vector3.Lerp(a, b, e));
+                if (i < pts.Count - 2) dense.Add(Vector3.Lerp(a, b, 1f - e));
+                dense.Add(b);
+            }
+            return Smooth(dense, iters);
+        }
+
         /// A hanging cable from a to b sagging by `sag` metres.
         public static List<Vector3> Catenary(Vector3 a, Vector3 b, float sag, int n = 24)
         {

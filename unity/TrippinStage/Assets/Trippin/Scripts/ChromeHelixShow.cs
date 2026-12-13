@@ -89,15 +89,22 @@ namespace TrippinStage
 
             int sb = Mathf.FloorToInt(b / 32f);
             if (sb != _shot) { _shot = sb; rig.Snap(); }
-            float drift = Mathf.Sin(travel / 64f * Mathf.PI * 2f);
-            Vector3 pos, look;
+            // A slow orbit round the middle of the ribbon: swinging ~100 degrees
+            // to and fro over 16 bars on the energy clock, rising and falling,
+            // always on one side of the ribbon and well above it.
+            float swingA = Mathf.Sin(travel / 64f * Mathf.PI * 2f);
+            float bob = Mathf.Sin(travel / 48f * Mathf.PI * 2f);
+            Vector3 look, pos;
+            float r, yy, a0;
             switch (((sb % 3) + 3) % 3)
             {
                 default:
-                case 0: pos = new Vector3(5.5f + drift * 0.8f, 4.4f, -2f); look = new Vector3(0f, 1.5f, 9f); break;
-                case 1: pos = new Vector3(1.2f + drift * 0.4f, 2.6f, -4.5f); look = new Vector3(0f, 1.7f, 10f); break;
-                case 2: pos = new Vector3(-6f, 7.5f + drift * 0.5f, 4f); look = new Vector3(0f, 1.4f, 13f); break;
+                case 0: look = new Vector3(0f, 1.5f, 12f); r = 11f; yy = 4.4f + 1.2f * bob; a0 = -60f; break;   // from the right, ahead
+                case 1: look = new Vector3(0f, 1.6f, 14f); r = 15f; yy = 3.2f + 0.8f * bob; a0 = -150f; break;  // down the ribbon's length
+                case 2: look = new Vector3(0f, 1.4f, 14f); r = 13f; yy = 8.0f + 1.5f * bob; a0 = 70f; break;     // high from the left
             }
+            float ang = (a0 + 50f * swingA) * Mathf.Deg2Rad;
+            pos = look + new Vector3(Mathf.Cos(ang) * r, yy - look.y, Mathf.Sin(ang) * r);
             rig.Move(cam, pos, look, dt, 2f);
             cam.fieldOfView = 50f;
             HqPost.Focus(Vector3.Distance(pos, look), calm > 0.5f ? 4f : 5.6f, 50f);

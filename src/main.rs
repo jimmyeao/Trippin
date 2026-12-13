@@ -2055,6 +2055,9 @@ fn render_loop(
             }
             if let Some(l) = link_out.as_mut() {
                 let scene = r.scene_name(dir.scene);
+                if l.text != title_line {
+                    l.text = title_line.clone();
+                }
                 l.send(&u, scene, pal, f.calm < 0.5, &showparams::tweak(&s.show_params, scene));
             }
             if engine.is_none() {

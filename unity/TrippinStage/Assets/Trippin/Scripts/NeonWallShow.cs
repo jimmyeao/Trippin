@@ -1,105 +1,146 @@
-// unity_neon_wall: a wall of bent neon glyphs (chevrons, rings, squares,
-// zigzags, spirals, brackets) mounted on a dark panel among hanging cables,
-// in warm gold; the glyphs are the only lights, so the cables and the wet
-// floor catch them (LitKit, HqLit.shader).
-//  - Shape: how much of each glyph's tube is lit is the spectrum across the
-//    wall (left = bass, right = highs); a build draws them in, a drop lights
-//    them all.
-//  - Motion: on every beat a wave of light sweeps across the columns, left
+// unity_neon_wall: a neon sign wall. Real words bent in glass tube (NeonFont)
+// on a dark panel among hanging cables, each line underlined in tube: the
+// track playing now ("Artist - Title" on lines of their own), else the DJ
+// name, else TRIPPIN (Trippin sends it as ShowState.text). The letters are
+// the only lights, so the cables and the wet floor catch them (LitKit).
+//  - Shape: each line's underline is a level meter, its lit length that
+//    line's band of the spectrum (top line = bass). The letters stay whole
+//    so the words read, but a build draws them in, a drop lights them all,
+//    and new words (a new track) write themselves in letter by letter.
+//  - Motion: on every beat a wave of light sweeps across the letters, left
 //    to right for two bars, back for the next two (Trippin's beat); the
-//    glyphs sway a few degrees with the phrase, the camera dollies along
-//    the wall on the energy clock.
+//    camera dollies along the wall on the energy clock.
 //  - Breakdown: the waves stop and a slow swell drifts across the wall.
-//  - Colour: the palette's two ends (Palette control: back to warm gold).
+//  - Colour: letters in the palette's first colour, underlines in the
+//    second (Palette control: back to warm gold).
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace TrippinStage
 {
     public sealed class NeonWallShow : LitShow
     {
-        const int Cols = 11, Rows = 5;
-        const float Dx = 1.3f, Dy = 1.15f, Y0 = 0.6f, Zg = -0.16f;
+        const float H = 0.85f, Adv = NeonFont.Width * H + 0.2f, Space = 0.45f, LineGap = 1.35f, Yc = 2.9f, Zg = -0.16f;
+        const int MaxLines = 4, MaxChars = 13, Bins = 12;
 
         protected override Color ClassicA => new Color(1f, 0.55f, 0.18f);
         protected override Color ClassicB => new Color(1f, 0.85f, 0.6f);
 
-        Mesh _panel, _floor;
-        readonly Mesh[] _glyph = new Mesh[Cols * Rows];
-        readonly Vector3[] _pos = new Vector3[Cols * Rows];
-        readonly float[] _share = new float[Cols * Rows], _sway = new float[Cols * Rows];
-        readonly System.Collections.Generic.List<Mesh> _cables = new System.Collections.Generic.List<Mesh>();
-        readonly Color[] _colLight = new Color[Cols];
-        int _shot = -1;
-        float _kick, _swell;
-
-        static System.Collections.Generic.List<Vector3> Glyph(int type, float rot)
+        sealed class Letter
         {
-            var g = new System.Collections.Generic.List<Vector3>();
-            switch (type)
-            {
-                case 0: g.AddRange(new[] { new Vector3(-0.28f, 0.48f, 0), new Vector3(0.3f, 0f, 0), new Vector3(-0.28f, -0.48f, 0) }); break;
-                case 1: g.AddRange(new[] { new Vector3(0f, 0.42f, 0), new Vector3(0.42f, 0.42f, 0), new Vector3(0.42f, -0.42f, 0), new Vector3(-0.42f, -0.42f, 0), new Vector3(-0.42f, 0.42f, 0), new Vector3(0f, 0.42f, 0) }); break;
-                case 2: return LitMesh.Circle(0.44f, 72);
-                case 3: g.AddRange(new[] { new Vector3(-0.5f, -0.3f, 0), new Vector3(-0.25f, 0.3f, 0), new Vector3(0f, -0.3f, 0), new Vector3(0.25f, 0.3f, 0), new Vector3(0.5f, -0.3f, 0) }); break;
-                case 4:
-                    {
-                        float r = 0.46f; var p = new Vector3(-r, r, 0); g.Add(p);
-                        int[] dx = { 1, 0, -1, 0 }, dy = { 0, -1, 0, 1 };
-                        float len = 2f * r;
-                        for (int k = 0; k < 7; k++)
-                        {
-                            p += new Vector3(dx[k % 4], dy[k % 4], 0) * len; g.Add(p);
-                            if (k % 2 == 0) len -= 0.18f;
-                        }
-                        break;
-                    }
-                default: g.AddRange(new[] { new Vector3(-0.36f, 0.46f, 0), new Vector3(-0.36f, -0.4f, 0), new Vector3(0.36f, -0.4f, 0), new Vector3(0.36f, 0.46f, 0) }); break;
-            }
-            var q = Quaternion.Euler(0, 0, rot);
-            for (int i = 0; i < g.Count; i++) g[i] = q * g[i];
-            return LitMesh.Smooth(g, 3);
+            public readonly List<Mesh> strokes = new List<Mesh>();
+            public Vector3 pos;
+            public float x01, share, delay;
+            public bool underline;
+            public float band;
         }
+
+        Mesh _panel, _floor;
+        readonly List<Letter> _letters = new List<Letter>();
+        readonly List<Mesh> _drapes = new List<Mesh>(), _feeds = new List<Mesh>();
+        readonly Color[] _bin = new Color[Bins];
+        string _text;
+        float _halfW = 4f, _top = Yc, _bottom = Yc, _kick, _swell;
+        int _shot = -1;
 
         protected override void Build()
         {
             Env(60f, 0.02f, false);
             LitMaterials();
-            _panel = GearMesh.RoundedBox(new Vector3(34f, 14f, 0.2f), 0f, 1, "wall panel");
-            _floor = GearMesh.RoundedBox(new Vector3(34f, 0.2f, 16f), 0f, 1, "wall floor");
-            for (int r = 0; r < Rows; r++)
-                for (int c = 0; c < Cols; c++)
-                {
-                    int i = r * Cols + c;
-                    int type = (int)(Kit.H(i, 3) * 6f);
-                    float rot = Mathf.Floor(Kit.H(i, 5) * 4f) * 90f;
-                    _glyph[i] = LitMesh.Tube(Glyph(type, rot), 0.028f, 120, 10, "glyph");
-                    _pos[i] = new Vector3((c - (Cols - 1) * 0.5f) * Dx + (Kit.H(i, 7) - 0.5f) * 0.15f, Y0 + r * Dy, Zg - Kit.H(i, 8) * 0.08f);
-                    _sway[i] = (Kit.H(i, 9) - 0.5f) * 2f;
-                    _share[i] = 1f;
-                    // Its feed cables, up to the top of the wall.
-                    for (int k = 0; k < 2; k++)
-                    {
-                        var a = _pos[i] + new Vector3((k - 0.5f) * 0.4f, 0.3f, 0.06f);
-                        var b = new Vector3(a.x + (Kit.H(i, 11 + k) - 0.5f) * 2.5f, 7f, -0.06f);
-                        _cables.Add(LitMesh.Tube(LitMesh.Catenary(a, b, 0.6f + Kit.H(i, 13 + k) * 0.8f), 0.009f, 32, 6, "cable"));
-                    }
-                }
-            // Loose cable runs draped across the wall behind the glyphs.
-            for (int k = 0; k < 140; k++)
+            _panel = GearMesh.RoundedBox(new Vector3(40f, 14f, 0.2f), 0f, 1, "wall panel");
+            _floor = GearMesh.RoundedBox(new Vector3(40f, 0.2f, 16f), 0f, 1, "wall floor");
+            // Loose cable runs draped across the wall, a fifth in front of the letters.
+            for (int k = 0; k < 150; k++)
             {
-                float x0 = (Kit.H(k, 21) - 0.5f) * 18f, y0 = 0.1f + Kit.H(k, 22) * 6.2f;
-                // Most behind the glyphs, a fifth hanging in front of them.
+                float x0 = (Kit.H(k, 21) - 0.5f) * 20f, y0 = 0.1f + Kit.H(k, 22) * 6.2f;
                 float z = Kit.H(k, 28) < 0.2f ? -0.24f - Kit.H(k, 23) * 0.08f : -0.03f - Kit.H(k, 23) * 0.1f;
                 var a = new Vector3(x0, y0, z);
-                var b = new Vector3(x0 + (Kit.H(k, 24) - 0.5f) * 5f, y0 + (Kit.H(k, 25) - 0.5f) * 1.5f, a.z);
-                _cables.Add(LitMesh.Tube(LitMesh.Catenary(a, b, 0.3f + Kit.H(k, 26) * 1.2f), 0.007f + Kit.H(k, 27) * 0.006f, 32, 6, "drape"));
+                var bb = new Vector3(x0 + (Kit.H(k, 24) - 0.5f) * 5f, y0 + (Kit.H(k, 25) - 0.5f) * 1.5f, a.z);
+                _drapes.Add(LitMesh.Tube(LitMesh.Catenary(a, bb, 0.3f + Kit.H(k, 26) * 1.2f), 0.007f + Kit.H(k, 27) * 0.006f, 32, 6, "drape"));
             }
+        }
+
+        /// Upper-case words wrapped into at most MaxLines lines; " - " starts a new line.
+        static List<string> Wrap(string text)
+        {
+            var lines = new List<string>();
+            foreach (var part in text.ToUpperInvariant().Split(new[] { " - ", " – ", "\n" }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                string cur = "";
+                foreach (var w0 in part.Split(' '))
+                {
+                    var w = w0.Trim();
+                    if (w.Length == 0) continue;
+                    if (w.Length > MaxChars) w = w.Substring(0, MaxChars);
+                    if (cur.Length == 0) cur = w;
+                    else if (cur.Length + 1 + w.Length <= MaxChars) cur += " " + w;
+                    else { lines.Add(cur); cur = w; }
+                }
+                if (cur.Length > 0) lines.Add(cur);
+            }
+            if (lines.Count > MaxLines) lines.RemoveRange(MaxLines, lines.Count - MaxLines);
+            if (lines.Count == 0) lines.Add("TRIPPIN");
+            return lines;
+        }
+
+        static float LineWidth(string l)
+        {
+            float w = 0f;
+            foreach (var ch in l) w += ch == ' ' ? Space : Adv;
+            return Mathf.Max(0f, w - 0.2f);
+        }
+
+        void Spell(string text)
+        {
+            foreach (var l in _letters) foreach (var m in l.strokes) Destroy(m);
+            foreach (var m in _feeds) Destroy(m);
+            _letters.Clear(); _feeds.Clear();
+            var lines = Wrap(text);
+            float y0 = Yc + (lines.Count - 1) * LineGap * 0.5f;
+            _halfW = 2f; _top = y0 + H; _bottom = y0 - (lines.Count - 1) * LineGap;
+            for (int li = 0; li < lines.Count; li++)
+            {
+                string l = lines[li];
+                float w = LineWidth(l);
+                _halfW = Mathf.Max(_halfW, w * 0.5f);
+                float x = -w * 0.5f, y = y0 - li * LineGap - H * 0.5f;
+                int n = 0;
+                foreach (var ch in l)
+                {
+                    if (ch == ' ') { x += Space; continue; }
+                    var strokes = NeonFont.Strokes(ch);
+                    if (strokes.Count > 0)
+                    {
+                        var L = new Letter { pos = new Vector3(x, y, Zg - Kit.H(n + li * 31, 8) * 0.03f), delay = n * 0.05f + li * 0.15f };
+                        foreach (var st in strokes)
+                        {
+                            var pts = new List<Vector3>();
+                            foreach (var p in st) pts.Add(new Vector3(p.x * H, p.y * H, 0f));
+                            if (pts.Count < 2) continue;
+                            L.strokes.Add(LitMesh.Tube(pts.Count > 2 ? LitMesh.Fillet(pts, 0.05f, 3) : pts, 0.026f, 64, 10, "letter"));
+                        }
+                        _letters.Add(L);
+                        // Its feed cable, up into the dark.
+                        var a = L.pos + new Vector3(NeonFont.Width * H * 0.5f, H, 0.08f);
+                        var top = new Vector3(a.x + (Kit.H(n + li * 17, 11) - 0.5f) * 2f, 7.5f, -0.06f);
+                        _feeds.Add(LitMesh.Tube(LitMesh.Catenary(a, top, 0.5f + Kit.H(n + li * 17, 13) * 0.7f), 0.009f, 32, 6, "feed"));
+                    }
+                    x += Adv; n++;
+                }
+                // The line's underline, in tube.
+                var u = new Letter { pos = new Vector3(-w * 0.5f, y - 0.22f, Zg), underline = true, delay = li * 0.15f + 0.3f, band = lines.Count > 1 ? li / (lines.Count - 1f) : 0.3f };
+                u.strokes.Add(LitMesh.Tube(new[] { Vector3.zero, new Vector3(w, 0f, 0f) }, 0.022f, 64, 10, "underline"));
+                _letters.Add(u);
+            }
+            foreach (var L in _letters) { L.x01 = Mathf.InverseLerp(-_halfW, _halfW, L.pos.x + 0.25f); L.share = -L.delay * 3f; }
         }
 
         protected override void Frame(ShowState s, float dt)
         {
             dt = Mathf.Clamp(dt, 1e-4f, 1f / 20f);
             LitTick(dt);
+            string want = string.IsNullOrWhiteSpace(s.text) ? "TRIPPIN" : s.text.Trim();
+            if (want != _text) { _text = want; Spell(want); }
             float b = rx.beatS, calm = rx.calm;
             _kick = Eased.Follow(_kick, rx.kick, 20f, 4f, dt);
             float gain = rx.Gain(0.75f, 1.3f) * glow;
@@ -109,53 +150,58 @@ namespace TrippinStage
             float accent = Mathf.Repeat(b, 4f) < 1f ? 1f : 0.6f;
             float amp = (0.5f + 0.9f * _kick + 0.5f * rx.bassFast) * accent * (1f - calm);
             _swell += dt * (0.12f + 0.08f * rx.lum);
-            float phrase = Mathf.Sin(b / 32f * Mathf.PI);
 
             GearDraw.Draw(_panel, mPanel, GearDraw.T(new Vector3(0f, 3f, 0.1f)));
             GearDraw.Draw(_floor, mWet, GearDraw.T(new Vector3(0f, -0.3f, -8f)));
-            foreach (var m in _cables) GearDraw.Draw(m, mCable, Matrix4x4.identity);
+            foreach (var m in _drapes) GearDraw.Draw(m, mCable, Matrix4x4.identity);
+            foreach (var m in _feeds) GearDraw.Draw(m, mCable, Matrix4x4.identity);
+            for (int i = 0; i < Bins; i++) _bin[i] = Color.black;
 
-            for (int r = 0; r < Rows; r++)
-                for (int c = 0; c < Cols; c++)
-                {
-                    int i = r * Cols + c;
-                    float x = c / (Cols - 1f);
-                    float order = rightToLeft ? 1f - x : x;
-                    float wave = Pulse(ph, order * 0.55f) * amp;
-                    float drift = 0.5f + 0.5f * Mathf.Sin((_swell - x * 0.7f - r * 0.15f) * Mathf.PI * 2f);
-                    wave = Mathf.Lerp(wave, drift * 0.8f, calm);
-                    float spec = rx.Spec(0.05f + 0.9f * x);
-                    float want = Mathf.Lerp(0.25f + 0.75f * Mathf.Clamp01(spec * 1.3f + r * 0.05f), 1f, calm);
-                    want = Mathf.Lerp(want, 0.15f, rx.tension * 0.8f);
-                    want = Mathf.Lerp(want, 1f, rx.impact);
-                    _share[i] = Eased.Follow(_share[i], want, 10f, 2.5f, dt);
-                    float level = (0.3f + wave) * gain * (1f + rx.impact * 0.8f) * 2.4f;
-                    var col = (c + r) % 3 == 0 ? colB : colA;
-                    var q = Quaternion.Euler(0, 0, _sway[i] * 6f * phrase);
-                    GearDraw.Draw(_glyph[i], mNeon, GearDraw.TRS(_pos[i], q), Emit(col, level, _share[i]));
-                    _colLight[c] += col * (level * cast * (0.3f + 0.7f * _share[i]));
-                }
-            // The light thrown: one line per column, down its glyphs.
-            for (int c = 0; c < Cols; c++)
+            foreach (var L in _letters)
             {
-                float x = (c - (Cols - 1) * 0.5f) * Dx;
-                LineLights.Add(new Vector3(x, Y0, Zg - 0.05f), new Vector3(x, Y0 + (Rows - 1) * Dy, Zg - 0.05f), _colLight[c] * 0.6f, 0.45f);
-                _colLight[c] = Color.black;
+                float x = L.x01;
+                float order = rightToLeft ? 1f - x : x;
+                float wave = Pulse(ph, order * 0.55f) * amp;
+                float drift = 0.5f + 0.5f * Mathf.Sin((_swell - x * 0.7f) * Mathf.PI * 2f);
+                wave = Mathf.Lerp(wave, drift * 0.8f, calm);
+                float target = L.underline ? Mathf.Lerp(0.1f + 0.9f * Mathf.Clamp01(rx.Spec(0.06f + 0.8f * L.band) * 1.5f), 0.6f, calm) : 1f;
+                target = Mathf.Lerp(target, 0.15f, rx.tension * 0.8f);
+                target = Mathf.Lerp(target, 1f, rx.impact);
+                // New words draw in one letter after another (share starts below zero).
+                L.share = L.share < 0f ? L.share + dt * 1.5f : Eased.Follow(L.share, target, 10f, 2.5f, dt);
+                float sh = Mathf.Clamp01(L.share);
+                float level = (0.3f + wave) * gain * (1f + rx.impact * 0.8f) * 2.4f;
+                var col = L.underline ? colB : colA;
+                var m = GearDraw.T(L.pos);
+                foreach (var st in L.strokes) GearDraw.Draw(st, mNeon, m, Emit(col, L.underline ? level * 0.8f : level, sh));
+                int bi = Mathf.Clamp((int)(x * Bins), 0, Bins - 1);
+                _bin[bi] += col * (level * cast * (0.3f + 0.7f * sh) * (L.underline ? 1.5f : 1f));
+            }
+            // The light thrown: one line per bin across the wall, down the text.
+            for (int i = 0; i < Bins; i++)
+            {
+                float x = Mathf.Lerp(-_halfW, _halfW, (i + 0.5f) / Bins);
+                LineLights.Add(new Vector3(x, _bottom - 0.2f, Zg - 0.05f), new Vector3(x, _top, Zg - 0.05f), _bin[i] * 0.25f, 0.45f);
             }
             PushLights(30f, 0.004f);
             hazeScale = 0.6f;
 
-            // Shots: wide, close, low; the camera dollies along the wall.
+            // Shots: wide (fits the text), close along a line, low; a slow dolly.
             int sb = Mathf.FloorToInt(b / 32f);
             if (sb != _shot) { _shot = sb; rig.Snap(); }
-            float x0 = 3.2f * Mathf.Sin(travel / 64f * Mathf.PI * 2f);
+            float dolly = Mathf.Sin(travel / 64f * Mathf.PI * 2f);
+            float wideZ = Mathf.Max(5f, (_halfW + 0.8f) / (Mathf.Tan(25f * Mathf.Deg2Rad) * cam.aspect));
             Vector3 pos, look; float fd;
             switch (((sb % 3) + 3) % 3)
             {
                 default:
-                case 0: pos = new Vector3(x0, 2.9f, -5.5f); look = new Vector3(x0 * 0.7f, 2.9f, 0f); fd = 5.5f; break;
-                case 1: pos = new Vector3(x0 * 0.5f + 1f, 3.2f, -2.4f); look = new Vector3(x0 * 0.5f + 0.4f, 3.0f, 0f); fd = 2.5f; break;
-                case 2: pos = new Vector3(x0, 0.4f, -3.6f); look = new Vector3(x0 * 0.8f, 3.4f, 0f); fd = 4.2f; break;
+                case 0: pos = new Vector3(dolly * 0.8f, Yc, -wideZ); look = new Vector3(dolly * 0.4f, Yc, 0f); fd = wideZ; break;
+                case 1:
+                    {
+                        float x = dolly * _halfW * 0.7f;
+                        pos = new Vector3(x + 1.2f, _top - 0.3f, -2.6f); look = new Vector3(x, _top - 0.6f, 0f); fd = 2.8f; break;
+                    }
+                case 2: pos = new Vector3(dolly * _halfW * 0.5f, 0.4f, -wideZ * 0.75f); look = new Vector3(dolly * _halfW * 0.3f, Yc + 0.4f, 0f); fd = wideZ * 0.8f; break;
             }
             rig.Move(cam, pos, look, dt, 2f);
             cam.fieldOfView = 50f;

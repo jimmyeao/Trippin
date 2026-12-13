@@ -2026,7 +2026,7 @@ pub fn dump_feed(path: &std::path::Path, out: &std::path::Path, palette: &str) -
     let mut w = std::io::BufWriter::new(std::fs::File::create(out)?);
     let (name, frames) = track_uniforms(path)?;
     for u in &frames {
-        writeln!(w, "{}", crate::link::frame_json(u, "", &pal, false, u.calm < 0.5, &Default::default()))?;
+        writeln!(w, "{}", crate::link::frame_json(u, "", &pal, false, u.calm < 0.5, &Default::default(), ""))?;
     }
     w.flush()?;
     println!("{}: {} frames ({:.1} s) -> {}", name, frames.len(), frames.len() as f32 / 60.0, out.display());
