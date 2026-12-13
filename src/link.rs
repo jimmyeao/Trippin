@@ -22,6 +22,9 @@ pub struct Link {
     /// here at `speed` x Trippin's, so moving the slider never jumps them.
     clocks_in: Option<[f32; 5]>,
     clocks_out: [f32; 5],
+    /// The words a show may spell (unity_neon_wall): the track playing now
+    /// ("Artist - Title"), else the DJ name, else TRIPPIN; set by main.rs.
+    pub text: String,
 }
 
 impl Link {
@@ -36,6 +39,7 @@ impl Link {
             last_scene: String::new(),
             clocks_in: None,
             clocks_out: [0.0; 5],
+            text: String::new(),
         })
     }
 
@@ -49,7 +53,7 @@ impl Link {
             self.last_scene = scene.to_string();
         }
         let u = self.apply(u, tweak);
-        let msg = frame_json(&u, scene, &self.palette, cut, drums, tweak);
+        let msg = frame_json(&u, scene, &self.palette, cut, drums, tweak, &self.text);
         let _ = self.sock.send_to(msg.to_string().as_bytes(), self.addr);
     }
 
@@ -100,6 +104,7 @@ pub fn frame_json(
     cut: bool,
     drums: bool,
     tweak: &Tweak,
+    text: &str,
 ) -> serde_json::Value {
     json!({
         "time": u.time, "dt": u.dt,
@@ -122,5 +127,8 @@ pub fn frame_json(
         // Speed and Reactivity for the show on air (showparams.rs); the
         // engine runs its camera at `speed` and shapes its levels by `react`.
         "speed": tweak.speed, "react": tweak.react,
+        // Words a show may spell (the now-playing line or the DJ name).
+        // Older engines ignore it.
+        "text": text,
     })
 }

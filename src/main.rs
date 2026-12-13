@@ -765,6 +765,11 @@ fn render_loop(
     let trans_test = std::env::var("TRIPPIN_TRANS_TEST").ok().and_then(|n| timeline::Transition::from_name(&n));
     // The playing show has its dancers switched off (Timeline::dancers).
     let mut show_no_dancers: bool;
+    // The song a timeline show is playing (its file's tags), which names the
+    // track for the title scenes and the neon sign while the show runs: the
+    // live now-playing source still reports whatever played before.
+    let mut show_song: Option<std::path::PathBuf> = None;
+    let mut show_track: Option<nowplaying::Track> = None;
     // `palette = "auto"` mood matcher (palettes::Auto).
     let mut auto_pal = palettes::Auto::default();
     // A LUT fade in progress: the `art` palette's cover changes, and Look
@@ -805,6 +810,14 @@ fn render_loop(
     // Type scenes: the now-playing line in the title texture, and the share
     // of its width the text covers (u.look4.w).
     let mut title_line = String::new();
+    // unity_neon_wall spells timeline text on its sign (see the link below).
+    let mut sign_text: Option<String> = None;
+    let mut sign_scene = usize::MAX;
+    let mut sign_seen = 0.0f32;
+    // `born` of each text slot the sign spelled: the overlay never draws
+    // those, not even fading out after the cut away from the sign (owner:
+    // the neon words came back as plain text for a moment).
+    let mut sign_born = [f32::NAN; text::TEXT_SLOTS];
     let mut title_frac = 0.0f32;
     // The image in the logo scene's texture (gfx::Statics::logo starts as
     // the Trippin logo, which is "").
@@ -1523,6 +1536,19 @@ fn render_loop(
                     new_fired = t;
                     show_no_dancers = !doc.dancers;
                 }
+                let song = pos_t.and_then(|t| doc.clip_at(t)).map(|(_, c)| c.song.clone());
+                if song != show_song {
+                    show_track = song.as_deref().map(|p| {
+                        let m = crate::lyrics::track_meta(p);
+                        let title = if m.title.trim().is_empty() {
+                            p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+                        } else {
+                            m.title
+                        };
+                        nowplaying::Track { artist: m.artist, title, source: "Timeline".into(), duration: m.duration, ..Default::default() }
+                    });
+                    show_song = song;
+                }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
                 fade_p = doc
                     .cues
@@ -1537,6 +1563,9 @@ fn render_loop(
                         })
                     })
                     .unwrap_or(-1.0);
+            } else {
+                show_song = None;
+                show_track = None;
             }
             drop(guard);
             fired_past = new_fired;
@@ -2008,11 +2037,8 @@ fn render_loop(
         // Type scenes (type_field): the track playing now, else the DJ name,
         // else TRIPPIN, rasterised into title_tex when it changes.
         {
-            let now_line = lock(&shared.np)
-                .track
-                .as_ref()
-                .map(|t| t.line())
-                .filter(|l| !l.trim().is_empty());
+            let np_track = show_track.clone().or_else(|| lock(&shared.np).track.clone());
+            let now_line = np_track.as_ref().map(|t| t.line()).filter(|l| !l.trim().is_empty());
             let dj = || {
                 let n = s.brand_name.trim();
                 if n.is_empty() { "TRIPPIN".to_string() } else { n.to_string() }
@@ -2023,7 +2049,7 @@ fn render_loop(
                 let mode = camera::scene_params(on_air)
                     .first()
                     .map_or(0.0, |p| camera::param_value(&s.show_params, on_air, p)) as u32;
-                let track = lock(&shared.np).track.clone();
+                let track = np_track.clone();
                 let part = track.and_then(|t| match mode {
                     1 if !t.title.trim().is_empty() => Some(t.title.trim().to_string()),
                     2 if !t.artist.trim().is_empty() => Some(t.artist.trim().to_string()),
@@ -2034,7 +2060,7 @@ fn render_loop(
             } else if on_air == "drone_title" {
                 // Two lines: the title, then the artist (the drones spell
                 // one, fly about, then spell the other).
-                let track = lock(&shared.np).track.clone();
+                let track = np_track.clone();
                 match track {
                     Some(t) if !t.title.trim().is_empty() => {
                         let artist = t.artist.trim();
@@ -2192,6 +2218,44 @@ fn render_loop(
             }
             if let Some(l) = link_out.as_mut() {
                 let scene = r.scene_name(dir.scene);
+                // unity_neon_wall spells the timeline's text on its sign
+                // instead of the overlay drawing it (no clash: the overlay
+                // is held off below while it's on air). The words outlive
+                // their cue by `SIGN_GRACE_S` only, enough to bridge sung
+                // words without the sign flicking to the title between them;
+                // held until the next text, "BUY TIME" stayed lit through
+                // a whole 8-bar sign block where nothing was sung (owner).
+                // Then, and on a scene change, it's the title line again.
+                if scene == NEON_SIGN_SCENE {
+                    if dir.scene != sign_scene {
+                        sign_scene = dir.scene;
+                        sign_text = None;
+                    }
+                    for (k, t) in text_slots.iter().enumerate() {
+                        if let Some(t) = t {
+                            sign_born[k] = t.born;
+                        }
+                    }
+                    let live: Vec<&str> = text_slots
+                        .iter()
+                        .flatten()
+                        .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
+                        .map(|t| t.spec.text.as_str())
+                        .collect();
+                    if !live.is_empty() {
+                        sign_text = Some(live.join(" "));
+                        sign_seen = u.time;
+                    } else if u.time - sign_seen > SIGN_GRACE_S {
+                        sign_text = None;
+                    }
+                } else {
+                    sign_scene = usize::MAX;
+                    sign_text = None;
+                }
+                let want = sign_text.as_deref().unwrap_or(&title_line);
+                if l.text != want {
+                    l.text = want.to_string();
+                }
                 l.send(&u, scene, pal, f.calm < 0.5, &showparams::tweak(&s.show_params, scene));
             }
             if engine.is_none() {
@@ -2300,8 +2364,14 @@ fn render_loop(
         let now_t = u.time;
         let mut text_u = text::TextUniforms::default();
         let mut any_text = false;
+        // On the neon sign the words are the scene: no overlay on top.
+        let on_sign = s.unity_link && r.scene_name(dir.scene) == NEON_SIGN_SCENE;
         for (slot, st) in text_slots.iter_mut().enumerate() {
             let Some(ts) = st else { continue };
+            if !on_sign && ts.born == sign_born[slot] {
+                *st = None;
+                continue;
+            }
             let mut opacity = ((now_t - ts.born) / 0.35).min(1.0);
             if let Some(o) = ts.out_at {
                 opacity *= (1.0 - (now_t - o) / 0.5).max(0.0);
@@ -2336,7 +2406,7 @@ fn render_loop(
             };
             any_text = true;
         }
-        let text_arg = any_text.then_some(&text_u);
+        let text_arg = (any_text && !on_sign).then_some(&text_u);
         // Stream overlays: now-playing card, branding, ticker.
         if shared.np_replay.swap(false, Ordering::Relaxed) {
             overlays.replay_card(now_t);
@@ -4212,6 +4282,11 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     }
     Ok(())
 }
+
+/// The Unity show that spells timeline text on a neon sign (link `text`).
+const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
+/// Seconds the sign keeps words after their cue ends (gaps between sung words).
+const SIGN_GRACE_S: f32 = 1.5;
 
 fn main() -> Result<()> {
     // Panics on the render thread must be visible — a silent death leaves the

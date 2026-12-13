@@ -342,6 +342,14 @@ namespace TrippinStage.EditorTools
                 ("unity_groovebox", typeof(GrooveboxShow)),
                 ("unity_movingheads", typeof(MovingHeadsShow)),
                 ("unity_cdj", typeof(CdjShow)),
+                ("unity_neon_hall", typeof(NeonHallShow)),
+                ("unity_neon_wall", typeof(NeonWallShow)),
+                ("unity_gimbal_rings", typeof(GimbalRingsShow)),
+                ("unity_bulb_grid", typeof(BulbGridShow)),
+                ("unity_chrome_helix", typeof(ChromeHelixShow)),
+                ("unity_light_forest", typeof(LightForestShow)),
+                ("unity_gallery_cube", typeof(GalleryCubeShow)),
+                ("unity_chains", typeof(ChainsShow)),
             };
             // Extra materials for the ported scenes: instancing must be on the
             // material asset or the build strips the variant (AGENTS.md).
@@ -427,6 +435,14 @@ namespace TrippinStage.EditorTools
                 if (ks is KineticShow g_kinetic)
                 {
                     g_kinetic.gearMat = Mat("Trippin/HqGear", "HqGear");
+                }
+                if (ks is LitShow g_lit)
+                {
+                    g_lit.litMat = Mat("Trippin/HqLit", "HqLit");
+                }
+                if (ks is NeonHallShow g_hall)
+                {
+                    g_hall.hallMat = Mat("Trippin/HqHall", "HqHall");
                 }
                 if (ks is MirrorWallShow g_mirrors)
                 {

@@ -25,6 +25,8 @@ namespace TrippinStage
         public float[] wave = new float[64];
         public float[] palette = new float[24];
         public string scene = "";
+        /// Words a show may spell: the track playing now, else the DJ name (app 0.31+; older apps send none).
+        public string text = "";
         public bool cut, drums = true;
         /// The on-air show's [TrippinParam] values, in manifest order (ShowParams).
         public float[] knobs = new float[0];

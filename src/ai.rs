@@ -1223,6 +1223,18 @@ timed lyrics, use the web lookup's hook if you have it. Never more than four wor
   - breakdowns: one quiet word or the artist, \"anim\":\"type\", style \"neon\" or \"wave\", \
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
+  - the neon sign: while unity_neon_wall is on air, text is not an overlay; its words are \
+bent into neon tube on the sign itself (style, pos, anim, fx and size don't apply; each new \
+text replaces the sign's words and they stay until the next). With no text it spells the \
+artist and title. The owner likes it: use it in every track that has text, 3-6 sign \
+moments a track (more in a long song with a lot of vocals, fewer in a short or instrumental \
+one), spread over the WHOLE track, never bunched at the start: the title in the intro, then \
+one in each later section that has words, i.e. each chorus or hook, a breakdown's quiet line, \
+the last drop, the outro. Each is a block whose scene is unity_neon_wall with the text on it: \
+the title, or the hook's key words where they are sung (\"seq\":\"sung\" works: each sung \
+word replaces the last on the sign). Open the show with the title on the sign. End \
+each sign block on the first 2-bar line after its words, then cut to another scene. A few words at a time (13 letters a line, 4 lines). Sign moments may be most of the \
+track's text moments.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
 whole song, never where text is up, and never over a video scene (names starting \
@@ -1798,7 +1810,15 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
     let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
     clips.sort_unstable();
     clips.dedup();
-    let cap = |s: &str| if history.resting(s) { REST_KEEP } else { MAX_VISITS };
+    let cap = |s: &str| {
+        if s == NEON_SIGN {
+            SIGN_MAX
+        } else if history.resting(s) {
+            REST_KEEP
+        } else {
+            MAX_VISITS
+        }
+    };
     let mut swaps = Vec::new();
     for clip in clips {
         let sc = scene_cues(cues, clip);
@@ -3363,6 +3383,9 @@ fn expand_plan(
         text_top_up(a, cues, scenes, routines, warnings);
         pace_show(a, cues, scenes, &chosen, warnings);
         text_off_other_words(a, cues, warnings);
+        // After text_off_other_words: it would move or drop the phrase holds
+        // (they sit over the next line's singing on purpose).
+        sign_moments(a, cues, scenes, warnings);
         clear_for_text(a.clip, cues, warnings);
         warnings.push(pacing_note(a, cues));
     }
@@ -3984,6 +4007,153 @@ fn hold_cap(
         }
     }
     added
+}
+
+/// The Unity show that spells timeline text on a neon sign (main.rs sends
+/// the text over the link and holds the overlay off while it's on air).
+pub const NEON_SIGN: &str = "unity_neon_wall";
+/// Most sign moments a song gets (also its visit cap in `spread_scenes`).
+const SIGN_MAX: usize = 6;
+/// Beats a sign moment holds at least (the words write in) and at most
+/// (with no words up the sign spells the title, which outstayed its
+/// welcome over a fixed 8 bars: owner).
+const SIGN_MIN: f64 = 8.0;
+const SIGN_HOLD: f64 = 48.0;
+
+/// The neon sign gets the words (owner: the model used it twice at the
+/// start of a song and never again, though the prompt asks for 3-6 spread
+/// over the track): 3-6 of the song's text moments by length (one per ~96
+/// beats), the ones furthest from the sign's other moments first, and
+/// always the song's title at the opening (added over the intro when the
+/// plan has none early). Each runs on unity_neon_wall from the bar its words
+/// start to the first 2-bar line (counted from that bar) at least 2 beats
+/// after they end (at least `SIGN_MIN` beats, at most `SIGN_HOLD`): running
+/// on to the next 8-bar phrase held one line up to 25 beats (owner: "still
+/// holding on to the text too long"). Then it cuts to the scene the plan
+/// had due there; scene cuts inside are dropped. After its last word the
+/// sign holds the moment's whole phrase up to the cut, so it never falls
+/// back to the title in between (owner: show the text, then cut away on
+/// the phrase). Stretches with a stutter are left alone (their flips are
+/// scene cues).
+fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnings: &mut Vec<String>) {
+    if !scenes.iter().any(|s| s == NEON_SIGN) || a.beats < 64.0 {
+        return;
+    }
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let text_of = |c: &Cue| match &c.kind {
+        CueKind::Text(t) if c.clip == a.clip && !t.text.trim().is_empty() => Some(t.text.clone()),
+        _ => None,
+    };
+    // The opening title: the earliest text in the first 30% that is the
+    // title's words, else a title card over the first block.
+    let title = title_of(&a.name);
+    let title_words: Vec<String> = title.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
+    let mut opening: Option<f64> = None;
+    if !title_words.is_empty() {
+        opening = cues
+            .iter()
+            .filter(|c| c.beat < a.beats * 0.3)
+            .filter(|c| {
+                text_of(c).is_some_and(|t| {
+                    let w: Vec<String> = t.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
+                    !w.is_empty() && w.iter().all(|x| title_words.contains(x))
+                })
+            })
+            .map(|c| c.beat)
+            .fold(None, |m: Option<f64>, b| Some(m.map_or(b, |m| m.min(b))));
+        if opening.is_none() {
+            let (s, e) = a.blocks.first().map_or((0.0, 16.0), |b| (b.1 as f64 * 4.0, (b.2 + 1) as f64 * 4.0));
+            cues.push(Cue {
+                clip: a.clip,
+                beat: s,
+                beats: (e - s).max(SIGN_MIN),
+                kind: CueKind::Text(crate::text::TextSpec { text: title.clone(), ..Default::default() }),
+            });
+            opening = Some(s);
+            warnings.push(format!("clip {}: the title opens on the neon sign", a.clip));
+        }
+    }
+    // Text moments: runs of words under 8 beats apart (start, end of the
+    // last word, the words in order).
+    let mut texts: Vec<(f64, f64, String)> =
+        cues.iter().filter_map(|c| text_of(c).map(|t| (c.beat, c.beat + c.beats.max(0.25), t))).collect();
+    texts.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut runs: Vec<(f64, f64, Vec<String>)> = Vec::new();
+    for (b, e, t) in texts {
+        match runs.last_mut() {
+            Some(r) if b - r.1 <= 8.0 => {
+                r.1 = r.1.max(e);
+                if r.2.last() != Some(&t) {
+                    r.2.push(t);
+                }
+            }
+            _ => runs.push((b, e, vec![t])),
+        }
+    }
+    let span = |r: &(f64, f64, Vec<String>)| {
+        let start = (r.0 / 4.0).floor() * 4.0;
+        let end = start + ((r.1 + 2.0 - start) / 8.0).ceil() * 8.0;
+        (start, end.clamp(start + SIGN_MIN, start + SIGN_HOLD).min(a.beats))
+    };
+    let want = ((a.beats / 96.0).round() as usize).clamp(3, SIGN_MAX);
+    let mut on: Vec<f64> = runs
+        .iter()
+        .map(|r| r.0)
+        .filter(|&m| scene_at(cues, a.clip, m).as_deref() == Some(NEON_SIGN))
+        .collect();
+    let in_stutter = |lo: f64, hi: f64| a.stutters.iter().any(|&(s, len, _)| s + len + 1.0 >= lo && s - 1.0 <= hi);
+    let mut added = 0;
+    loop {
+        // The opening title first, then the moments furthest from the sign's others.
+        let first = opening.take().and_then(|o| runs.iter().find(|r| r.0 <= o + 1e-6 && r.1 >= o - 1e-6 || (r.0 - o).abs() < 1e-6));
+        let pick = match first {
+            Some(r) if !on.iter().any(|&m| (m - r.0).abs() < 1e-6) => Some(r),
+            Some(_) => continue,
+            None if on.len() >= want => None,
+            None => runs
+                .iter()
+                .filter(|r| !on.iter().any(|&o| (o - r.0).abs() < SIGN_MIN))
+                .filter(|r| {
+                    let (s, e) = span(r);
+                    !in_stutter(s, e)
+                })
+                .max_by(|x, y| {
+                    let d = |m: f64| on.iter().map(|&o| (o - m).abs()).fold(f64::INFINITY, f64::min);
+                    d(x.0).total_cmp(&d(y.0))
+                }),
+        };
+        let Some(r) = pick.cloned() else { break };
+        let (start, end) = span(&r);
+        let back = scene_at(cues, a.clip, end - 1e-3);
+        cues.retain(|c| !(c.clip == a.clip && c.beat >= start - 1e-6 && c.beat < end - 1e-6 && matches!(c.kind, CueKind::Scene(_))));
+        cues.push(Cue { clip: a.clip, beat: start, beats: a.beats - start, kind: CueKind::Scene(NEON_SIGN.into()) });
+        let next_cut = cues.iter().any(|c| c.clip == a.clip && (c.beat - end).abs() < 1e-6 && matches!(c.kind, CueKind::Scene(_)));
+        if let Some(b) = back.filter(|b| b != NEON_SIGN && end < a.beats - 1e-6 && !next_cut) {
+            cues.push(Cue { clip: a.clip, beat: end, beats: a.beats - end, kind: CueKind::Scene(b) });
+        }
+        // Hold the words to the cut: the whole phrase after the last word.
+        if end - r.1 >= 1.0 {
+            // The phrase's last words that fit the sign (4 lines of 13).
+            let mut phrase = String::new();
+            for t in r.2.iter().rev() {
+                if !phrase.is_empty() && phrase.len() + t.len() + 1 > 44 {
+                    break;
+                }
+                phrase = if phrase.is_empty() { t.clone() } else { format!("{t} {phrase}") };
+            }
+            cues.push(Cue {
+                clip: a.clip,
+                beat: r.1,
+                beats: end - r.1,
+                kind: CueKind::Text(crate::text::TextSpec { text: phrase, ..Default::default() }),
+            });
+        }
+        on.push(r.0);
+        added += 1;
+    }
+    if added > 0 {
+        warnings.push(format!("clip {}: {added} text moment(s) put on the neon sign ({} in all)", a.clip, on.len()));
+    }
 }
 
 /// Words on screen get the screen: no scene cut, transform, echo or accent
@@ -4752,6 +4922,62 @@ mod tests {
             assert!(scene_meta(s).clean, "{s}");
         }
         assert!(!scene_meta("aurora").clean);
+    }
+
+    #[test]
+    fn text_moments_go_to_the_neon_sign_across_the_song() {
+        let a = analysis();
+        let scene = |b: f64, s: &str| Cue { clip: 0, beat: b, beats: 128.0 - b, kind: CueKind::Scene(s.into()) };
+        let text = |b: f64| Cue {
+            clip: 0,
+            beat: b,
+            beats: 4.0,
+            kind: CueKind::Text(crate::text::TextSpec { text: "HI".into(), ..Default::default() }),
+        };
+        let mut cues = vec![scene(0.0, "aurora"), scene(48.0, "pulse_grid"), scene(56.0, "led_wall")];
+        cues.extend([2.0, 41.0, 80.0, 121.0].map(text));
+        let list: Vec<String> = ["aurora", "pulse_grid", "led_wall", NEON_SIGN].map(String::from).to_vec();
+        let mut w = Vec::new();
+        sign_moments(&a, &mut cues, &list, &mut w);
+        let on = [2.0, 41.0, 80.0, 121.0].iter().filter(|&&b| scene_at(&cues, 0, b).as_deref() == Some(NEON_SIGN)).count();
+        assert_eq!(on, 3, "{w:?}");
+        // The scene due after a sign moment comes back.
+        assert_eq!(scene_at(&cues, 0, 72.5).as_deref(), Some("led_wall"));
+        // Without the sign in the list nothing changes.
+        let mut plain = vec![scene(0.0, "aurora"), text(2.0)];
+        sign_moments(&a, &mut plain, &list[..3], &mut w);
+        assert_eq!(plain.len(), 2);
+    }
+
+    #[test]
+    fn the_sign_opens_with_the_title_and_cuts_on_the_phrase() {
+        let mut a = analysis();
+        a.name = "Someone - Buy Time".into();
+        let scene = |b: f64, s: &str| Cue { clip: 0, beat: b, beats: 128.0 - b, kind: CueKind::Scene(s.into()) };
+        let word = |b: f64, t: &str| Cue {
+            clip: 0,
+            beat: b,
+            beats: 1.0,
+            kind: CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() }),
+        };
+        let list: Vec<String> = ["aurora", "pulse_grid", "led_wall", NEON_SIGN].map(String::from).to_vec();
+        // No title text in the plan: one is added at the opening, on the sign.
+        let mut cues = vec![scene(0.0, "aurora"), scene(32.0, "pulse_grid"), word(66.0, "LOSE"), word(67.0, "IT")];
+        let mut w = Vec::new();
+        sign_moments(&a, &mut cues, &list, &mut w);
+        assert_eq!(scene_at(&cues, 0, 0.5).as_deref(), Some(NEON_SIGN), "{w:?}");
+        assert!(cues.iter().any(|c| c.beat < 16.0 && matches!(&c.kind, CueKind::Text(t) if t.text == "BUY TIME")));
+        // The sung words: sign from their bar to the 2-bar line after them,
+        // the phrase held after the last word, then the scene due there.
+        assert_eq!(scene_at(&cues, 0, 64.5).as_deref(), Some(NEON_SIGN), "{w:?}");
+        let end = cues
+            .iter()
+            .filter(|c| c.beat > 64.0 && matches!(&c.kind, CueKind::Scene(s) if s != NEON_SIGN))
+            .map(|c| c.beat)
+            .fold(f64::INFINITY, f64::min);
+        assert_eq!(end, 72.0, "the cut lands on the 2-bar line after the words");
+        assert_eq!(scene_at(&cues, 0, end + 0.5).as_deref(), Some("pulse_grid"));
+        assert!(cues.iter().any(|c| (c.beat - 68.0).abs() < 1e-6 && matches!(&c.kind, CueKind::Text(t) if t.text == "LOSE IT")));
     }
 
     #[test]
