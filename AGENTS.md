@@ -1206,12 +1206,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (The Reflex: one text card against the 3-6 asked for, the dancer on 85%
   of the song, whole 4-bar blocks on one scene; owner: "hardly any text",
   "dancers over used", "hangs on to some scenes too long"):
-  `dancer_budget` keeps her to 60% of the song and 24 bars at a stretch
+  `dancer_budget` keeps her to half the song and 16 bars at a stretch
   (calm and instrumental blocks go first, a sung breakdown keeps her);
   `text_top_up` puts the title and the most repeated 2-4 word phrase up
   where they're sung until there are 5 text moments; `hold_cap` splits a
   scene held past 3 bars in a groove (2 in a build, 6 calm, x1.5 flights)
   at the middle bar.
+- **Text: quotes are never kerned into a neighbour** (`text.rs`
+  `rasterize_pad`): Bahnschrift tucks an apostrophe under a T's crossbar,
+  so lyric text "DON'T" rendered as DONT.
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its

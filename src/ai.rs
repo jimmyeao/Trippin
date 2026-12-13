@@ -3507,12 +3507,12 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
 
 /// The dancer is a guest, not the show (owner: "the dancers are over
 /// used"; the model kept her on for 85% of The Reflex though the prompt
-/// asks for a third off): at most 60% of the song and 24 bars at a
-/// stretch. Whole blocks go off, calm and instrumental ones first, a long
+/// asks for a third off; at 57% she was still in every frame): at most
+/// half the song and 16 bars at a stretch. Whole blocks go off, calm and instrumental ones first, a long
 /// run split near its middle; she comes back with the routine she had.
 fn dancer_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
-    const MAX_SHARE: f64 = 0.6;
-    const MAX_RUN_BARS: usize = 24;
+    const MAX_SHARE: f64 = 0.5;
+    const MAX_RUN_BARS: usize = 16;
     let n = a.blocks.len();
     if n == 0 {
         return;
@@ -3626,7 +3626,7 @@ fn dancer_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<Strin
     cues.extend(add);
     let on_bars: usize = (0..n).filter(|&i| on[i]).map(bars).sum();
     warnings.push(format!(
-        "clip {}: dancer off over {} more block(s) (on {}% of the song, 24 bars at a time at most)",
+        "clip {}: dancer off over {} more block(s) (on {}% of the song, 16 bars at a time at most)",
         a.clip,
         gone.len(),
         on_bars * 100 / total.max(1)
@@ -4569,17 +4569,17 @@ mod tests {
             .iter()
             .map(|c| (c.beat, format!("{:?}", c.kind)))
             .collect();
-        // On over 32 bars: the breakdown and outro go first (calm, the run
-        // is too long), then the grooves (the least need of what's left);
-        // she's back for the build with her routine. On 16 of 32 bars.
+        // On over 32 bars: the breakdown and outro go first (calm), then a
+        // groove and the build split what's left (16 bars at most at a
+        // stretch); she's back for the drop with her routine. On 16 of 32.
         assert_eq!(
             got,
             vec![
                 (0.0, "Dancer(true)".to_string()),
                 (0.0, "Clip(\"stock_disco\")".to_string()),
-                (16.0, "Dancer(false)".to_string()),
-                (48.0, "Dancer(true)".to_string()),
-                (48.0, "Clip(\"stock_disco\")".to_string()),
+                (32.0, "Dancer(false)".to_string()),
+                (64.0, "Dancer(true)".to_string()),
+                (64.0, "Clip(\"stock_disco\")".to_string()),
                 (96.0, "Dancer(false)".to_string()),
             ],
             "{w:?}"

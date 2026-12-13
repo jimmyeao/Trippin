@@ -439,11 +439,18 @@ fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
     let mut glyphs = Vec::new();
     let mut caret = 0.0f32;
     let mut last = None;
+    let mut last_ch = ' ';
+    // Bahnschrift kerns a quote deep into a capital T, so DON'T came out
+    // DONT (the apostrophe hidden under the crossbar): never pull a quote
+    // into its neighbour.
+    let quote = |c: char| matches!(c, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}');
     for ch in text.chars() {
         let id = scaled.glyph_id(ch);
         if let Some(l) = last {
-            caret += scaled.kern(l, id);
+            let k = scaled.kern(l, id);
+            caret += if quote(ch) || quote(last_ch) { k.max(0.0) } else { k };
         }
+        last_ch = ch;
         let g = ab_glyph::Glyph {
             id,
             scale: PxScale::from(px),
@@ -508,6 +515,17 @@ pub fn rasterize_rgba(text: &str, px: f32) -> Option<(u32, u32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apostrophe_is_drawn() {
+        // The font may kern a quote under a T's crossbar, where it overlaps
+        // and vanishes: the line must come out wider than without it.
+        let Some(a) = rasterize("DONT", 80.0) else { return }; // no font on this box
+        for t in ["DON'T", "DON\u{2019}T"] {
+            let b = rasterize(t, 80.0).unwrap();
+            assert!(b.width as f32 > a.width as f32 + 8.0, "{t}: {} vs {} wide", b.width, a.width);
+        }
+    }
 
     #[test]
     fn distance_transform_is_exact() {
