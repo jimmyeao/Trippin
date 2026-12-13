@@ -36,6 +36,52 @@ pub struct Clip {
     pub onset_fps: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overview: Vec<f32>,
+    /// Seconds the user slid the lyrics by in the editor (to line a remix
+    /// up by hand); any shift counts as placed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lyrics_shift_s: f64,
+    /// Song seconds of each grid beat from `first_beat` on, for a song
+    /// whose tempo moves (`beats::tempo_map`); empty: one tempo, `bpm`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_times: Vec<f64>,
+}
+
+/// Beat -> song seconds on a grid: the beat map when there is one (beat k
+/// at `times[k]`, straight between, the end beats' spacing carried on past
+/// either end), else `first_beat + beat * 60 / bpm`.
+pub fn grid_time(bpm: f64, first_beat: f64, times: &[f64], beat: f64) -> f64 {
+    let n = times.len();
+    if n < 2 {
+        return first_beat + beat * 60.0 / bpm;
+    }
+    if beat <= 0.0 {
+        return times[0] + beat * (times[1] - times[0]);
+    }
+    let k = beat.floor() as usize;
+    if k >= n - 1 {
+        return times[n - 1] + (beat - (n - 1) as f64) * (times[n - 1] - times[n - 2]);
+    }
+    times[k] + (beat - k as f64) * (times[k + 1] - times[k])
+}
+
+/// Song seconds -> beat on a grid (`grid_time`'s inverse).
+pub fn grid_beat(bpm: f64, first_beat: f64, times: &[f64], t: f64) -> f64 {
+    let n = times.len();
+    if n < 2 {
+        return (t - first_beat) * bpm / 60.0;
+    }
+    if t <= times[0] {
+        return (t - times[0]) / (times[1] - times[0]);
+    }
+    if t >= times[n - 1] {
+        return (n - 1) as f64 + (t - times[n - 1]) / (times[n - 1] - times[n - 2]);
+    }
+    let k = times.partition_point(|&x| x <= t) - 1;
+    k as f64 + (t - times[k]) / (times[k + 1] - times[k])
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Clip {
@@ -50,19 +96,18 @@ impl Clip {
             onsets: song.onsets.clone(),
             onset_fps: song.onset_fps,
             overview: song.overview.clone(),
+            lyrics_shift_s: 0.0,
+            beat_times: song.beat_times.clone(),
         }
     }
 
-    pub fn beats_per_sec(&self) -> f64 {
-        self.bpm / 60.0
-    }
     /// Clip-local seconds → beat position (beat 0 = first_beat).
     pub fn beat_at(&self, local_s: f64) -> f64 {
-        (local_s - self.first_beat) * self.beats_per_sec()
+        grid_beat(self.bpm, self.first_beat, &self.beat_times, local_s)
     }
     /// Beat position → clip-local seconds.
     pub fn time_at(&self, beat: f64) -> f64 {
-        self.first_beat + beat / self.beats_per_sec()
+        grid_time(self.bpm, self.first_beat, &self.beat_times, beat)
     }
     /// Cue beat → global timeline seconds.
     pub fn cue_time(&self, beat: f64) -> f64 {
@@ -134,6 +179,21 @@ pub enum CueKind {
     FxAuto(bool),
     /// Switch the global colour palette (latches until the next palette cue).
     Palette(String),
+    /// The lens & film finish for the show from here on (latches); it wins
+    /// over the global and per-scene finishes until the show ends.
+    Finish(crate::config::Finish),
+    /// How scene changes from here move (latches): a cut, a dissolve, a
+    /// zoom through, a whip pan or a white flash.
+    Transition(Transition),
+    /// Echo trails for the block's span, building from a third of `amount`
+    /// to all of it by the block's end (a build into a drop).
+    Echo(f32),
+    /// An accent overlay (`shaders/accents/<name>.wgsl`) over the scene for
+    /// the block's span.
+    Accent(String),
+    /// Scene speed for the block's span: from 1x at its start to `x` at its
+    /// end (a build), back to 1x after it.
+    Drive(f32),
     /// Show a text overlay (lane 0/1 chooses which of the two text tracks).
     Text(crate::text::TextSpec),
     /// Internal: fired when a Text block's end passes — fades that lane out.
@@ -160,6 +220,11 @@ impl CueKind {
             Self::Fx(_) => "Transform",
             Self::FxAuto(_) => "Auto FX",
             Self::Palette(_) => "Palette",
+            Self::Finish(_) => "Finish",
+            Self::Transition(_) => "Transition",
+            Self::Echo(_) => "Echo",
+            Self::Accent(_) => "Accent",
+            Self::Drive(_) => "Drive",
             Self::Text(_) => "Text",
             Self::TextOff(_) => "Text off",
         }
@@ -177,10 +242,14 @@ impl CueKind {
             | Self::Look(_)
             | Self::Trails(_)
             | Self::Canon(_) => 1,
-            Self::Fx(_) | Self::FxAuto(_) => 2,
-            Self::Mode(_) | Self::Blackout(_) | Self::Strobe(_) | Self::FadeOut | Self::Palette(_) => {
-                3
-            }
+            Self::Fx(_) | Self::FxAuto(_) | Self::Echo(_) | Self::Accent(_) | Self::Drive(_) => 2,
+            Self::Mode(_)
+            | Self::Blackout(_)
+            | Self::Strobe(_)
+            | Self::FadeOut
+            | Self::Palette(_)
+            | Self::Finish(_)
+            | Self::Transition(_) => 3,
             Self::Text(s) => 4 + (s.lane as usize % crate::text::TEXT_SLOTS),
             Self::TextOff(lane) => 4 + (*lane as usize % crate::text::TEXT_SLOTS),
         }
@@ -219,10 +288,78 @@ impl CueKind {
                 None => "auto look".into(),
             },
             Self::Palette(n) => format!("palette {n}"),
+            Self::Finish(f) => format!("finish {}", f.describe()),
+            Self::Transition(t) => format!("transition {}", t.name()),
+            Self::Echo(a) => format!("echo {a:.1}"),
+            Self::Accent(n) => format!("accent {n}"),
+            Self::Drive(x) => format!("drive {x:.1}x"),
             Self::Text(s) => format!("\"{}\"", s.text),
             _ => self.label().to_lowercase(),
         }
     }
+}
+
+/// How a show's scene changes move (`CueKind::Transition`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transition {
+    #[default]
+    Cut,
+    /// The old scene fades out over the new one (~2 beats).
+    Dissolve,
+    /// The old scene rushes at the camera and opens (~1 beat).
+    Zoom,
+    /// The old scene slides off sideways, motion-blurred (~3/4 beat).
+    Whip,
+    /// A white flash on the cut.
+    Flash,
+}
+
+impl Transition {
+    pub const ALL: [Transition; 5] = [Self::Cut, Self::Dissolve, Self::Zoom, Self::Whip, Self::Flash];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cut => "cut",
+            Self::Dissolve => "dissolve",
+            Self::Zoom => "zoom",
+            Self::Whip => "whip",
+            Self::Flash => "flash",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Self> {
+        let n = n.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|t| t.name() == n).or(match n.as_str() {
+            "fade" | "crossfade" | "xfade" => Some(Self::Dissolve),
+            "zoom_through" | "zoom through" => Some(Self::Zoom),
+            "whip_pan" | "whip pan" | "pan" => Some(Self::Whip),
+            "hard" | "none" => Some(Self::Cut),
+            _ => None,
+        })
+    }
+
+    /// The renderer's kind (`start_transition`) and length in beats; `None`
+    /// for a cut or a flash (the flash is the director's cut flash).
+    pub fn render(self) -> Option<(u32, f32)> {
+        match self {
+            Self::Dissolve => Some((1, 2.0)),
+            Self::Zoom => Some((2, 1.0)),
+            Self::Whip => Some((3, 0.75)),
+            Self::Cut | Self::Flash => None,
+        }
+    }
+}
+
+/// A show's effects at the playhead (`Timeline::show_fx_at`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowFx {
+    pub transition: Transition,
+    /// Echo amount and how far through its block.
+    pub echo: Option<(f32, f32)>,
+    pub accent: Option<String>,
+    /// Drive target and how far through its block.
+    pub drive: Option<(f32, f32)>,
 }
 
 /// What a hotkey/UI action becomes when recorded into the timeline.
@@ -281,6 +418,8 @@ pub struct PlayheadState {
     pub fx_auto: bool,
     /// Last palette cue, if any — `None` leaves the user's pick alone.
     pub palette: Option<String>,
+    /// Last finish cue, if any — `None` leaves the scene's own finish.
+    pub finish: Option<crate::config::Finish>,
     /// Live text card per lane.
     pub text: [Option<crate::text::TextSpec>; crate::text::TEXT_SLOTS],
 }
@@ -303,6 +442,7 @@ impl Default for PlayheadState {
             fx: Fx::Off,
             fx_auto: false,
             palette: None,
+            finish: None,
             text: Default::default(),
         }
     }
@@ -316,6 +456,11 @@ pub struct Timeline {
     pub name: String,
     #[serde(default)]
     pub clips: Vec<Clip>,
+    /// Dancers in this show: off keeps the dancer hidden while the show
+    /// plays, whatever its dancer cues say (they stay in the show, so it can
+    /// be switched back on), and the AI builder plans none.
+    #[serde(default = "yes")]
+    pub dancers: bool,
     #[serde(default)]
     pub cues: Vec<Cue>,
     // ---- legacy single-song fields (v1 docs); migrated on load ----
@@ -340,6 +485,7 @@ impl Default for Timeline {
         Self {
             name: "untitled".into(),
             clips: Vec::new(),
+            dancers: true,
             cues: Vec::new(),
             song: None,
             bpm: None,
@@ -407,17 +553,11 @@ impl Timeline {
     pub fn sort_cues(&mut self) {
         // Global time needs clip offsets — copy them out so the sort
         // doesn't borrow `self` while sorting `self.cues`.
-        let offs: Vec<(f64, f64, f64)> = self
-            .clips
-            .iter()
-            .map(|c| (c.offset_s, c.first_beat, c.bpm))
-            .collect();
-        let t_of = |c: &Cue| -> f64 {
-            offs.get(c.clip)
-                .map(|&(o, fb, bpm)| o + fb + c.beat * 60.0 / bpm)
-                .unwrap_or(f64::MAX)
-        };
-        self.cues.sort_by(|a, b| t_of(a).total_cmp(&t_of(b)));
+        let mut cues = std::mem::take(&mut self.cues);
+        let clips = &self.clips;
+        let t_of = |c: &Cue| -> f64 { clips.get(c.clip).map_or(f64::MAX, |k| k.cue_time(c.beat)) };
+        cues.sort_by(|a, b| t_of(a).total_cmp(&t_of(b)));
+        self.cues = cues;
     }
 
     /// Cues whose global time lies in (after_s, up_to_s].
@@ -435,7 +575,7 @@ impl Timeline {
     /// Global end time of a cue block (start + beats→seconds in its clip).
     pub fn cue_end_s(&self, cue: &Cue) -> Option<f64> {
         let c = self.clips.get(cue.clip)?;
-        Some(c.offset_s + c.first_beat + (cue.beat + cue.beats.max(0.0)) * 60.0 / c.bpm)
+        Some(c.cue_time(cue.beat + cue.beats.max(0.0)))
     }
 
     /// Everything the playhead crosses in (after_s, up_to_s], ordered: cue
@@ -500,6 +640,9 @@ impl Timeline {
                 }
                 CueKind::FxAuto(b) => st.fx_auto = b,
                 CueKind::Palette(n) => st.palette = Some(n),
+                CueKind::Finish(f) => st.finish = Some(f),
+                // Positional: read per frame (`show_fx_at`), no folded state.
+                CueKind::Transition(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {}
                 CueKind::Text(spec) => {
                     let lane = spec.lane as usize % crate::text::TEXT_SLOTS;
                     st.text[lane] = Some(spec);
@@ -510,6 +653,37 @@ impl Timeline {
             }
         }
         st
+    }
+
+    /// The show's effects at global time `t`: the latched transition style,
+    /// and the echo, accent and drive blocks under the playhead with how far
+    /// through each it is (0..1). Read every frame while a show plays, so a
+    /// seek lands right without folding state.
+    pub fn show_fx_at(&self, t: f64) -> ShowFx {
+        let mut fx = ShowFx::default();
+        let mut trans_at = f64::NEG_INFINITY;
+        for c in &self.cues {
+            let Some(s) = self.cue_time(c) else { continue };
+            if let CueKind::Transition(k) = &c.kind {
+                if s <= t && s >= trans_at {
+                    trans_at = s;
+                    fx.transition = *k;
+                }
+                continue;
+            }
+            let Some(e) = self.cue_end_s(c) else { continue };
+            if t < s || t >= e {
+                continue;
+            }
+            let p = ((t - s) / (e - s).max(0.05)).clamp(0.0, 1.0) as f32;
+            match &c.kind {
+                CueKind::Echo(a) => fx.echo = Some((*a, p)),
+                CueKind::Accent(n) => fx.accent = Some(n.clone()),
+                CueKind::Drive(x) => fx.drive = Some((*x, p)),
+                _ => {}
+            }
+        }
+        fx
     }
 
     /// Re-index cues after a clip is removed (indices above shift down).
@@ -551,6 +725,8 @@ impl Timeline {
                     onsets: doc.onsets.take().unwrap_or_default(),
                     onset_fps: doc.onset_fps.take().unwrap_or(0.0),
                     overview: doc.overview.take().unwrap_or_default(),
+                    lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
                 });
             }
         }
@@ -1031,6 +1207,45 @@ fn correlate(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn show_fx_follow_the_playhead() {
+        let mut tl = Timeline::default();
+        tl.clips.push(Clip {
+            song: "x.mp3".into(),
+            name: "x".into(),
+            offset_s: 0.0,
+            bpm: 120.0,
+            first_beat: 0.0,
+            duration_s: 60.0,
+            onsets: vec![],
+            onset_fps: 0.0,
+            overview: vec![],
+            lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
+        });
+        let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
+        tl.cues = vec![
+            cue(0.0, 4.0, CueKind::Transition(Transition::Dissolve)),
+            cue(16.0, 4.0, CueKind::Transition(Transition::Zoom)),
+            cue(8.0, 8.0, CueKind::Echo(0.8)),
+            cue(8.0, 8.0, CueKind::Drive(1.5)),
+            cue(20.0, 4.0, CueKind::Accent("embers".into())),
+        ];
+        // 2 beats a second: beat 12 is 6 s, halfway through the echo block.
+        let f = tl.show_fx_at(6.0);
+        assert_eq!(f.transition, Transition::Dissolve);
+        assert_eq!(f.echo, Some((0.8, 0.5)));
+        assert_eq!(f.drive, Some((1.5, 0.5)));
+        assert_eq!(f.accent, None);
+        let f = tl.show_fx_at(10.5);
+        assert_eq!(f.transition, Transition::Zoom);
+        assert_eq!((f.echo, f.accent.as_deref()), (None, Some("embers")));
+        // The latch holds after its block; seeking back undoes it.
+        assert_eq!(tl.show_fx_at(30.0).transition, Transition::Zoom);
+        assert_eq!(tl.show_fx_at(1.0).transition, Transition::Dissolve);
+    }
+
     use super::*;
 
     fn clip(offset: f64) -> Clip {
@@ -1044,6 +1259,8 @@ mod tests {
             onsets: Vec::new(),
             onset_fps: 0.0,
             overview: Vec::new(),
+            lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
         }
     }
 
@@ -1211,6 +1428,19 @@ mod tests {
             name: name.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn beat_map_round_trip() {
+        let times: Vec<f64> = (0..100).map(|k| 1.0 + k as f64 * 0.5 + (k * k) as f64 * 0.0005).collect();
+        for b in [-2.5, 0.0, 0.25, 7.5, 50.0, 98.9, 99.0, 104.0] {
+            let t = grid_time(120.0, 1.0, &times, b);
+            assert!((grid_beat(120.0, 1.0, &times, t) - b).abs() < 1e-9, "beat {b}");
+        }
+        assert_eq!(grid_time(120.0, 1.0, &times, 10.0), times[10]);
+        // No map: the one-tempo line.
+        assert_eq!(grid_time(120.0, 1.0, &[], 4.0), 3.0);
+        assert_eq!(grid_beat(120.0, 1.0, &[], 3.0), 4.0);
     }
 
     #[test]
@@ -1394,4 +1624,8 @@ mod tests {
         assert_eq!(d.cues[0].beat, 8.0);
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+fn yes() -> bool {
+    true
 }

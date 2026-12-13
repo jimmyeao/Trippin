@@ -110,6 +110,14 @@ pub struct AiConf {
     pub key: String,
     /// Offer the provider's web search (Anthropic only for now).
     pub web_search: bool,
+    /// Look lyrics up on LRCLIB when a file's tags have none (lyrics.rs).
+    pub lyrics_online: bool,
+    /// The Unity engine is on: its shows can be planned.
+    pub unity: bool,
+    /// A camera is set up: the camera_* scenes can be planned.
+    pub camera: bool,
+    /// Dancers in the show (Timeline::dancers); off plans none.
+    pub dancers: bool,
 }
 
 impl AiConf {
@@ -144,6 +152,10 @@ impl AiConf {
             },
             key,
             web_search: s.ai_web_search,
+            lyrics_online: s.lyrics_online,
+            unity: s.unity_link,
+            camera: !s.camera.trim().is_empty(),
+            dancers: true,
         }
     }
 }
@@ -183,6 +195,22 @@ pub struct ClipAnalysis {
     /// Onset density per beat, 0..1 — where a fill's hits actually are
     /// (rolls start mid-bar and cross the bar line).
     pub beat_onsets: Vec<f32>,
+    /// Seconds into the file of beat 0 (the grid the bars count on).
+    pub first_beat: f64,
+    /// The beat map when the tempo moves (`Clip::beat_times`).
+    pub beat_times: Vec<f64>,
+    /// Sung words placed on this file (beat from the clip's beat 0, word),
+    /// from its lyrics when they line up: text cues with "seq":"sung".
+    pub words: Vec<(f64, String)>,
+    /// Stutters (`stutter_spans`): (first beat, beats, slices per beat).
+    pub stutters: Vec<(f64, f64, u32)>,
+}
+
+/// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
+/// and how many values a second: what `lyrics::align` slides the lyrics on.
+pub fn vocal_curve(song: &crate::song::Song) -> (Vec<f32>, f64) {
+    let (rms, mid_share, _air, mid_flat) = band_frames(&song.mono, song.sr);
+    (vocal_envelope(&rms, &mid_share, &mid_flat), song.sr as f64 / HOP as f64)
 }
 
 /// Full analysis from decoded audio (`Song::load` result), measured on the
@@ -194,13 +222,14 @@ pub fn analyze_song(
     song: &crate::song::Song,
     bpm: f64,
     first_beat: f64,
+    times: &[f64],
 ) -> ClipAnalysis {
     let (rms, mid_share, air_share, mid_flat) = band_frames(&song.mono, song.sr);
     let vocal = vocal_envelope(&rms, &mid_share, &mid_flat);
-    let beats = ((song.duration - first_beat).max(0.0)) * bpm / 60.0;
+    let beats = crate::timeline::grid_beat(bpm, first_beat, times, song.duration).max(0.0);
     let bars = (beats / 4.0).ceil() as usize;
-    let hop_at_beat =
-        |b: f64| ((first_beat + b * 60.0 / bpm) * song.sr as f64 / HOP as f64) as usize;
+    let time_of = |b: f64| crate::timeline::grid_time(bpm, first_beat, times, b);
+    let hop_at_beat = |b: f64| (time_of(b) * song.sr as f64 / HOP as f64).max(0.0) as usize;
 
     let mut energy = vec![0.0f32; bars];
     let mut onsets = vec![0.0f32; bars];
@@ -229,7 +258,10 @@ pub fn analyze_song(
     norm_inplace(&mut onsets);
     norm_inplace(&mut voc);
     let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids);
-    a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, first_beat, bpm, beats);
+    a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
+    a.stutters = stutter_spans(&stutter_curve(song, &time_of, beats));
+    a.first_beat = first_beat;
+    a.beat_times = times.to_vec();
     a
 }
 
@@ -237,7 +269,7 @@ pub fn analyze_song(
 /// missing): energy from the ~1600-point overview, onsets from the stored
 /// envelope. Vocal/air can't be recovered — reported as silence.
 pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
-    let beats = ((c.duration_s - c.first_beat).max(0.0)) * c.bpm / 60.0;
+    let beats = c.beat_at(c.duration_s).max(0.0);
     let bars = (beats / 4.0).ceil() as usize;
     let mut energy = vec![0.0f32; bars];
     let mut onsets = vec![0.0f32; bars];
@@ -249,9 +281,9 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         if f1 > f0 {
             energy[bar] = mean(&c.overview[f0..f1.min(c.overview.len())]);
         }
-        let h0 = (c.first_beat + bar as f64 * 4.0 * 60.0 / c.bpm) * c.onset_fps;
-        let h1 = (c.first_beat + (bar as f64 + 1.0) * 4.0 * 60.0 / c.bpm) * c.onset_fps;
-        let (h0, h1) = (h0 as usize, (h1 as usize).min(c.onsets.len()));
+        let h0 = c.time_at(bar as f64 * 4.0) * c.onset_fps;
+        let h1 = c.time_at((bar as f64 + 1.0) * 4.0) * c.onset_fps;
+        let (h0, h1) = (h0.max(0.0) as usize, (h1.max(0.0) as usize).min(c.onsets.len()));
         if h1 > h0 {
             onsets[bar] = c.onsets[h0..h1].iter().filter(|&&v| v > on_floor).count() as f32
                 / (h1 - h0) as f32;
@@ -259,7 +291,7 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
     }
     norm_inplace(&mut energy);
     norm_inplace(&mut onsets);
-    finish_analysis(
+    let mut a = finish_analysis(
         clip,
         &c.name,
         c.bpm,
@@ -269,7 +301,10 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         vec![0.0; bars],
         vec![0.0; bars],
         vec![0.0; bars],
-    )
+    );
+    a.first_beat = c.first_beat;
+    a.beat_times = c.beat_times.clone();
+    a
 }
 
 /// One FFT pass per HOP: RMS plus band shares and mid-band spectral flatness
@@ -360,12 +395,12 @@ fn onset_floor(env: &[f32]) -> f32 {
 }
 
 /// Fraction of onset-envelope hops above `floor` in each beat.
-fn beat_density(env: &[f32], floor: f32, fps: f64, first_beat: f64, bpm: f64, beats: f64) -> Vec<f32> {
+fn beat_density(env: &[f32], floor: f32, fps: f64, time_of: &dyn Fn(f64) -> f64, beats: f64) -> Vec<f32> {
     let n = beats.ceil().max(0.0) as usize;
     (0..n)
         .map(|b| {
-            let h0 = ((first_beat + b as f64 * 60.0 / bpm) * fps) as usize;
-            let h1 = (((first_beat + (b + 1) as f64 * 60.0 / bpm) * fps) as usize).min(env.len());
+            let h0 = (time_of(b as f64) * fps).max(0.0) as usize;
+            let h1 = ((time_of((b + 1) as f64) * fps).max(0.0) as usize).min(env.len());
             if h1 <= h0 {
                 return 0.0;
             }
@@ -552,6 +587,10 @@ fn finish_analysis(
         vocals,
         fills,
         beat_onsets: Vec::new(),
+        first_beat: 0.0,
+        beat_times: Vec::new(),
+        words: Vec::new(),
+        stutters: Vec::new(),
     }
 }
 
@@ -656,9 +695,12 @@ fn find_boundaries(
         .collect();
     // Phrase grid: candidates vote for their bar mod 4 (by score), with a
     // prior for phrases counted from bar 0 (the grid starts on the first
-    // downbeat). A peak one bar off the grid moves onto it only when that
-    // bar scores nearly as high (a broad peak); a two-bar shift (a real
-    // phrase change) only stands when it's strong.
+    // downbeat). A peak one bar off the grid always moves onto it: that's a
+    // vocal coming in a bar late or a fill leading in, not a new phrase
+    // (The Reflex's verses start singing a bar into the phrase, and the
+    // boundaries at 17, 33, 105 and 117 shifted every later block, and so
+    // every cut, a bar off the music; owner: "the phrasing is off"). A
+    // two-bar shift (a real phrase change) only stands when it's strong.
     let mut votes = [0.0f32; 4];
     for &b in &cand {
         votes[b % 4] += score[b];
@@ -667,9 +709,9 @@ fn find_boundaries(
     let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
     for b in cand.iter_mut() {
         let off = (*b + 4 - phase) % 4;
-        if off == 1 && score[*b - 1] >= 0.6 * score[*b] {
+        if off == 1 {
             *b -= 1;
-        } else if off == 3 && *b + 1 < bars && score[*b + 1] >= 0.6 * score[*b] {
+        } else if off == 3 && *b + 1 < bars {
             *b += 1;
         }
     }
@@ -693,7 +735,15 @@ fn find_boundaries(
     // phrase: the bar after an isolated fill starts a new section when it's
     // well clear of the others.
     for &f in fills {
-        let b = f + 1;
+        // On the phrase grid too: a fill heard on the downbeat (The Reflex's
+        // bars 16, 32 and 116) starts its own phrase, not the next bar's.
+        let b = match (f + 1 + 4 - phase) % 4 {
+            0 => f + 1,
+            1 => f,
+            3 => f + 2,
+            // Half a phrase off: as heard (a track whose grid isn't settled).
+            _ => f + 1,
+        };
         let isolated = !fills.contains(&(f + 1)) && f.checked_sub(1).is_none_or(|p| !fills.contains(&p));
         if isolated && b + 4 <= bars && out.iter().all(|&o| o.abs_diff(b) >= 6) {
             out.push(b);
@@ -710,6 +760,113 @@ fn quantile(v: &[f32], q: f32) -> f32 {
     let mut s = v.to_vec();
     s.sort_by(|a, b| a.total_cmp(b));
     s[((s.len() - 1) as f32 * q).round() as usize]
+}
+
+/// Log energy in 12 bands from 250 Hz to 5 kHz, one row per HOP (the
+/// voice and the instruments' body, not the hats).
+fn mid_bands(mono: &[f32], sr: u32) -> Vec<[f32; 12]> {
+    let fft = FftPlanner::new().plan_fft_forward(FFT_SIZE);
+    let window: Vec<f32> = (0..FFT_SIZE)
+        .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / FFT_SIZE as f32).cos())
+        .collect();
+    let hz = sr as f32 / FFT_SIZE as f32;
+    let edges: Vec<usize> = (0..=12)
+        .map(|k| ((250.0 * (5000.0f32 / 250.0).powf(k as f32 / 12.0)) / hz).round() as usize)
+        .collect();
+    let n = mono.len() / HOP;
+    let mut out = Vec::with_capacity(n);
+    let mut spec = vec![Complex::new(0.0f32, 0.0); FFT_SIZE];
+    for h in 0..n {
+        let frame = &mono[h * HOP..(h * HOP + FFT_SIZE).min(mono.len())];
+        for (i, (&s, &w)) in frame.iter().zip(&window).enumerate() {
+            spec[i] = Complex::new(s * w, 0.0);
+        }
+        for c in &mut spec[frame.len()..] {
+            *c = Complex::new(0.0, 0.0);
+        }
+        fft.process(&mut spec);
+        let mut row = [0.0f32; 12];
+        for k in 0..12 {
+            let e: f32 = spec[edges[k]..edges[k + 1].max(edges[k] + 1)].iter().map(|c| c.norm_sqr()).sum();
+            row[k] = (e + 1e-6).ln();
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Stutter spans from `stutter_curve`: beats scoring well over the track's
+/// own run (a re-trigger stands out from the song's usual sound; The
+/// Reflex's gated "re-re-re" intro scored 3.1 against a median of 0.9),
+/// joined across one quiet beat. (first beat, beats, slices per beat).
+pub fn stutter_spans(curve: &[(f64, f32, u32)]) -> Vec<(f64, f64, u32)> {
+    let mut v: Vec<f32> = curve.iter().map(|c| c.1).filter(|&x| x > 0.0).collect();
+    if v.len() < 32 {
+        return Vec::new();
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    let med = v[v.len() / 2];
+    let line = (1.5 * med).max(1.35);
+    // (first beat, beats, slices, peak score)
+    let mut out: Vec<(f64, f64, u32, f32)> = Vec::new();
+    for &(b, s, div) in curve {
+        if s < line {
+            continue;
+        }
+        match out.last_mut() {
+            Some(l) if b <= l.0 + l.1 + 1.0 => {
+                l.1 = b + 1.0 - l.0;
+                l.3 = l.3.max(s);
+            }
+            _ => out.push((b, 1.0, div, s)),
+        }
+    }
+    // A lone beat must stand right out (Pure Shores and Creep scattered
+    // single beats just over the line).
+    out.retain(|l| l.1 >= 2.0 || l.3 >= 2.0 * med);
+    out.into_iter().map(|l| (l.0, l.1, l.2)).collect()
+}
+
+/// Stutters: a slice of the sound re-triggered several times in a row (a
+/// vocal "re-re-re-reflex", a chopped guitar), the sharpest moments to cut
+/// or strobe on. Per beat: how much more alike the mid band is one slice
+/// apart than half a slice apart (a held note is alike at both; real
+/// music changes from slice to slice), and the slice (1/8, 1/16 or 1/32
+/// of a beat) that scores most. Returns (beat, score, slices per beat).
+pub fn stutter_curve(song: &crate::song::Song, time_of: &dyn Fn(f64) -> f64, beats: f64) -> Vec<(f64, f32, u32)> {
+    let f = mid_bands(&song.mono, song.sr);
+    let fps = song.sr as f64 / HOP as f64;
+    let dist = |a: usize, b: usize| -> f32 { f[a].iter().zip(&f[b]).map(|(x, y)| (x - y).abs()).sum::<f32>() / 12.0 };
+    let loud = |a: usize| f[a].iter().sum::<f32>() / 12.0;
+    let mut out = Vec::new();
+    for b in 0..beats.floor().max(0.0) as usize {
+        let s = (time_of(b as f64) * fps).max(0.0) as usize;
+        let e = (time_of(b as f64 + 1.0) * fps).max(0.0) as usize;
+        let p = e.saturating_sub(s);
+        if p < 16 || e + p >= f.len() {
+            continue;
+        }
+        let mut best = (0.0f32, 0u32);
+        for div in [2u32, 4, 8] {
+            let l = ((p as f64 / div as f64).round() as usize).max(2);
+            let h = (l / 2).max(1);
+            let (mut dl, mut dh, mut n) = (0.0f32, 0.0f32, 0);
+            for i in s..e {
+                dl += dist(i, i + l);
+                dh += dist(i, i + h);
+                n += 1;
+            }
+            let (dl, dh) = (dl / n as f32, dh / n as f32);
+            let r = dh / (dl + 0.05);
+            if r > best.0 {
+                best = (r, div);
+            }
+        }
+        // Quiet beats can't stutter.
+        let lv = (s..e).map(loud).sum::<f32>() / p as f32;
+        out.push((b as f64, if lv > -6.0 { best.0 } else { 0.0 }, best.1));
+    }
+    out
 }
 
 fn mean(v: &[f32]) -> f32 {
@@ -747,33 +904,77 @@ pub fn build_show(
     if clips.is_empty() {
         return Err(anyhow!("no clips on the timeline"));
     }
-    // The external engine's scene is only live while it runs — never plan on it.
-    // Video scenes likewise only once their clip is downloaded.
+    // Look for downloaded clips now (the render loop scans only at start,
+    // and the command-line builder never did), so every downloaded video
+    // scene is offered.
+    crate::video::rescan();
+    // Every scene that can play here: Unity shows while the engine is on
+    // (and new enough for the show), camera scenes when a camera is set up,
+    // video scenes once their clip is downloaded.
     let scenes: Vec<String> = scenes
         .iter()
-        .filter(|s| !s.starts_with("unity_") && !s.starts_with("camera_") && crate::video::scene_ready(s))
+        .filter(|s| !s.starts_with("unity_") || (conf.unity && crate::engine::scene_supported(s)))
+        .filter(|s| !s.starts_with("camera_") || conf.camera)
+        .filter(|s| crate::video::scene_ready(s))
         .cloned()
         .collect();
+    let routines: Vec<String> = if conf.dancers { routines.to_vec() } else { Vec::new() };
+    let routines = routines.as_slice();
     let scenes = scenes.as_slice();
     let mut notes = Vec::new();
     let mut analyses = Vec::new();
     let mut grids = Vec::new();
+    let mut lyrics: Vec<Option<crate::lyrics::Lyrics>> = Vec::new();
     let mut clips = clips.to_vec();
     for (i, c) in clips.iter_mut().enumerate() {
         match crate::song::load(&c.song) {
             Ok(song) => {
                 // A fresher grid than the clip's (Beat This! arrived since it
                 // was added): adopt it, so blocks and cues sit on real bars.
-                if (song.bpm - c.bpm).abs() > 1e-3 || (song.first_beat - c.first_beat).abs() > 1e-3
+                if (song.bpm - c.bpm).abs() > 1e-3
+                    || (song.first_beat - c.first_beat).abs() > 1e-3
+                    || song.beat_times != c.beat_times
                 {
-                    grids.push((i, song.bpm, song.first_beat));
+                    grids.push((i, song.bpm, song.first_beat, song.beat_times.clone()));
                     c.bpm = song.bpm;
                     c.first_beat = song.first_beat;
+                    c.beat_times = song.beat_times.clone();
                 }
-                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat));
+                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat, &c.beat_times));
+                let (env, fps) = vocal_curve(&song);
+                let found = crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online)
+                    .map(|l| l.map(|l| crate::lyrics::shifted(l, c.lyrics_shift_s)));
+                lyrics.push(match found {
+                    Ok(l) => {
+                        if let (Some(l), Some(a)) = (&l, analyses.last_mut()) {
+                            if l.placed {
+                                a.words = l
+                                    .lines
+                                    .iter()
+                                    .flat_map(|ln| ln.words.iter())
+                                    .map(|w| (c.beat_at(w.t), w.text.clone()))
+                                    .collect();
+                            }
+                        }
+                        if let Some(l) = &l {
+                            notes.push(format!(
+                                "{}: lyrics from {}{}",
+                                c.name,
+                                l.source,
+                                if l.timed() && !l.placed { " (not lined up with this mix)" } else { "" }
+                            ));
+                        }
+                        l
+                    }
+                    Err(e) => {
+                        notes.push(format!("{}: no lyrics ({e:#})", c.name));
+                        None
+                    }
+                });
             }
             Err(e) => {
                 analyses.push(analyze_cached(i, c));
+                lyrics.push(None);
                 notes.push(format!(
                     "{}: audio unreadable ({e:#}); used cached strip",
                     c.name
@@ -782,12 +983,74 @@ pub fn build_show(
         }
     }
     let energies = routine_energies(routines);
-    let system = system_prompt();
-    let user = user_prompt(&analyses, scenes, routines, &energies);
-    let text = request_json(conf, &system, &user)
-        .with_context(|| format!("{} request failed", conf.provider.label()))?;
-    let (cues, mut warnings) =
+    let mut system = system_prompt() + &crate::teach::prompt_examples();
+    if !conf.dancers {
+        system.push_str(
+            "
+
+DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"canon\" everywhere (the rules about the dancer don't apply). Make the changes with scenes, cuts, fx, palettes and text instead.",
+        );
+    }
+    // What the last songs' shows leaned on (scene_history): the model sees
+    // it in the scene list, and the scenes that have led too many rest.
+    let mut history = SceneHistory::load();
+    let user = user_prompt(&analyses, &lyrics, scenes, routines, &energies, &history);
+    // `TRIPPIN_AI_DUMP=<file>`: write the request (system + user) there and
+    // stop before sending it — to read what the model would get, at no cost.
+    if let Some(p) = std::env::var_os("TRIPPIN_AI_DUMP") {
+        std::fs::write(&p, format!("{system}\n\n===== user =====\n{user}"))?;
+        return Err(anyhow!("request written to {} (TRIPPIN_AI_DUMP), not sent", p.to_string_lossy()));
+    }
+    // `TRIPPIN_AI_REPLAY=<file>`: use a saved reply instead of asking
+    // (re-expand a plan after changing the rules, at no cost);
+    // `TRIPPIN_AI_SAVE=<file>`: keep each reply there.
+    let text = match std::env::var_os("TRIPPIN_AI_REPLAY") {
+        Some(p) => std::fs::read_to_string(&p).with_context(|| format!("TRIPPIN_AI_REPLAY {}", p.to_string_lossy()))?,
+        None => request_json(conf, &system, &user)
+            .with_context(|| format!("{} request failed", conf.provider.label()))?,
+    };
+    if let Some(p) = std::env::var_os("TRIPPIN_AI_SAVE") {
+        let _ = std::fs::write(&p, &text);
+    }
+    // The model's reading of each song (what it's about, and how that set
+    // the look), shown with the build's note so the choices can be checked.
+    if let Ok(v) = extract_json(&text) {
+        for t in v["themes"].as_array().into_iter().flatten() {
+            if let Some(th) = t["theme"].as_str().filter(|s| !s.trim().is_empty()) {
+                let name = t["clip"].as_u64().and_then(|i| clips.get(i as usize)).map_or("", |c| c.name.as_str());
+                notes.insert(0, format!("{name}: {}", th.trim()));
+            }
+        }
+    }
+    let (mut cues, mut warnings) =
         parse_response(&text, &clips, &analyses, scenes, routines, &energies)?;
+    if !conf.dancers {
+        cues.retain(|c| {
+            !matches!(
+                c.kind,
+                CueKind::Dancer(_)
+                    | CueKind::Clip(_)
+                    | CueKind::NextClip
+                    | CueKind::NextLook
+                    | CueKind::Look(_)
+                    | CueKind::Trails(_)
+                    | CueKind::Canon(_)
+            )
+        });
+        for a in &analyses {
+            cues.insert(0, Cue { clip: a.clip, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(false) });
+        }
+    }
+    let swapped = spread_scenes(&mut cues, &history, scenes);
+    if !swapped.is_empty() {
+        notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
+    }
+    let n = no_unity_flips(&mut cues);
+    if n > 0 {
+        notes.push(format!("{n} sub-beat Unity cut(s) kept on a wgpu scene"));
+    }
+    history.record(&cues);
+    history.save();
     if !grids.is_empty() {
         notes.insert(0, format!("re-detected the beat grid of {} clip(s)", grids.len()));
     }
@@ -805,7 +1068,8 @@ pub struct ShowBuild {
     pub cues: Vec<Cue>,
     /// Clips whose beat grid was re-detected: (clip index, bpm, first beat).
     /// Apply before adding `cues` — they're placed on the new grids.
-    pub grids: Vec<(usize, f64, f64)>,
+    /// The beat map rides along (empty: one tempo).
+    pub grids: Vec<(usize, f64, f64, Vec<f64>)>,
     /// Human-readable summary + warnings.
     pub note: String,
 }
@@ -820,21 +1084,29 @@ peak / breakdown / outro / silent with mean energy and vocal share. `section_sta
 block that opens a new section; `fill_bars` lists fill bars inside it (0 = its first bar). \
 You direct the show BLOCK BY BLOCK, and inside blocks when the music calls for it.\n\
 \n\
-Output ONLY a JSON object {\"plan\":[...]} — no prose, no markdown. One entry per block, \
-in order, covering EVERY block of every clip:\n\
+Output ONLY a JSON object {\"themes\":[...],\"plan\":[...]} — no prose, no markdown. \
+\"themes\" has one entry per clip: {\"clip\":0,\"theme\":\"one sentence: what the song is \
+about and how that sets the look (scenes, colours)\"}. \"plan\" has one entry per block, in \
+order, covering EVERY block of every clip:\n\
 {\n\
   \"clip\": 0,       // clip index, optional (default 0)\n\
   \"block\": 3,      // the block's \"i\" from the table — required\n\
   \"scene\": \"name\", // REQUIRED: scene at the block start (ONLY names from the scene list)\n\
   \"cuts\": [{\"beat\":4,\"scene\":\"name\"}], // optional: more scene changes INSIDE the block, beat = offset from its start (1..last beat)\n\
   \"fill\": \"strobe\"|\"stutter\"|\"flash\", // optional: hit on the block's fill bar\n\
+  \"stutter\": \"cuts\"|\"strobe\"|\"flash\", // optional: how to hit the block's stutters (see STUTTERS)\n\
   \"dancer\": \"off\" | \"on\" | \"ROUTINE_NAME\",  // optional; routine name implies on\n\
   \"look\": 0|1|2|3|4,   // optional: 0=shadow, 1=neon, 2=strobe, 3=comic (pencil sketch), 4=wire (neon CGI)\n\
   \"trails\": true|false, \"canon\": \"auto\"|\"on\"|\"off\", // optional dancer extras\n\
   \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
+  \"finish\": \"clean|cinematic|dreamy|club lights|old film|glitch|starburst\", // optional: lens & film finish, latches\n\
+  \"transition\": \"cut|dissolve|zoom|whip|flash\", // optional: how scene changes move from here, latches\n\
+  \"echo\": 0.4-1.0, // optional: echo trails across THIS block, building to the amount by its end\n\
+  \"drive\": 1.1-1.8, // optional: scenes speed up across THIS block to x times, back to 1 after it\n\
+  \"accent\": \"ACCENT_NAME\", // optional: a light overlay (from \"accents\") over THIS block\n\
   \"blackout\": true, // optional: 1-beat dip to black just before the block starts\n\
-  \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar\"}\n\
+  \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar|sung\"}\n\
 }\n\
 Omit optional fields when there's nothing to change — they all latch.\n\
 \n\
@@ -844,12 +1116,64 @@ block's scene plays the song out.\n\
 - Follow the SECTIONS: the big changes (scene family, palette, dancer in/out, routine \
 change) land on section_start blocks and drops, not at random block edges. Inside a section, \
 vary with the energy.\n\
-- Scenes don't have to last a whole block. Use \"cuts\" for 1-2 bar scenes in drops and \
-peaks, and for an accelerating run of quick cuts across a build (e.g. cuts at beats 8, 12, \
-14, 15). Calm blocks hold one scene. Across a track expect 8-14 different scenes.\n\
+- PACING is what makes a show main-stage, not a slideshow. A show that changes scene on \
+every block edge, at the same rate all song, is the thing to avoid. Targets (bars per scene):\n\
+  - intro, breakdown, outro: HOLD — 4-8 bars on one scene; slow dissolves; let it breathe.\n\
+  - groove: 2-4 bars, with a 1-bar cut on a vocal hook or a fill.\n\
+  - build: ACCELERATE — 4, then 2, then 1 bar, then a cut on each of the last beats (\"cuts\" \
+at beats 8, 12, 14, 15 of a 16-beat build), with \"drive\" pushing the scenes faster and \
+\"echo\" smearing them, into a zoom or flash transition on the drop.\n\
+  - drop and peak: 1-2 bars per scene, a run through 3-5 scenes of one family (use \
+\"cuts\"), each on once or twice, not ping-pong back to one. EVERY drop gets its own run: \
+the second drop is not the first one again. The drop's first beat is the hardest change in \
+the show.\n\
+  The contrast between these speeds IS the dynamics. Across a track expect 25-40 different \
+scenes, and NO scene on more than 4 times in a song (the app swaps out any further visit); \
+a key image coming back for each chorus counts too. The \"drums\" map shows where the drums are busy (cut faster) and where they drop out \
+(hold).\n\
+- Scene FAMILIES: fast runs (drops, build cuts) stay inside one family — scenes that share a \
+tag and colour, so the cuts read as one look moving, not a random channel-flip. Change family \
+on section starts.\n\
+- VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
+remembers the scenes that carried the last songs. Each scene in the list may carry \
+\"lately\": how many of the last songs' shows it led (was among their five longest on \
+screen). Build this song round scenes with no \"lately\": there are far more good scenes than \
+any one show uses, so reach past the obvious festival rigs and sunbursts. A scene marked \
+\"resting\" led too many recent shows: use it at most for a moment, and only where the \
+words name what it shows (the app swaps out any further use).
+- transition: how cuts move, latching until the next one. cut (hard, the default for fast \
+runs), dissolve (calm sections: intros, breakdowns, outros), zoom (flies through the old scene: \
+into a drop or a new section), whip (a fast pan: grooves, a section change mid-energy), flash \
+(a white hit: the drop's first beat, big moments). Set it per section: dissolve in the \
+breakdown, zoom on the block before the drop (it moves the drop's cut), cut inside the drop.\n\
+- accent: a light overlay over the scene for a block (\"accents\" lists them). For lift in a \
+groove or a peak, 2-4 per track; never in breakdowns, never over flight or 3D scenes.\n\
 - Match scene ENERGY (1 calm .. 5 intense, in the scene list) to the block: 1-2 for intro, \
 breakdown and outro; 3 for groove; 4-5 for drop and peak; rising through a build. Use the \
 \"about\" line for character (mellow, festival, tunnel…).\n\
+- MEANING. Each scene lists what's on screen (\"see\"), its \"mood\" and its \"colour\"; each \
+palette its \"colours\". First decide what the song is about (from its lyrics when the clip \
+has them, else its title and sound) and write it in \"themes\". Then build the show round it:\n\
+  - Imagery: when the words point at something a scene shows, use that scene where it's \
+sung: \"driving home\" means a night drive or highway scene; rain, the sea, fire, stars, a \
+city at night, flying, dancing mean the scenes that show them. Hold the song's key image for \
+its hook or chorus, and come back to it when the hook returns.\n\
+  - Mood: let the song's feeling pick among scenes of the right energy (longing and \
+loneliness: rain, empty roads, the night sea; euphoria and togetherness: stages, crowds, \
+sunbursts; love: warm, soft, blooming scenes) and choose palettes whose colours fit it \
+(warm for love and summer, cool for loss and night, vivid for euphoria, dark for menace). A \
+scene whose \"colour\" doesn't start with \"palette\" keeps its own colours whatever the palette.\n\
+  - Energy still sets the pace: never put a calm scene on a drop because of a word, or an \
+intense one in a breakdown. Pick the fitting scene among those of the right energy.\n\
+  - The words are for meaning: don't make every block literal, and don't hold one scene \
+for a whole track.\n\
+- STUTTERS: a block's \"stutter_beats\" lists [beat offset, beats] where the record \
+re-triggers a slice of itself (a vocal \"re-re-re-\", a chopped guitar or synth) — the \
+catchiest, sharpest moments in the song, and what the crowd waits for. Hit EVERY one: \
+\"stutter\":\"cuts\" flips between two scenes on each slice (the picture stutters with \
+the record), \"strobe\" flashes the picture on each re-trigger, \"flash\" hits only the \
+end. Vary them across the song; keep text off them (words take the screen and the hit is \
+lost). Tunnel and flight scenes: cuts only.
 - Fills: a fill bar into a new section or a drop gets a \"fill\" hit — \"strobe\" (the \
 picture goes black and flashes on each drum hit of the fill, wherever the roll actually \
 falls), \"stutter\" (flips to the next block's scene and back across the fill), or \
@@ -866,6 +1190,12 @@ routine every new section while she's on; off for roughly a third of a track.\n\
 - Vocals (a block's \"vocal\" share, and v in the vocals map): a sung breakdown is the \
 dancer's moment — calm routine with \"look\":1 (neon). An instrumental breakdown or intro: \
 dancer off. When vocals come back in a groove, bring her back on.\n\
+- Musicians: routines whose \"title\" is an instrument player (drummer, guitarist, keys, \
+sax) are a band, not dancers. On songs with live instruments (rock, pop, funk, disco) use them \
+when that instrument is featured: the drummer over drum intros, fills and breaks (with a strobe \
+on the fill), the guitarist over riffs and solos, keys over keyboard parts, or when the words \
+name the instrument (\"play the guitar\"). Their pace label doesn't apply: they follow the \
+instrument. On electronic tracks keep to dancers.\n\
 - Drops are the big moments. On EVERY drop block change the scene AND at least one more \
 thing: \"blackout\":true, \"fx\":\"auto\" or a kaleido, a palette change, a look change, \
 or a text hit. Release the fx a block or two later (\"fx\":\"off\") so the next drop can \
@@ -873,31 +1203,58 @@ hit again.\n\
 - Contrast: a breakdown into a drop is the biggest change in the show — dark, calm and \
 still, then bright, fast and transformed. Quiet blocks should actually be quiet; don't stack \
 dancer+trails+canon+fx everywhere.\n\
-- builds: accelerate — quick cuts, trails on, canon on, a fill hit at the end.\n\
+- builds: accelerate — quick cuts, \"drive\" 1.3-1.6, \"echo\" 0.6-0.9, trails on, canon \
+on, a fill hit at the end.\n\
 - text is a performance, not a caption. 3-6 text moments per track, each designed:\n\
+  - WORDS GET THE SCREEN: while text is up, no fx transform, no strobe or fill, no echo, \
+no accent and no scene cut (the app holds them until the words are gone, so planning both \
+wastes the moment). Put text where the picture can carry it: a held scene, the first beats \
+of a drop before the cuts start, a breakdown. Never stack text on a busy build.\n\
   - drops: the title (or its key words) as a \"seq\":\"beat\" hit — one word per beat, \
 big (\"size\":1.6), \"fx\":\"punch\" or \"shake\", \"anim\":\"zoom\" or \"drop\".\n\
-  - vocal hooks (from the web lookup, if you have it): a few hook words landed with \"at\" \
-on the beat they're sung, \"fx\":\"bounce\" or \"strobe\". Never more than four words of a lyric.\n\
+  - vocal hooks: when a clip's lyrics are \"timed\", \"by_block\" lists each line sung in a \
+block with \"at\" (its beat offset in the block). Pick the moments that hit hardest (the \
+hook's key words, the title line, a striking word or name) and put the exact sung words in \
+\"text\" with \"seq\":\"sung\" and the line's \"at\": each word then appears as it is sung and \
+holds until the next. Sung words read best plain: \"fx\" left out, style \"neon\", \"anim\" \
+\"zoom\" or \"type\"; spread a three-word phrase over \"top\", \"middle\" and \"bottom\" with \
+separate entries in different blocks only if it fits. Most lines stay off screen. Without \
+timed lyrics, use the web lookup's hook if you have it. Never more than four words of a lyric.\n\
   - breakdowns: one quiet word or the artist, \"anim\":\"type\", style \"neon\" or \"wave\", \
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
-whole song.\n\
+whole song, never where text is up, and never over a video scene (names starting \
+\"video_\": real footage is never distorted) or a laser, beam or stage-rig scene (their \
+clean lines are the look): only anamorphic is allowed on those, and the app drops the rest. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
+kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
+refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
+anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
+down (woozy); pixels pixelates it (retro, digital); tiles breaks it into tiles (glitchy); \
+twist swirls it round the centre (dizzy, falling); auto picks for you.\n\
 - palette: recolours the WHOLE look — mark section shifts (drop, breakdown) with it. 2-4 \
 switches per track.\n\
+- finish: the camera and film the show is seen through, over every scene. clean = none; \
+cinematic = soft glare, lens flare, a film print (story songs, ballads, anything filmic); \
+dreamy = glow, light shafts, warm light leaks (love songs, dreamy breakdowns); club lights = \
+star glare and light rays off the lights (club drops, stage scenes); old film = a worn, \
+grainy print with light leaks (old, nostalgic or retro songs, memories); glitch = digital \
+tears and a colour split (electronic, techno, robotic, broken); starburst = big star filters \
+and flares (euphoric peaks, the last chorus). Pick one for the song's world in the first \
+block and change it at most 1-2 times (e.g. clean or dreamy in the breakdown, club lights or \
+starburst on the drop). Video footage looks best with cinematic or old film.\n\
 \n\
 Example excerpt (blocks 0-7: intro, groove, groove, build with a fill on its last bar, drop, \
 peak, sung breakdown, instrumental breakdown):\n\
-{\"plan\":[\n\
+{\"themes\":[{\"clip\":0,\"theme\":\"A house anthem about letting go on the dance floor: festival stages and lasers on the drops, a warm fire palette, soft lights for the sung break.\"}],\"plan\":[\n\
  {\"block\":0,\"scene\":\"aurora\",\"dancer\":\"off\",\"text\":{\"text\":\"KRUSH\",\"style\":\"neon\",\"anim\":\"type\",\"size\":0.8,\"pos\":\"bottom\"}},\n\
  {\"block\":1,\"scene\":\"levels\"},\n\
  {\"block\":2,\"scene\":\"pulse_grid\",\"dancer\":\"stock_disco\",\"cuts\":[{\"beat\":8,\"scene\":\"led_wall\"}]},\n\
- {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"cuts\":[{\"beat\":8,\"scene\":\"beam_sweep\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"}],\"fill\":\"stutter\"},\n\
- {\"block\":4,\"scene\":\"rave_hall\",\"dancer\":\"stock_spin\",\"blackout\":true,\"fx\":\"auto\",\"palette\":\"fire\",\"text\":{\"text\":\"HOUSE ARREST\",\"seq\":\"beat\",\"style\":\"chrome\",\"anim\":\"zoom\",\"fx\":\"punch\",\"size\":1.6}},\n\
- {\"block\":5,\"scene\":\"sunburst\",\"dancer\":\"stock_break\",\"fx\":\"off\",\"cuts\":[{\"beat\":4,\"scene\":\"prism_field\"},{\"beat\":8,\"scene\":\"sunburst\"},{\"beat\":12,\"scene\":\"lattice\"}]},\n\
- {\"block\":6,\"scene\":\"bokeh_lights\",\"dancer\":\"stock_dress\",\"look\":1,\"trails\":false,\"canon\":\"off\",\"palette\":\"ocean\",\"text\":{\"text\":\"FREE\",\"at\":4,\"style\":\"wave\",\"fx\":\"bounce\"}},\n\
+ {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"drive\":1.5,\"echo\":0.8,\"transition\":\"zoom\",\"cuts\":[{\"beat\":8,\"scene\":\"beam_sweep\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"},{\"beat\":15,\"scene\":\"beam_sweep\"}],\"fill\":\"stutter\"},\n\
+ {\"block\":4,\"scene\":\"rave_hall\",\"dancer\":\"stock_spin\",\"blackout\":true,\"palette\":\"fire\",\"transition\":\"cut\",\"text\":{\"text\":\"HOUSE ARREST\",\"seq\":\"beat\",\"style\":\"chrome\",\"anim\":\"zoom\",\"fx\":\"punch\",\"size\":1.6},\"cuts\":[{\"beat\":4,\"scene\":\"laser_show\"},{\"beat\":8,\"scene\":\"rave_hall\"},{\"beat\":12,\"scene\":\"stage_rig\"}]},\n\
+ {\"block\":5,\"scene\":\"sunburst\",\"dancer\":\"stock_break\",\"fx\":\"kaleido6\",\"accent\":\"streaks\",\"cuts\":[{\"beat\":4,\"scene\":\"prism_field\"},{\"beat\":8,\"scene\":\"sunburst\"},{\"beat\":12,\"scene\":\"lattice\"}]},\n\
+ {\"block\":6,\"scene\":\"bokeh_lights\",\"dancer\":\"stock_dress\",\"look\":1,\"fx\":\"off\",\"transition\":\"dissolve\",\"trails\":false,\"canon\":\"off\",\"palette\":\"ocean\",\"text\":{\"text\":\"FREE\",\"at\":4,\"style\":\"wave\",\"fx\":\"bounce\"}},\n\
  {\"block\":7,\"scene\":\"ink\",\"dancer\":\"off\"}\n\
 ]}"
         .to_string()
@@ -907,7 +1264,7 @@ peak, sung breakdown, instrumental breakdown):\n\
 /// model would see — the prompt-tuning / sanity-check path.
 pub fn analyze_file(path: &std::path::Path) -> Result<String> {
     let song = crate::song::load(path)?;
-    let a = analyze_song(0, &song, song.bpm, song.first_beat);
+    let a = analyze_song(0, &song, song.bpm, song.first_beat, &song.beat_times);
     let payload = serde_json::to_string_pretty(&json!({
         "name": a.name, "bpm": (a.bpm * 10.0).round() / 10.0,
         "bars": a.bars, "beats": a.beats.round() as i64,
@@ -919,6 +1276,7 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
         "builds": a.builds.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
         "vocal_spans": a.vocals.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
         "fills": a.fills,
+        "stutters": a.stutters.iter().map(|st| json!([st.0, st.1, st.2])).collect::<Vec<_>>(),
         "fill_spans": a.fills.iter().map(|&f| { let (s, e) = fill_span(&a, f); json!([s, e]) }).collect::<Vec<_>>(),
         "energy": r2(&a.energy), "onsets": r2(&a.onsets),
         "vocal": r2(&a.vocal), "air": r2(&a.air),
@@ -929,6 +1287,24 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
 /// Per-bar energy as a single string — a contour the model can read at a
 /// glance instead of inferring from a float array. `.` silent, `-` low,
 /// `+` mid, `*` high, `#` peak.
+/// Drum business per bar against the track's own busiest (its 90th
+/// percentile), in the flow map's characters.
+fn drums_map(onsets: &[f32]) -> String {
+    let mut v: Vec<f32> = onsets.to_vec();
+    v.sort_by(f32::total_cmp);
+    let top = v.get(v.len() * 9 / 10).copied().unwrap_or(1.0).max(0.05);
+    onsets
+        .iter()
+        .map(|&o| match o / top {
+            x if x < 0.1 => '.',
+            x if x < 0.4 => '-',
+            x if x < 0.7 => '+',
+            x if x < 0.95 => '*',
+            _ => '#',
+        })
+        .collect()
+}
+
 fn flow_map(energy: &[f32]) -> String {
     energy
         .iter()
@@ -974,6 +1350,21 @@ pub fn routine_energies(routines: &[String]) -> Vec<f32> {
         .collect()
 }
 
+/// A routine's display title from its clip.json ("Drummer", "Guitarist"…):
+/// the band clips are musicians, which a rock or pop track can use.
+fn routine_title(r: &str) -> String {
+    use std::sync::OnceLock;
+    static T: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    T.get_or_init(|| {
+        crate::dancer::find_dancer_dir()
+            .map(|d| crate::dancer::list_clips(&d).into_iter().map(|c| (c.name, c.title)).collect())
+            .unwrap_or_default()
+    })
+    .iter()
+    .find(|(n, _)| n == r)
+    .map_or_else(|| r.to_string(), |(_, t)| t.clone())
+}
+
 /// Routines at or below this energy count as calm (breakdown-safe).
 const CALM_MAX: f32 = 0.4;
 /// Routines above this energy count as fast (drop material).
@@ -1016,6 +1407,15 @@ pub struct SceneMeta {
     /// `unity_*` shows can't be snapped, so they never are.
     pub rated: bool,
     pub flight: bool,
+    /// From scene_catalog.json: what's on screen, its mood, its colours.
+    pub see: String,
+    pub mood: String,
+    pub colour: String,
+    /// Its tags (scene_tags.json), comma-separated.
+    pub tags: String,
+    /// Never distorted by an fx (mirror, kaleido, glass...): footage, and
+    /// lasers, beams and stage rigs, whose clean lines are the look.
+    pub clean: bool,
 }
 
 pub fn scene_meta(name: &str) -> SceneMeta {
@@ -1023,6 +1423,8 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<String, SceneMeta>>> = OnceLock::new();
     static ENERGY: OnceLock<HashMap<String, f32>> = OnceLock::new();
+    static CATALOG: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
+    static TAGS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(m) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
         return m.clone();
@@ -1045,17 +1447,40 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         .unwrap_or_default();
     let low = format!("{name} {}", about.to_lowercase());
     let rated = energy.contains_key(name);
-    let mut e = energy.get(name).copied().unwrap_or(0.5);
+    let cat = CATALOG.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_catalog.json")).unwrap_or_default()
+    });
+    // Unity and camera scenes can't be measured: the catalogue's 1-5 rating.
+    let cat_energy = cat.get(name).and_then(|c| c["energy"].as_f64()).map(|e| ((e - 1.0) / 4.0) as f32);
+    let mut e = energy.get(name).copied().or(cat_energy).unwrap_or(0.5);
     if ["laser", "festival", "rave", "strobe", "club"].iter().any(|k| low.contains(k)) {
         e = e.max(0.6);
     }
-    let flight = [
-        "tunnel", "flight", " fly", "flies", "flying", "drive", "driving", "warp", "corridor",
-        "highway", "road", "racing", "_run", "runner", "zoom",
-    ]
-    .iter()
-    .any(|k| low.contains(k));
-    let m = SceneMeta { about, energy: e, rated, flight };
+    let flight = is_flight(name, &about);
+    let tags = TAGS.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_tags.json")).unwrap_or_default()
+    });
+    let field = |k: &str| cat.get(name).and_then(|c| c[k].as_str()).unwrap_or("").to_string();
+    let tag_list = tags
+        .get(name)
+        .and_then(|t| t.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
+        .unwrap_or_default();
+    let clean = name.starts_with("video_")
+        || name.contains("laser")
+        || name.contains("beam")
+        || tag_list.split(',').any(|t| t == "stage");
+    let m = SceneMeta {
+        about,
+        energy: e,
+        rated,
+        flight,
+        see: field("see"),
+        mood: field("mood"),
+        colour: field("colour"),
+        tags: tag_list,
+        clean,
+    };
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1086,6 +1511,41 @@ fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> 
     (!c.is_empty()).then(|| c[salt % c.len()].0.clone())
 }
 
+/// Text cues for a phrase placed word by word where it's sung: the run of
+/// lyric words matching `words` nearest `near` (within `reach` beats), each
+/// word on screen from when it's sung until the next (at most 2 beats; the
+/// last 1.5). None when the lyrics don't hold the phrase there.
+fn sung_hits(base: &Value, words: &[&str], sung: &[(f64, String)], near: f64, reach: f64, end: f64) -> Option<Vec<Value>> {
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let want: Vec<String> = words.iter().map(|w| norm(w)).filter(|w| !w.is_empty()).collect();
+    if want.is_empty() || sung.len() < want.len() {
+        return None;
+    }
+    let start = (0..=sung.len() - want.len())
+        .filter(|&i| want.iter().enumerate().all(|(k, w)| norm(&sung[i + k].1) == *w))
+        .filter(|&i| (sung[i].0 - near).abs() <= reach)
+        .min_by(|&x, &y| (sung[x].0 - near).abs().total_cmp(&(sung[y].0 - near).abs()))?;
+    Some(
+        (0..want.len())
+            .map(|k| {
+                let at = sung[start + k].0;
+                let next = sung.get(start + k + 1).map(|w| w.0);
+                let len = match next {
+                    Some(n) if k + 1 < want.len() => (n - at).clamp(0.25, 2.0),
+                    _ => 1.5f64.min((end - at).max(0.5)),
+                };
+                let mut t = base.clone();
+                t["kind"] = json!("text");
+                t["text"] = json!(words[k]);
+                t["beat"] = json!(at);
+                t["beats"] = json!(len);
+                t["lane"] = json!(k % 2);
+                t
+            })
+            .collect(),
+    )
+}
+
 /// Text cues for a phrase hit one word at a time — `step` beats each,
 /// alternating lanes so each word replaces the last, the final word holding
 /// to `end`.
@@ -1111,18 +1571,294 @@ fn word_hits(base: &Value, words: &[&str], start: f64, step: f64, end: f64) -> V
 /// A one-line description of each scene, from the comment block at the top
 /// of its shader — so the model knows "bokeh_lights" is mellow and
 /// "laser_show" is a festival rig, not just two names.
-fn scene_catalogue(scenes: &[String]) -> Vec<Value> {
-    scenes
-        .iter()
+fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
+    // A fresh order each build: a model reads a long list's top more
+    // closely, so a fixed order favoured the same scenes every time.
+    let mut order: Vec<&String> = scenes.iter().collect();
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        | 1;
+    for i in (1..order.len()).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        order.swap(i, (seed % (i as u64 + 1)) as usize);
+    }
+    order
+        .into_iter()
         .map(|s| {
             let m = scene_meta(s);
-            json!({
+            let mut v = json!({
                 "name": s,
                 "energy": (1.0 + m.energy * 4.0).round() as u32,
                 "about": m.about,
-            })
+            });
+            // What a lyric or a mood can point at (empty fields left out).
+            for (k, x) in [("see", &m.see), ("mood", &m.mood), ("colour", &m.colour), ("tags", &m.tags)] {
+                if !x.is_empty() {
+                    v[k] = json!(x);
+                }
+            }
+            let led = history.led(s);
+            if led > 0 {
+                v["lately"] = json!(led);
+            }
+            if history.resting(s) {
+                v["resting"] = json!(true);
+            }
+            v
         })
         .collect()
+}
+
+/// Songs the scene history remembers.
+const HISTORY_SONGS: usize = 12;
+/// A scene that led this many of those songs' shows rests (`spread_scenes`).
+const REST_AFTER: usize = 3;
+/// How many scene cues a resting scene keeps in one song.
+const REST_KEEP: usize = 2;
+
+/// The scenes recent AI shows leaned on, one entry per song (the five
+/// longest on screen, longest first), newest last; kept in
+/// `<data dir>/ai_scene_history.json`. Each song was planned on its own,
+/// so every show reached for the same few headliners (sunburst, laser_show,
+/// aurora_veil, stage_rig, cathedral led 5-8 of 17 recent songs).
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+pub struct SceneHistory {
+    #[serde(default)]
+    pub songs: Vec<Vec<String>>,
+}
+
+impl SceneHistory {
+    fn path() -> std::path::PathBuf {
+        crate::config::data_dir().join("ai_scene_history.json")
+    }
+
+    pub fn load() -> Self {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_else(Self::from_saved_shows)
+    }
+
+    /// Before the first build that keeps a history: the newest saved shows.
+    fn from_saved_shows() -> Self {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(crate::config::timelines_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut h = Self::default();
+        for (_, p) in files.iter().rev().take(HISTORY_SONGS).rev() {
+            let Ok(t) = std::fs::read_to_string(p) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')) else { continue };
+            let cues: Vec<Cue> = v["cues"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| serde_json::from_value::<Cue>(c.clone()).ok())
+                .filter(|c| matches!(c.kind, CueKind::Scene(_)))
+                .collect();
+            h.record(&cues);
+        }
+        h
+    }
+
+    fn save(&self) {
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(Self::path(), s);
+        }
+    }
+
+    /// How many remembered songs this scene led.
+    pub fn led(&self, scene: &str) -> usize {
+        self.songs.iter().filter(|l| l.iter().any(|x| x == scene)).count()
+    }
+
+    pub fn resting(&self, scene: &str) -> bool {
+        self.led(scene) >= REST_AFTER
+    }
+
+    /// Remember a build's songs (each clip's lead scenes).
+    pub fn record(&mut self, cues: &[Cue]) {
+        let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+        clips.sort_unstable();
+        clips.dedup();
+        for clip in clips {
+            let lead = lead_scenes(cues, clip);
+            if !lead.is_empty() {
+                self.songs.push(lead);
+            }
+        }
+        let over = self.songs.len().saturating_sub(HISTORY_SONGS);
+        self.songs.drain(..over);
+    }
+}
+
+/// A clip's scene cues in order: (beat, scene, cue index).
+/// Does a scene fly, drive or tunnel (no strobes or flashes on it)?
+/// Whole words of its blurb: substrings made "direct-drive turntables"
+/// (unity_decks) and "spectrum-driven swells" (unity_ocean) driving scenes.
+fn is_flight(name: &str, about: &str) -> bool {
+    if name.contains("_run") {
+        return true;
+    }
+    let low = format!("{} {}", name.replace('_', " "), about.to_lowercase());
+    let words = low.split(|c: char| !(c.is_alphanumeric() || c == '-'));
+    let starts = [
+        "tunnel", "flight", "flyover", "flythrough", "warp", "corridor", "highway", "road", "racing", "runner",
+        "zoom", "coaster",
+    ];
+    let exact = ["fly", "flies", "flying", "drive", "drives", "driving"];
+    words.into_iter().any(|w| {
+        !w.is_empty() && (exact.contains(&w) || starts.iter().any(|k| w.starts_with(k)))
+    })
+}
+
+/// A Unity show is never on for under a beat (a stutter's or fill's
+/// flips): the engine runs one show at a time, so flipping to and from
+/// one every half beat shows a stale or wrong frame. Such a cue keeps the
+/// wgpu scene that was on before it (or the next one); the count changed.
+fn no_unity_flips(cues: &mut [Cue]) -> usize {
+    let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+    clips.sort_unstable();
+    clips.dedup();
+    let mut n = 0;
+    for clip in clips {
+        let sc = scene_cues(cues, clip);
+        for k in 0..sc.len() {
+            let (b, s, i) = &sc[k];
+            let short = sc.get(k + 1).is_some_and(|x| x.0 - b < 1.0 - 1e-6);
+            if !short || !s.starts_with("unity_") {
+                continue;
+            }
+            let other = sc[..k]
+                .iter()
+                .rev()
+                .chain(sc[k + 1..].iter())
+                .map(|x| &x.1)
+                .find(|x| !x.starts_with("unity_"));
+            if let Some(o) = other {
+                cues[*i].kind = CueKind::Scene(o.clone());
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+fn scene_cues(cues: &[Cue], clip: usize) -> Vec<(f64, String, usize)> {
+    let mut v: Vec<(f64, String, usize)> = cues
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.clip == clip)
+        .filter_map(|(i, c)| match &c.kind {
+            CueKind::Scene(s) => Some((c.beat, s.clone(), i)),
+            _ => None,
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
+}
+
+/// The five scenes longest on screen in a clip's show, longest first
+/// (`void` left out).
+fn lead_scenes(cues: &[Cue], clip: usize) -> Vec<String> {
+    let sc = scene_cues(cues, clip);
+    let mut time: Vec<(String, f64)> = Vec::new();
+    for (k, (b, s, i)) in sc.iter().enumerate() {
+        let end = sc.get(k + 1).map_or(b + cues[*i].beats.max(0.0), |n| n.0);
+        match time.iter_mut().find(|t| t.0 == *s) {
+            Some(t) => t.1 += end - b,
+            None => time.push((s.clone(), end - b)),
+        }
+    }
+    time.retain(|t| t.0 != "void");
+    time.sort_by(|a, b| b.1.total_cmp(&a.1));
+    time.into_iter().take(5).map(|t| t.0).collect()
+}
+
+/// How many times one scene may come on in a song (`spread_scenes`).
+const MAX_VISITS: usize = 4;
+
+/// Each scene comes on at most `MAX_VISITS` times in a song (`REST_KEEP`
+/// when it's resting: it led too many recent shows). Drops cut back and
+/// forth, and every drop went back to the same few scenes, so a song with
+/// 30-50 scenes still felt like sunburst (20 cuts to it in one song) or
+/// stage_rig (22). A later visit goes to a stand-in: the most shared tags
+/// at the nearest energy, the same flight kind (fills were planned for it),
+/// one the song doesn't use yet; a scene keeps its stand-in while that has
+/// visits left, so a drop's run still reads as one look. Returns the
+/// "old>new" swaps made.
+fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) -> Vec<String> {
+    let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
+    clips.sort_unstable();
+    clips.dedup();
+    let cap = |s: &str| if history.resting(s) { REST_KEEP } else { MAX_VISITS };
+    let mut swaps = Vec::new();
+    for clip in clips {
+        let sc = scene_cues(cues, clip);
+        let mut used: Vec<String> = sc.iter().map(|s| s.1.clone()).collect();
+        used.sort();
+        used.dedup();
+        let mut visits: Vec<(String, usize)> = Vec::new();
+        let count = |v: &Vec<(String, usize)>, s: &str| v.iter().find(|x| x.0 == s).map_or(0, |x| x.1);
+        let mut stand_in: Vec<(String, String)> = Vec::new();
+        // The scene on before, and what it was planned as.
+        let (mut prev, mut prev_plan) = (String::new(), String::new());
+        for (k, (b, s, i)) in sc.iter().enumerate() {
+            // Under a beat on screen (a stutter's flips) isn't a visit.
+            if sc.get(k + 1).is_some_and(|n| n.0 - b < 1.0) {
+                prev = s.clone();
+                prev_plan = s.clone();
+                continue;
+            }
+            let mut now = s.clone();
+            if s != "void" && count(&visits, s) >= cap(s) {
+                let kept = stand_in
+                    .iter()
+                    .rev()
+                    .find(|x| x.0 == *s && count(&visits, &x.1) < cap(&x.1) && (x.1 != prev || prev_plan == *s))
+                    .map(|x| x.1.clone());
+                let sub = kept.or_else(|| {
+                    let m = scene_meta(s);
+                    let tags: Vec<&str> = m.tags.split(',').filter(|t| !t.is_empty()).collect();
+                    let best = scenes
+                        .iter()
+                        .filter(|c| c.as_str() != "void" && !history.resting(c) && !used.contains(c))
+                        .filter(|c| !c.starts_with("camera_"))
+                        .map(|c| {
+                            let cm = scene_meta(c);
+                            let shared = cm.tags.split(',').filter(|t| tags.contains(t)).count() as f32;
+                            let pal = (cm.colour.starts_with("palette") == m.colour.starts_with("palette")) as u8 as f32;
+                            (c, cm.flight == m.flight, shared + 0.5 * pal - 3.0 * (cm.energy - m.energy).abs() - 0.3 * history.led(c) as f32)
+                        })
+                        .filter(|x| x.1)
+                        .max_by(|a, b| a.2.total_cmp(&b.2))
+                        .map(|x| x.0.clone())?;
+                    stand_in.push((s.clone(), best.clone()));
+                    used.push(best.clone());
+                    swaps.push(format!("{s}>{best}"));
+                    Some(best)
+                });
+                if let Some(b) = sub {
+                    cues[*i].kind = CueKind::Scene(b.clone());
+                    now = b;
+                }
+            }
+            match visits.iter_mut().find(|x| x.0 == now) {
+                Some(x) => x.1 += 1,
+                None => visits.push((now.clone(), 1)),
+            }
+            prev = now;
+            prev_plan = s.clone();
+        }
+    }
+    swaps
 }
 
 /// First sentence of a shader's leading comment, header tags stripped,
@@ -1131,6 +1867,8 @@ fn scene_blurb(src: &str) -> String {
     let mut text = String::new();
     for line in src.lines().take(8) {
         let Some(c) = line.trim().strip_prefix("//") else { break };
+        // `@title Display Name` takes the rest of its line.
+        let c = c.split("@title").next().unwrap_or(c);
         for w in c.split_whitespace() {
             // Header tags and their numeric arguments (`@bloom 0.9`).
             if w.starts_with('@')
@@ -1210,6 +1948,15 @@ fn title_of(name: &str) -> String {
     out.to_uppercase()
 }
 
+/// A block's mean energy (0..1).
+pub fn block_energy(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
+    if a.energy.is_empty() {
+        return 0.0;
+    }
+    let e = e.min(a.energy.len() - 1);
+    mean(&a.energy[s.min(e)..=e])
+}
+
 /// Fraction of a block's bars that are sung.
 fn block_vocal(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
     let e = e.min(a.vocal.len().saturating_sub(1));
@@ -1219,22 +1966,89 @@ fn block_vocal(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
     a.vocal[s..=e].iter().filter(|&&v| v > 0.65).count() as f32 / (e - s + 1) as f32
 }
 
+/// A clip's lyrics for the model: the words (for meaning), and when they're
+/// placed on this file, each sung line by block with its beat offset in the
+/// block (for text cues on the words).
+fn lyrics_json(a: &ClipAnalysis, l: &crate::lyrics::Lyrics) -> Value {
+    let mut text = l.plain.trim().to_string();
+    if text.chars().count() > 3000 {
+        text = text.chars().take(3000).collect::<String>() + "…";
+    }
+    let mut v = json!({
+        "source": l.source,
+        "instrumental": l.instrumental,
+        "timed": l.timed() && l.placed,
+        "text": text,
+    });
+    if l.timed() && l.placed {
+        let beat_of = |t: f64| crate::timeline::grid_beat(a.bpm, a.first_beat, &a.beat_times, t);
+        let mut by_block: Vec<Value> = Vec::new();
+        for (i, (_, s, e)) in a.blocks.iter().enumerate() {
+            let (b0, b1) = (*s as f64 * 4.0, (*e + 1) as f64 * 4.0);
+            let lines: Vec<Value> = l
+                .lines
+                .iter()
+                .filter(|ln| {
+                    let b = beat_of(ln.t0);
+                    b >= b0 && b < b1
+                })
+                .map(|ln| json!({"at": ((beat_of(ln.t0) - b0) * 2.0).round() / 2.0, "line": ln.text}))
+                .collect();
+            if !lines.is_empty() {
+                by_block.push(json!({"block": i, "sung": lines}));
+            }
+        }
+        v["by_block"] = json!(by_block);
+        // The hooks: lines sung two or more times, and the blocks they're in
+        // (the moments to hold the song's key image and put words up).
+        let norm = |t: &str| t.chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect::<String>().to_lowercase();
+        let mut hooks: Vec<(String, String, Vec<usize>)> = Vec::new();
+        for ln in &l.lines {
+            let n = norm(&ln.text);
+            if n.trim().is_empty() {
+                continue;
+            }
+            let b = beat_of(ln.t0);
+            let blk = a.blocks.iter().position(|(_, s, e)| b >= *s as f64 * 4.0 && b < (*e + 1) as f64 * 4.0);
+            match hooks.iter_mut().find(|h| h.0 == n) {
+                Some(h) => h.2.extend(blk),
+                None => hooks.push((n, ln.text.clone(), blk.into_iter().collect())),
+            }
+        }
+        let hooks: Vec<Value> = hooks
+            .into_iter()
+            .filter(|h| h.2.len() >= 2)
+            .map(|(_, t, mut b)| {
+                b.dedup();
+                json!({"line": t, "blocks": b})
+            })
+            .collect();
+        if !hooks.is_empty() {
+            v["hooks"] = json!(hooks);
+        }
+    }
+    v
+}
+
 fn user_prompt(
     analyses: &[ClipAnalysis],
+    lyrics: &[Option<crate::lyrics::Lyrics>],
     scenes: &[String],
     routines: &[String],
     energies: &[f32],
+    history: &SceneHistory,
 ) -> String {
     let clips: Vec<Value> = analyses
         .iter()
         .map(|a| {
-            json!({
+            let mut c = json!({
                 "clip": a.clip, "name": a.name, "title": title_of(&a.name),
                 "bpm": (a.bpm * 10.0).round() / 10.0,
                 "bars": a.bars,
                 "beats": a.beats.round() as i64,
                 "flow": flow_map(&a.energy),
                 "vocals": vocal_map(&a.vocal),
+                "drums": drums_map(&a.onsets),
                 "blocks": a.blocks.iter().enumerate().map(|(i, (k, s, e))| json!({
                     "i": i, "kind": k, "bars": [s, e],
                     "beats": [s * 4, (e + 1) * 4 - 1],
@@ -1242,25 +2056,46 @@ fn user_prompt(
                     "vocal": (block_vocal(a, *s, *e) * 10.0).round() / 10.0,
                     "section_start": a.sections.iter().any(|(_, ss, _)| ss == s),
                     "fill_bars": a.fills.iter().filter(|&&f| f >= *s && f <= *e).map(|f| f - s).collect::<Vec<_>>(),
+                    "stutter_beats": a.stutters.iter()
+                        .filter(|st| st.0 >= (*s * 4) as f64 && st.0 < ((*e + 1) * 4) as f64)
+                        .map(|st| json!([st.0 - (*s * 4) as f64, st.1]))
+                        .collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
                 "sections": a.sections.iter().map(|(k, s, e)| json!({"kind": k, "bars": [s, e]})).collect::<Vec<_>>(),
                 "fills": a.fills,
                 "drops": a.drops, "builds": a.builds.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
                 "vocal_spans": a.vocals.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
-            })
+            });
+            if let Some(Some(l)) = lyrics.get(a.clip) {
+                c["lyrics"] = lyrics_json(a, l);
+            }
+            c
         })
         .collect();
     serde_json::to_string(&json!({
-        "scenes": scene_catalogue(scenes),
+        "scenes": scene_catalogue(scenes, history),
         "routines": routines.iter().enumerate().map(|(i, r)| json!({
             "name": r,
+            "title": routine_title(r),
             "pace": pace_label(energies.get(i).copied().unwrap_or(0.5)),
         })).collect::<Vec<_>>(),
         // No `art`: a timeline show plays a song file, not the now-playing
         // track, so the cover palette would follow the wrong music.
-        "palettes": crate::palettes::all_names().filter(|p| *p != crate::palettes::ART).collect::<Vec<_>>(),
-        "note": "flow/vocals are one char per bar: energy . - + * # and v for vocals. \
-                 blocks are the ~4-bar phrases you plan against — every block needs an \
+        "palettes": crate::palettes::all_names()
+            .filter(|p| *p != crate::palettes::ART)
+            .map(|p| if p == crate::palettes::AUTO {
+                json!({"name": p, "colours": "follows the music's mood by itself"})
+            } else {
+                json!({"name": p, "colours": crate::palettes::describe(p)})
+            })
+            .collect::<Vec<_>>(),
+        "accents": crate::accent::catalogue()
+            .into_iter()
+            .map(|(n, about)| json!({"name": n, "about": about}))
+            .collect::<Vec<_>>(),
+        "note": "flow/vocals/drums are one char per bar: energy . - + * # ; v for vocals; \
+                 drums . - + * # for how busy the drums are against the track's own busiest \
+                 bars. blocks are the ~4-bar phrases you plan against — every block needs an \
                  entry; a block's vocal is the share of its bars that are sung (0-1).",
         "clips": clips,
     }))
@@ -1365,6 +2200,7 @@ useful, plan from the analysis alone.",
             "input_schema": {
                 "type": "object",
                 "properties": {
+                    "themes": {"type": "array", "items": {"type": "object"}},
                     "plan": {"type": "array", "items": {"type": "object"}},
                     "cues": {"type": "array", "items": {"type": "object"}}
                 },
@@ -1644,8 +2480,9 @@ fn expand_plan(
     cues: &mut Vec<Cue>,
     warnings: &mut Vec<String>,
 ) {
-    /// Blocks of identical scene before a forced change (~12 bars).
-    const MAX_SCENE_RUN: usize = 3;
+    // Blocks of identical scene before a forced change: ~8 bars (12 read
+    // as a static show; the owner holds 4-8 even in breakdowns).
+    let max_scene_run = |_kind: &str| 2usize;
     /// Dancer-on blocks between routine rotations (~16 bars) — sooner when
     /// a new section starts.
     const ROUTINE_STALE: usize = 4;
@@ -1720,12 +2557,15 @@ fn expand_plan(
         let mut fx_auto = false;
         let mut used_fx = false;
         let mut pal = String::new(); // current palette — empty until first cue
+        let mut finish: Option<crate::config::Finish> = None;
+        let mut transition = crate::timeline::Transition::Cut;
         let mut paced = 0usize; // routine picks corrected for the block's pace
         let mut burst_until: Option<usize> = None; // auto-fx added on a drop
         let mut recent: Vec<String> = Vec::new(); // last few scenes shown
         let mut swapped = 0usize; // scene picks moved for energy
         let mut n_cuts = 0usize;
         let mut n_fills = 0usize;
+        let mut n_stutters = 0usize;
         let sec_start: Vec<bool> = a
             .blocks
             .iter()
@@ -1763,7 +2603,7 @@ fn expand_plan(
             let mut emit = effective.clone();
             // A drop that keeps the old scene reads as nothing happening.
             let flat_drop = is_drop && effective == scene && bi > 0;
-            if (run > MAX_SCENE_RUN || flat_drop) && !effective.is_empty() {
+            if (run > max_scene_run(kind) || flat_drop) && !effective.is_empty() {
                 // Force a cut: prefer the model's least-recent other pick,
                 // else rotate the palette away from the current scene.
                 let mut avoid = recent.clone();
@@ -1839,6 +2679,10 @@ fn expand_plan(
                 let mut placed: Vec<f64> = Vec::new();
                 for c in arr.iter().take(8) {
                     let off = c["beat"].as_f64().or_else(|| c["at"].as_f64()).unwrap_or(-1.0).round();
+                    // On a bar line, except where a build accelerates: a cut
+                    // half a bar in (The Reflex's groove at beat 6) reads as
+                    // off the phrase. Fills and stutters cut on their own.
+                    let off = if kind == "build" || off < 0.0 { off } else { (off / 4.0).round() * 4.0 };
                     let name = c["scene"].as_str().and_then(|n| find_name(n, scenes));
                     let Some(name) = name.filter(|n| n != "void" && *n != scene) else {
                         continue;
@@ -1885,6 +2729,16 @@ fn expand_plan(
                 if flight && fx_kind != "stutter" {
                     fx_kind = "stutter";
                 }
+                // One engine, one show at a time: a Unity show is never
+                // flipped on the eighths (strobed instead, or a flying one
+                // left be).
+                if scene.starts_with("unity_") && fx_kind == "stutter" {
+                    if flight {
+                        n_fills += 1;
+                        continue;
+                    }
+                    fx_kind = "strobe";
+                }
                 let fb = (f * 4) as f64;
                 let (s0, s1) = fill_span(a, f);
                 match fx_kind {
@@ -1913,10 +2767,11 @@ fn expand_plan(
                             .flatten()
                             .and_then(|n| n["scene"].as_str())
                             .and_then(|n| find_name(n, scenes))
-                            .filter(|n| *n != scene && n != "void")
+                            .filter(|n| *n != scene && n != "void" && !n.starts_with("unity_"))
                             .or_else(|| {
                                 let mut avoid = recent.clone();
                                 avoid.push(scene.clone());
+                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
                                 pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
                             });
                         if let Some(other) = next {
@@ -1934,6 +2789,94 @@ fn expand_plan(
                     }
                 }
                 n_fills += 1;
+            }
+
+            // --- stutters: every one gets a hit (the plan's kind, else
+            // cuts and strobes in turn); cuts flip to another scene and
+            // back on each slice (at most every half beat).
+            // The first block also takes stutters before it (the intro's
+            // chopped vocal at beat 9 of The Reflex fell before any block)
+            // and the last those after it.
+            let b0 = if bi == 0 { f64::MIN } else { (*from_bar * 4) as f64 };
+            let b1 = if bi + 1 == a.blocks.len() { f64::MAX } else { ((*to_bar + 1) * 4) as f64 };
+            for &(s0, len, div) in a.stutters.iter().filter(|st| st.0 >= b0 && st.0 < b1) {
+                // The scene on air at the stutter: an in-block cut may have
+                // replaced the block's own by then.
+                let scene = cues
+                    .iter()
+                    .filter(|c| c.clip == a.clip && c.beat <= s0 + 1e-6)
+                    .filter_map(|c| match &c.kind {
+                        CueKind::Scene(n) => Some((c.beat, n)),
+                        _ => None,
+                    })
+                    .fold(None::<(f64, &String)>, |m, x| if m.is_none_or(|m| x.0 >= m.0) { Some(x) } else { m })
+                    .map_or_else(|| scene.clone(), |x| x.1.clone());
+                let flight = scene_meta(&scene).flight;
+                let mut hit = match it["stutter"].as_str() {
+                    Some(k @ ("cuts" | "strobe" | "flash")) => k,
+                    _ => {
+                        if n_stutters % 2 == 0 { "cuts" } else { "strobe" }
+                    }
+                };
+                if flight {
+                    hit = "cuts";
+                }
+                // A Unity show can't flip every half beat (one engine,
+                // one show at a time): strobe it instead, or leave a
+                // flying one be.
+                if scene.starts_with("unity_") {
+                    if flight {
+                        if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
+                            eprintln!("stutter beat {s0}: left be on flying {scene}");
+                        }
+                        continue;
+                    }
+                    hit = "strobe";
+                }
+                let s1 = s0 + len;
+                if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
+                    eprintln!("stutter beat {s0} +{len} /{div}: {hit} on {scene} (block {bi})");
+                }
+                match hit {
+                    "strobe" => cues.push(Cue { clip: a.clip, beat: s0, beats: len, kind: CueKind::Strobe(true) }),
+                    "flash" => cues.push(Cue { clip: a.clip, beat: s1 - 0.5, beats: 0.5, kind: CueKind::Strobe(true) }),
+                    _ => {
+                        let mut avoid = recent.clone();
+                        avoid.push(scene.clone());
+                        let other = chosen
+                            .iter()
+                            .rev()
+                            .find(|c| {
+                                **c != scene
+                                    && c.as_str() != "void"
+                                    && !c.starts_with("unity_")
+                                    && scene_meta(c).flight == flight
+                            })
+                            .cloned()
+                            .or_else(|| {
+                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
+                                pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
+                            });
+                        if let Some(other) = other {
+                            let step = (1.0 / div.max(1) as f64).max(0.5);
+                            let flips = ((len / step) as usize).clamp(2, 16);
+                            for k in 0..flips {
+                                let s = if k % 2 == 0 { &other } else { &scene };
+                                cues.push(Cue {
+                                    clip: a.clip,
+                                    beat: s0 + k as f64 * step,
+                                    beats: step,
+                                    kind: CueKind::Scene(s.clone()),
+                                });
+                            }
+                            // Back on the block's scene after it.
+                            if flips % 2 == 1 {
+                                cues.push(Cue { clip: a.clip, beat: s0 + flips as f64 * step, beats: 1.0, kind: CueKind::Scene(scene.clone()) });
+                            }
+                        }
+                    }
+                }
+                n_stutters += 1;
             }
 
             // A drop-time auto-fx burst ends after two blocks unless the
@@ -2160,6 +3103,47 @@ fn expand_plan(
                 }
             }
 
+            // --- finish: latches — emit only on change
+            if let Some(f) = it.get("finish").and_then(finish_of) {
+                if Some(f) != finish {
+                    finish = Some(f);
+                    cues.push(Cue { clip: a.clip, beat, beats: 4.0, kind: CueKind::Finish(f) });
+                }
+            } else if let Some(n) = it["finish"].as_str() {
+                warnings.push(format!("plan: unknown finish {n:?} at block {bi}"));
+            }
+
+            // --- transition: how scene changes move from here; latches
+            if let Some(n) = it["transition"].as_str() {
+                match crate::timeline::Transition::from_name(n) {
+                    Some(t) if t != transition => {
+                        transition = t;
+                        cues.push(Cue { clip: a.clip, beat, beats: 4.0, kind: CueKind::Transition(t) });
+                    }
+                    None => warnings.push(format!("plan: unknown transition {n:?} at block {bi}")),
+                    _ => {}
+                }
+            }
+            // --- echo / drive / accent: blocks over this block's span
+            let echo_amt = match &it["echo"] {
+                Value::Bool(true) => Some(0.7),
+                v => v.as_f64().map(|x| x as f32),
+            };
+            if let Some(e) = echo_amt.filter(|e| *e > 0.05) {
+                cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Echo(e.clamp(0.1, 1.0)) });
+            }
+            if let Some(x) = it["drive"].as_f64().filter(|x| *x > 1.02) {
+                cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Drive((x as f32).clamp(1.0, 1.8)) });
+            }
+            if let Some(n) = it["accent"].as_str() {
+                let n = n.trim().to_ascii_lowercase();
+                if crate::accent::catalogue().iter().any(|(a, _)| *a == n) {
+                    cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Accent(n) });
+                } else {
+                    warnings.push(format!("plan: unknown accent {n:?} at block {bi}"));
+                }
+            }
+
             // --- one-shots
             if it["blackout"].as_bool() == Some(true) {
                 cues.push(Cue {
@@ -2175,11 +3159,25 @@ fn expand_plan(
                 let at = t["at"].as_f64().unwrap_or(0.0).round().clamp(0.0, span - 1.0);
                 let words: Vec<&str> = t["text"].as_str().unwrap_or("").split_whitespace().collect();
                 let step = match t["seq"].as_str() {
-                    Some("beat") => Some(1.0),
+                    Some("beat") | Some("sung") => Some(1.0),
                     Some("bar") => Some(4.0),
                     _ => None,
                 };
+                // Words that are sung land where they're sung, whatever the
+                // plan asked: in this block first, else within 16 bars (the
+                // model put "RED LIGHTS" 25 s before the singer got there).
+                // Text that isn't in the lyrics (a title, the DJ's name)
+                // stays put.
+                let sung = (words.len() <= 8)
+                    .then(|| {
+                        let block_mid = beat + span / 2.0;
+                        sung_hits(t, &words, &a.words, beat + at, 8.0, beat + span)
+                            .or_else(|| sung_hits(t, &words, &a.words, block_mid, span / 2.0 + 2.0, beat + span))
+                            .or_else(|| sung_hits(t, &words, &a.words, beat + at, 64.0, f64::MAX))
+                    })
+                    .flatten();
                 let items: Vec<Value> = match step {
+                    _ if sung.is_some() => sung.unwrap_or_default(),
                     Some(st) if words.len() > 1 && words.len() <= 8 => {
                         word_hits(t, &words, beat + at, st, beat + span)
                     }
@@ -2359,7 +3357,873 @@ fn expand_plan(
                 a.clip
             ));
         }
+
+        dancer_budget(a, cues, warnings);
+        canon_budget(a, cues, warnings);
+        text_top_up(a, cues, scenes, routines, warnings);
+        pace_show(a, cues, scenes, &chosen, warnings);
+        text_off_other_words(a, cues, warnings);
+        clear_for_text(a.clip, cues, warnings);
+        warnings.push(pacing_note(a, cues));
     }
+}
+
+/// The scene on clip `clip` at beat `b` (the last scene cue at or before it).
+fn scene_at(cues: &[Cue], clip: usize, b: f64) -> Option<String> {
+    cues.iter()
+        .filter(|c| c.clip == clip && c.beat <= b + 1e-6)
+        .filter_map(|c| match &c.kind {
+            CueKind::Scene(s) => Some((c.beat, s.clone())),
+            _ => None,
+        })
+        .max_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
+}
+
+/// A scene to cut to from `cur` that belongs with `home` (shares a tag, so
+/// a fast run reads as one look), near `target` energy: the model's own
+/// picks first, then the whole list.
+/// How many times a scene comes on in a clip's show so far.
+fn scene_uses(cues: &[Cue], clip: usize, scene: &str) -> usize {
+    cues.iter()
+        .filter(|c| c.clip == clip && matches!(&c.kind, CueKind::Scene(s) if s == scene))
+        .count()
+}
+
+fn alt_scene(
+    scenes: &[String],
+    chosen: &[String],
+    home: &str,
+    cur: &str,
+    next: &str,
+    target: f32,
+    salt: usize,
+    uses: &dyn Fn(&str) -> usize,
+) -> Option<String> {
+    let tags = |s: &str| -> Vec<String> {
+        scene_meta(s).tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+    };
+    let home_tags = tags(home);
+    // `next`: the scene coming after (a build's cut must not be the drop's).
+    let ok = |s: &&String| s.as_str() != cur && s.as_str() != next && s.as_str() != "void" && !s.starts_with("unity_");
+    // Least used in the song first: taking the best fit every time sent
+    // every drop back to the same one or two scenes (sunburst 20 times).
+    let score = |s: &String| {
+        let shared = tags(s).iter().filter(|t| home_tags.contains(t)).count() as f32;
+        (scene_meta(s).energy - target).abs() - 0.25 * shared.min(2.0) + 0.2 * uses(s) as f32
+    };
+    let mut own: Vec<&String> = chosen
+        .iter()
+        .filter(ok)
+        .filter(|s| s.as_str() != home)
+        .filter(|s| uses(s) + 1 < MAX_VISITS)
+        .collect();
+    own.sort_by(|x, y| score(x).total_cmp(&score(y)));
+    if let Some(s) = own.get(salt % own.len().clamp(1, 3)) {
+        return Some((*s).clone());
+    }
+    // The plan's own scenes are used up: a fresh one of the right energy.
+    let mut avoid: Vec<String> = scenes.iter().filter(|s| uses(s) > 0).cloned().collect();
+    avoid.extend([cur.to_string(), home.to_string(), next.to_string()]);
+    avoid.retain(|s| !s.is_empty());
+    pick_scene(scenes, target, &avoid, salt)
+}
+
+/// The pace the show needs whatever the plan said: drops and peaks change
+/// scene at least every 2 bars (4 on a flight scene) (on through scenes that go with the
+/// block's, least used first), and the build into a drop accelerates (cuts
+/// 8, 4, 2 and 1 beats out) with the scenes speeding up (a Drive).
+fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &[String], warnings: &mut Vec<String>) {
+    let mut added = 0usize;
+    let mut held = 0usize;
+    let changes = |cues: &[Cue], b0: f64, b1: f64| -> Vec<f64> {
+        let mut v: Vec<f64> = cues
+            .iter()
+            .filter(|c| c.clip == a.clip && c.beat >= b0 - 1e-6 && c.beat < b1 && matches!(c.kind, CueKind::Scene(_)))
+            .map(|c| c.beat)
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    for (bi, (kind, s, e)) in a.blocks.iter().enumerate() {
+        let (b0, b1) = ((*s * 4) as f64, ((*e + 1) * 4) as f64);
+        if matches!(kind.as_str(), "drop" | "peak") {
+            let Some(home) = scene_at(cues, a.clip, b0) else { continue };
+            if home == "void" {
+                continue;
+            }
+            // Flights are journeys: give them 4 bars before a cut.
+            let hold = if scene_meta(&home).flight { 16.0 } else { 8.0 };
+            // Count from when the scene on screen came in (often the block
+            // before), so holds don't stack across a block edge.
+            let mut t = cues
+                .iter()
+                .filter(|c| c.clip == a.clip && c.beat <= b0 + 1e-6 && matches!(c.kind, CueKind::Scene(_)))
+                .map(|c| c.beat)
+                .fold(b0, |m, b| if m == b0 { b } else { m.max(b) })
+                .min(b0);
+            let mut k = 0;
+            loop {
+                let next = changes(cues, t + 0.01, b1).first().copied().unwrap_or(b1);
+                if next - t > hold + 0.01 && (t + hold).max(b0) < b1 {
+                    let at = (t + hold).max(b0);
+                    let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+                    let after = changes(cues, at + 0.01, b1 + 0.01).first().and_then(|&b| scene_at(cues, a.clip, b)).unwrap_or_default();
+                    // On through the drop's family, not back to its first
+                    // scene: every drop ping-ponged to its home scene.
+                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    let pick = alt_scene(scenes, chosen, &home, &cur, &after, 0.75, bi + k, &uses);
+                    if let Some(p) = pick.filter(|p| *p != cur) {
+                        cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
+                        added += 1;
+                    }
+                    t = at;
+                    k += 1;
+                } else if next >= b1 {
+                    break;
+                } else {
+                    t = next;
+                }
+            }
+        }
+        let into_drop = a.blocks.get(bi + 1).is_some_and(|(k, _, _)| k == "drop");
+        if kind == "build" && into_drop {
+            let span = b1 - b0;
+            if changes(cues, b0 + 0.01, b1).len() < 3 && span >= 8.0 {
+                let home = scene_at(cues, a.clip, b0).unwrap_or_default();
+                let drop_scene = scene_at(cues, a.clip, b1).unwrap_or_default();
+                for (j, off) in [8.0, 4.0, 2.0, 1.0].into_iter().enumerate() {
+                    let at = b1 - off;
+                    if at <= b0 || changes(cues, at - 0.5, at + 0.5).iter().any(|_| true) {
+                        continue;
+                    }
+                    let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+                    // The last cut must not land on the drop's own scene, nor
+                    // a cut on the scene that follows it.
+                    let after = changes(cues, at + 0.01, b1 + 0.01)
+                        .first()
+                        .and_then(|&b| scene_at(cues, a.clip, b))
+                        .unwrap_or(drop_scene.clone());
+                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    if let Some(p) = alt_scene(scenes, chosen, &home, &cur, &after, 0.55 + 0.08 * j as f32, bi + j, &uses) {
+                        cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
+                        added += 1;
+                    }
+                }
+            }
+            let driven = cues
+                .iter()
+                .any(|c| c.clip == a.clip && matches!(c.kind, CueKind::Drive(_)) && c.beat < b1 && c.beat + c.beats > b0);
+            if !driven {
+                cues.push(Cue { clip: a.clip, beat: b0, beats: span, kind: CueKind::Drive(1.4) });
+            }
+        }
+        if !matches!(kind.as_str(), "drop" | "peak" | "silent") {
+            held += hold_cap(a, cues, scenes, chosen, kind, b0, b1, bi);
+        }
+    }
+    if added + held > 0 {
+        warnings.push(format!(
+            "clip {}: {added} cut(s) added for pace (drops every 2 bars, builds accelerate), {held} long hold(s) split",
+            a.clip
+        ));
+    }
+}
+
+/// The dancer is a guest, not the show (owner: "the dancers are over
+/// used"; the model kept her on for 85% of The Reflex though the prompt
+/// asks for a third off; at 57% she was still in every frame): at most
+/// half the song and 16 bars at a stretch. Whole blocks go off, calm and instrumental ones first, a long
+/// run split near its middle; she comes back with the routine she had.
+fn dancer_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    const MAX_SHARE: f64 = 0.5;
+    const MAX_RUN_BARS: usize = 16;
+    let n = a.blocks.len();
+    if n == 0 {
+        return;
+    }
+    let mut order: Vec<usize> = (0..cues.len())
+        .filter(|&i| cues[i].clip == a.clip && matches!(cues[i].kind, CueKind::Dancer(_) | CueKind::Clip(_)))
+        .collect();
+    order.sort_by(|&x, &y| cues[x].beat.total_cmp(&cues[y].beat));
+    let state_at = |b: f64| {
+        let mut on = false;
+        for &i in &order {
+            if cues[i].beat > b + 1e-6 {
+                break;
+            }
+            on = !matches!(cues[i].kind, CueKind::Dancer(false));
+        }
+        on
+    };
+    let routine_before = |b: f64| {
+        order
+            .iter()
+            .filter(|&&i| cues[i].beat < b - 1e-6)
+            .filter_map(|&i| match &cues[i].kind {
+                CueKind::Clip(r) => Some(r.clone()),
+                _ => None,
+            })
+            .next_back()
+    };
+    let span = |i: usize| ((a.blocks[i].1 * 4) as f64, ((a.blocks[i].2 + 1) * 4) as f64);
+    let bars = |i: usize| a.blocks[i].2 + 1 - a.blocks[i].1;
+    let was: Vec<bool> = (0..n).map(|i| state_at(span(i).0 + 1.0)).collect();
+    let total: usize = (0..n).map(bars).sum();
+    // Who keeps her: drops and peaks, then builds, grooves, calm blocks;
+    // sung blocks over instrumental ones.
+    let keep = |i: usize| -> f32 {
+        let (k, s, e) = &a.blocks[i];
+        let rank = match k.as_str() {
+            "drop" | "peak" => 3.0,
+            "build" => 2.0,
+            k if is_calm(k) => 0.0,
+            _ => 1.0,
+        };
+        // 1.5: a sung breakdown (the dancer's moment) outranks an
+        // instrumental groove.
+        rank + 1.5 * block_vocal(a, *s, *e)
+    };
+    let mut on = was.clone();
+    loop {
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for i in 0..n {
+            if on[i] {
+                match runs.last_mut() {
+                    Some(r) if r.1 + 1 == i => r.1 = i,
+                    _ => runs.push((i, i)),
+                }
+            }
+        }
+        let run_bars = |r: &(usize, usize)| (r.0..=r.1).map(bars).sum::<usize>();
+        let share = (0..n).filter(|&i| on[i]).map(bars).sum::<usize>() as f64 / total.max(1) as f64;
+        let Some(r) = runs.iter().copied().max_by_key(run_bars) else { break };
+        // Never a run's first block (her entrance), unless it's alone.
+        let open = |q: &(usize, usize)| if q.1 > q.0 { q.0 + 1 } else { q.0 };
+        let j = if run_bars(&r) > MAX_RUN_BARS {
+            // Too long a stretch: split it near its middle.
+            let mid = (r.0 + r.1) as f32 / 2.0;
+            (open(&r)..=r.1).min_by(|&x, &y| {
+                let s = |i: usize| keep(i) + 0.15 * (i as f32 - mid).abs();
+                s(x).total_cmp(&s(y))
+            })
+        } else if share > MAX_SHARE {
+            // Too much of the song: the block that needs her least.
+            runs.iter().flat_map(|q| open(q)..=q.1).min_by(|&x, &y| keep(x).total_cmp(&keep(y)))
+        } else {
+            break;
+        };
+        let Some(j) = j else { break };
+        let r = runs.iter().copied().find(|q| q.0 <= j && j <= q.1).unwrap_or(r);
+        on[j] = false;
+        // A gap under 8 bars reads as a blink: take the next block of the
+        // run too when it isn't a drop.
+        if bars(j) < 8 && j < r.1 && keep(j + 1) < 3.0 {
+            on[j + 1] = false;
+        }
+    }
+    let gone: Vec<usize> = (0..n).filter(|&i| was[i] && !on[i]).collect();
+    if gone.is_empty() {
+        return;
+    }
+    let mut add = Vec::new();
+    for i in 0..n {
+        let (b0, _) = span(i);
+        let prev = i.checked_sub(1).map(|p| on[p]).unwrap_or(false);
+        if was[i] && !on[i] && (prev || i == 0) {
+            add.push(Cue { clip: a.clip, beat: b0, beats: 4.0, kind: CueKind::Dancer(false) });
+        }
+        // Back on after a gap we made: the routine she had.
+        if on[i] && i > 0 && !on[i - 1] && was[i - 1] {
+            let own = order.iter().any(|&c| (cues[c].beat - b0).abs() < 0.01 && matches!(cues[c].kind, CueKind::Clip(_)));
+            if !own {
+                add.push(Cue { clip: a.clip, beat: b0, beats: 4.0, kind: CueKind::Dancer(true) });
+                if let Some(r) = routine_before(b0) {
+                    add.push(Cue { clip: a.clip, beat: b0, beats: 4.0, kind: CueKind::Clip(r) });
+                }
+            }
+        }
+    }
+    let off_at = |b: f64| gone.iter().any(|&i| (span(i).0 - 1e-6..span(i).1 - 1e-6).contains(&b));
+    cues.retain(|c| {
+        !(c.clip == a.clip && matches!(c.kind, CueKind::Dancer(_) | CueKind::Clip(_)) && off_at(c.beat))
+    });
+    cues.extend(add);
+    let on_bars: usize = (0..n).filter(|&i| on[i]).map(bars).sum();
+    warnings.push(format!(
+        "clip {}: dancer off over {} more block(s) (on {}% of the song, 16 bars at a time at most)",
+        a.clip,
+        gone.len(),
+        on_bars * 100 / total.max(1)
+    ));
+}
+
+/// The canon (two companions beside the dancer) is a drop's payoff, not
+/// her default (owner: "seems to always use the full set of 3 on screen";
+/// the model set canon "on" at beat 16 of The Reflex and never off). It
+/// plays only in drop and peak blocks the plan wanted it in and the dancer
+/// is on, 8 bars at a time and at most a quarter of the song, and is off
+/// everywhere else, from
+/// the first beat (so Auto's own canon roll stays out of the show too).
+fn canon_budget(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    const MAX_SHARE: f64 = 0.25;
+    let n = a.blocks.len();
+    if n == 0 {
+        return;
+    }
+    let mine = |c: &Cue| c.clip == a.clip;
+    let mut by_beat: Vec<&Cue> = cues.iter().filter(|c| mine(c)).collect();
+    by_beat.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+    let span = |i: usize| ((a.blocks[i].1 * 4) as f64, ((a.blocks[i].2 + 1) * 4) as f64);
+    let bars = |i: usize| a.blocks[i].2 + 1 - a.blocks[i].1;
+    // Dancer on, and canon wanted (on or auto), a beat into each block.
+    let mut dancer = vec![false; n];
+    let mut wanted = vec![false; n];
+    let mut asked = 0usize;
+    for i in 0..n {
+        let b = span(i).0 + 1.0;
+        let (mut on, mut want) = (false, false);
+        for c in by_beat.iter().take_while(|c| c.beat <= b + 1e-6) {
+            match &c.kind {
+                CueKind::Dancer(v) => on = *v,
+                CueKind::Clip(_) => on = true,
+                CueKind::Canon(t) => want = !matches!(t, Tristate::Off),
+                _ => {}
+            }
+        }
+        dancer[i] = on;
+        wanted[i] = want;
+        asked += usize::from(want && on);
+    }
+    let total: usize = (0..n).map(bars).sum();
+    let mut keep: Vec<bool> = (0..n)
+        .map(|i| wanted[i] && dancer[i] && matches!(a.blocks[i].0.as_str(), "drop" | "peak"))
+        .collect();
+    // 8 bars at a stretch: a long run of drops gets the trio for its first
+    // 8 bars, then the dancer alone for a block before it may come back.
+    let mut run = 0usize;
+    for i in 0..n {
+        if !keep[i] {
+            run = 0;
+        } else if run + bars(i) > 8 && run > 0 {
+            keep[i] = false;
+            run = 0;
+        } else {
+            run += bars(i);
+        }
+    }
+    // Over a quarter: thin runs of back-to-back drops first (every other
+    // block), then the latest.
+    loop {
+        let share = (0..n).filter(|&i| keep[i]).map(bars).sum::<usize>() as f64 / total.max(1) as f64;
+        if share <= MAX_SHARE {
+            break;
+        }
+        let j = (1..n).rev().find(|&i| keep[i] && keep[i - 1]).or_else(|| (0..n).rev().find(|&i| keep[i]));
+        let Some(j) = j else { break };
+        keep[j] = false;
+    }
+    let before = cues.iter().filter(|c| mine(c) && matches!(c.kind, CueKind::Canon(Tristate::On | Tristate::Auto))).count();
+    cues.retain(|c| !(mine(c) && matches!(c.kind, CueKind::Canon(_))));
+    if !keep[0] {
+        cues.push(Cue { clip: a.clip, beat: 0.0, beats: 4.0, kind: CueKind::Canon(Tristate::Off) });
+    }
+    for i in 0..n {
+        let prev = i > 0 && keep[i - 1];
+        if keep[i] && !prev {
+            cues.push(Cue { clip: a.clip, beat: span(i).0, beats: 4.0, kind: CueKind::Canon(Tristate::On) });
+        }
+        if !keep[i] && prev {
+            cues.push(Cue { clip: a.clip, beat: span(i).0, beats: 4.0, kind: CueKind::Canon(Tristate::Off) });
+        }
+    }
+    let on_bars: usize = (0..n).filter(|&i| keep[i]).map(bars).sum();
+    if before > 0 || asked > 0 {
+        warnings.push(format!(
+            "clip {}: canon trio only in drops (on {}% of the song)",
+            a.clip,
+            on_bars * 100 / total.max(1)
+        ));
+    }
+}
+
+/// Words on screen are part of the show (owner: "hardly any text"; the
+/// model planned one title card for The Reflex though the prompt asks for
+/// 3-6): with timed lyrics and under 4 text moments, the song's hooks go
+/// up where they're sung (the title's words when they're sung, and the most
+/// repeated 2-4 word phrase, in turn) until there are 5, 32 beats apart, off the
+/// stutters and strobes, drops and peaks first.
+fn text_top_up(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], routines: &[String], warnings: &mut Vec<String>) {
+    const WANT: usize = 5;
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let mut texts: Vec<f64> = cues
+        .iter()
+        .filter(|c| c.clip == a.clip && matches!(c.kind, CueKind::Text(_)))
+        .map(|c| c.beat)
+        .collect();
+    texts.sort_by(f64::total_cmp);
+    let moments = texts.windows(2).filter(|w| w[1] - w[0] > 8.0).count() + usize::from(!texts.is_empty());
+    if moments >= 4 || a.words.len() < 8 {
+        return;
+    }
+    let w: Vec<String> = a.words.iter().map(|x| norm(&x.1)).collect();
+    let starts = |p: &[String]| -> Vec<usize> {
+        (0..(w.len() + 1).saturating_sub(p.len())).filter(|&i| p.iter().enumerate().all(|(k, x)| w[i + k] == *x)).collect()
+    };
+    // The hook: the title when it's sung twice or more, else the most
+    // repeated phrase that isn't all small words.
+    let title: Vec<String> = title_of(&a.name).split_whitespace().map(norm).filter(|x| !x.is_empty()).collect();
+    const SMALL: [&str; 24] = [
+        "the", "a", "an", "and", "i", "you", "it", "to", "in", "on", "of", "is", "me", "my", "oh", "yeah", "na", "la", "da",
+        "ooh", "do", "be", "so", "im",
+    ];
+    // The hooks: the title when it's sung twice or more, and the most
+    // repeated 2-4 word phrase that isn't all small words (and isn't the
+    // title or inside it), taken in turn so the words vary.
+    let small = |g: &[String]| g.iter().all(|x| SMALL.contains(&x.as_str()) || x.len() < 2);
+    let mut phrases: Vec<Vec<String>> = Vec::new();
+    if (1..=4).contains(&title.len()) && starts(&title).len() >= 2 {
+        phrases.push(title.clone());
+    }
+    let mut best: Option<(usize, Vec<String>)> = None;
+    // A phrase that starts or ends on a joining word reads as a fragment
+    // ("REFLEX IS"); an object can end one ("USE IT").
+    const BAD_START: [&str; 11] = ["a", "an", "and", "of", "to", "in", "on", "is", "so", "be", "do"];
+    const BAD_END: [&str; 15] = ["the", "a", "an", "and", "to", "in", "on", "of", "is", "my", "so", "be", "do", "im", "i"];
+    let bad_start = |x: &String| BAD_START.contains(&x.as_str()) || x.len() < 2 && x != "i";
+    let bad_end = |x: &String| BAD_END.contains(&x.as_str()) || x.len() < 2;
+    for n in [4usize, 3, 2] {
+        let mut seen: std::collections::HashMap<Vec<String>, usize> = std::collections::HashMap::new();
+        for g in w.windows(n) {
+            let in_title = g.iter().all(|x| title.contains(x));
+            if small(g) || bad_start(&g[0]) || bad_end(&g[n - 1]) || in_title || g.iter().filter(|x| title.contains(x)).count() * 2 > n {
+                continue;
+            }
+            *seen.entry(g.to_vec()).or_default() += 1;
+        }
+        if let Some((g, c)) = seen.into_iter().max_by(|x, y| x.1.cmp(&y.1).then(y.0.cmp(&x.0))) {
+            if c >= 3 && best.as_ref().is_none_or(|b| c > b.0 + 1) {
+                best = Some((c, g));
+            }
+        }
+    }
+    phrases.extend(best.map(|b| b.1));
+    if phrases.is_empty() {
+        return;
+    }
+    let kind_at = |b: f64| {
+        let bar = (b / 4.0).floor().max(0.0) as usize;
+        a.blocks.iter().find(|(_, s, e)| bar >= *s && bar <= *e).map(|(k, _, _)| k.clone()).unwrap_or_default()
+    };
+    let busy = |b: f64, e: f64| {
+        a.stutters.iter().any(|&(s, len, _)| b < s + len + 2.0 && e > s - 2.0)
+            || cues.iter().any(|c| {
+                c.clip == a.clip && matches!(c.kind, CueKind::Strobe(_)) && b < c.beat + c.beats + 1.0 && e > c.beat - 1.0
+            })
+    };
+    let rank = |b: f64| if matches!(kind_at(b).as_str(), "drop" | "peak") { 0 } else { 1 };
+    // Per phrase: where it's sung and free, drops and peaks first.
+    let cands: Vec<Vec<f64>> = phrases
+        .iter()
+        .map(|p| {
+            let mut v: Vec<f64> = starts(p)
+                .into_iter()
+                .map(|i| (a.words[i].0, a.words[i + p.len() - 1].0 + 1.5))
+                .filter(|&(b, e)| kind_at(b) != "silent" && !busy(b, e))
+                .map(|(b, _)| b)
+                .collect();
+            v.sort_by(|x, y| rank(*x).cmp(&rank(*y)).then(x.total_cmp(y)));
+            v
+        })
+        .collect();
+    let looks = [
+        json!({"style": "neon", "pos": "middle", "anim": "zoom", "size": 1.3}),
+        json!({"style": "chrome", "pos": "middle", "anim": "drop", "size": 1.5}),
+        json!({"style": "wave", "pos": "bottom", "anim": "type", "size": 1.0}),
+        json!({"style": "pulse", "pos": "top", "anim": "zoom", "size": 1.2}),
+    ];
+    let mut taken: Vec<f64> = texts.clone();
+    let mut added = 0;
+    let mut used: Vec<String> = Vec::new();
+    let mut stuck = 0;
+    let mut turn = 0;
+    while moments + added < WANT && stuck < phrases.len() {
+        let k = turn % phrases.len();
+        turn += 1;
+        // As written where it's first sung ("DON'T", not "DONT").
+        let at0 = starts(&phrases[k]).first().copied().unwrap_or(0);
+        let shown: Vec<String> = (0..phrases[k].len())
+            .map(|j| {
+                let raw: String = a.words.get(at0 + j).map_or(String::new(), |x| {
+                    x.1.chars().filter(|c| c.is_alphanumeric() || *c == '\'' || *c == '\u{2019}').collect()
+                });
+                if norm(&raw) == phrases[k][j] { raw.to_uppercase() } else { phrases[k][j].to_uppercase() }
+            })
+            .collect();
+        let shown_ref: Vec<&str> = shown.iter().map(|s| s.as_str()).collect();
+        let hit = cands[k].iter().find_map(|&b| {
+            if taken.iter().any(|t| (t - b).abs() < 32.0) {
+                return None;
+            }
+            sung_hits(&looks[added % looks.len()], &shown_ref, &a.words, b, 0.5, b + 8.0).map(|v| (b, v))
+        });
+        let Some((b, items)) = hit else {
+            stuck += 1;
+            continue;
+        };
+        stuck = 0;
+        for t in items {
+            if let Ok(mut c) = raw_to_cue(&t, &[], scenes, routines) {
+                c.clip = a.clip;
+                cues.push(c);
+            }
+        }
+        taken.push(b);
+        added += 1;
+        let s = shown.join(" ");
+        if !used.contains(&s) {
+            used.push(s);
+        }
+    }
+    if added > 0 {
+        warnings.push(format!(
+            "clip {}: plan had {moments} text moment(s), +{added} where sung ({})",
+            a.clip,
+            used.join(", ")
+        ));
+    }
+}
+
+/// The longest one scene stays up outside drops (owner: the show "hangs
+/// on to some scenes for a little too long", a whole 4-bar groove block on
+/// one scene, 5-6 bars across a block edge): grooves 3 bars, builds 2,
+/// intros/breakdowns/outros 6, a flight scene half as long again
+/// (a flight is a journey, but 6 bars of one still dragged).
+fn hold_limit(kind: &str, flight: bool) -> f64 {
+    let base = if is_calm(kind) {
+        24.0
+    } else if kind == "build" {
+        8.0
+    } else {
+        12.0
+    };
+    if flight {
+        base * 1.5
+    } else {
+        base
+    }
+}
+
+/// Splits a block's holds longer than `hold_limit` on the bar nearest
+/// their middle (not 3 bars + a 1-bar stub), never inside a stutter.
+#[allow(clippy::too_many_arguments)]
+fn hold_cap(
+    a: &ClipAnalysis,
+    cues: &mut Vec<Cue>,
+    scenes: &[String],
+    chosen: &[String],
+    kind: &str,
+    b0: f64,
+    b1: f64,
+    bi: usize,
+) -> usize {
+    let scene_starts = |cues: &[Cue], lo: f64, hi: f64| -> Vec<f64> {
+        let mut v: Vec<f64> = cues
+            .iter()
+            .filter(|c| c.clip == a.clip && c.beat > lo && c.beat < hi && matches!(c.kind, CueKind::Scene(_)))
+            .map(|c| c.beat)
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let in_stutter = |b: f64| a.stutters.iter().any(|&(s, len, _)| b >= s - 1.0 && b <= s + len + 1.0);
+    let target = if is_calm(kind) {
+        0.3
+    } else if kind == "build" {
+        0.6
+    } else {
+        0.5
+    };
+    let mut added = 0;
+    // From when the scene on screen came in (often the block before).
+    let mut t = cues
+        .iter()
+        .filter(|c| c.clip == a.clip && c.beat <= b0 + 1e-6 && matches!(c.kind, CueKind::Scene(_)))
+        .map(|c| c.beat)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if !t.is_finite() {
+        return 0;
+    }
+    for k in 0..16 {
+        let next = scene_starts(cues, t + 0.01, b1).first().copied().unwrap_or(b1);
+        let cur = scene_at(cues, a.clip, t.max(b0)).unwrap_or_default();
+        let hold = hold_limit(kind, scene_meta(&cur).flight);
+        let gap = next - t;
+        let step = if gap <= 2.0 * hold { gap / 2.0 } else { hold };
+        let at = (((t + step) / 4.0).round() * 4.0).clamp(b0, (b1 - 4.0).max(b0));
+        let ok = !cur.is_empty()
+            && cur != "void"
+            && gap > hold + 0.01
+            && at > t + 3.99
+            && at < next - 3.99
+            && !in_stutter(at);
+        let after = scene_starts(cues, at + 0.01, b1 + 0.01)
+            .first()
+            .and_then(|&b| scene_at(cues, a.clip, b))
+            .unwrap_or_default();
+        let uses = |s: &str| scene_uses(cues, a.clip, s);
+        let pick = if ok { alt_scene(scenes, chosen, &cur, &cur, &after, target, bi + k, &uses) } else { None };
+        match pick {
+            Some(p) if p != cur => {
+                cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
+                added += 1;
+                t = at;
+            }
+            _ if next >= b1 => break,
+            _ => t = next,
+        }
+    }
+    added
+}
+
+/// Words on screen get the screen: no scene cut, transform, echo or accent
+/// runs under a text card (each waits until it's gone), and a card that
+/// lands on a strobe is dropped (the strobe wins; text can't be read
+/// through it).
+/// A title or key-word hit never goes up over the singer singing other
+/// words ("THE REFLEX" landed on "You've gone too far this time"): it
+/// moves to the nearest gap in the singing within two bars (whole beats),
+/// else it goes. Text that is the words being sung stays.
+fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    if a.words.is_empty() {
+        return;
+    }
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let sung_in = |s: f64, e: f64| -> Vec<String> {
+        a.words.iter().filter(|w| w.0 >= s - 0.25 && w.0 < e).map(|w| norm(&w.1)).collect()
+    };
+    // Text cues of this clip by time, in runs: a word sequence ("THE",
+    // "REFLEX") moves as one, or the title splits.
+    let mut idx: Vec<usize> = (0..cues.len())
+        .filter(|&i| cues[i].clip == a.clip && matches!(cues[i].kind, CueKind::Text(_)))
+        .collect();
+    idx.sort_by(|&x, &y| cues[x].beat.total_cmp(&cues[y].beat));
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for i in idx {
+        match runs.last_mut() {
+            Some(r) if cues[i].beat - (cues[*r.last().unwrap()].beat + cues[*r.last().unwrap()].beats) <= 1.0 => r.push(i),
+            _ => runs.push(vec![i]),
+        }
+    }
+    let clash = |c: &Cue, d: f64| {
+        let CueKind::Text(t) = &c.kind else { return false };
+        let s = c.beat + d;
+        let mine: Vec<String> = t.text.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
+        let sung = sung_in(s, s + c.beats.max(0.5));
+        !sung.is_empty() && !mine.iter().all(|w| sung.contains(w))
+    };
+    let (mut moved, mut dropped) = (0, 0);
+    let mut gone = Vec::new();
+    for r in runs {
+        if !r.iter().any(|&i| clash(&cues[i], 0.0)) {
+            continue;
+        }
+        let (first, last) = (cues[r[0]].beat, r.iter().map(|&i| cues[i].beat + cues[i].beats.max(0.5)).fold(0.0, f64::max));
+        let to = (1..=8)
+            .flat_map(|k| [-(k as f64), k as f64])
+            .find(|&d| first + d >= 0.0 && last + d <= a.beats && !r.iter().any(|&i| clash(&cues[i], d)));
+        match to {
+            Some(d) => {
+                for &i in &r {
+                    cues[i].beat += d;
+                }
+                moved += r.len();
+            }
+            None => {
+                dropped += r.len();
+                gone.extend(r);
+            }
+        }
+    }
+    gone.sort_unstable();
+    for i in gone.into_iter().rev() {
+        cues.remove(i);
+    }
+    if moved + dropped > 0 {
+        warnings.push(format!(
+            "clip {}: text off other sung words ({moved} moved, {dropped} dropped)",
+            a.clip
+        ));
+    }
+}
+
+fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    let span = |c: &Cue| (c.beat, c.beat + c.beats.max(0.0));
+    let strobes: Vec<(f64, f64)> = cues
+        .iter()
+        .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Strobe(true)))
+        .map(span)
+        .collect();
+    // A card up for 2+ beats before a strobe ends where the strobe starts
+    // (the opening title ran into the intro's first stutter and was lost);
+    // anything else under a strobe goes.
+    for c in cues.iter_mut().filter(|c| c.clip == clip && matches!(c.kind, CueKind::Text(_))) {
+        if let Some(&(s, _)) = strobes
+            .iter()
+            .filter(|&&(s, e)| c.beat < e && c.beat + c.beats > s && s - c.beat >= 2.0)
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+        {
+            c.beats = s - c.beat;
+        }
+    }
+    let before = cues.len();
+    cues.retain(|c| {
+        !(c.clip == clip
+            && matches!(c.kind, CueKind::Text(_))
+            && strobes.iter().any(|&(s, e)| c.beat < e && c.beat + c.beats > s))
+    });
+    let dropped = before - cues.len();
+    // The text windows, merged.
+    let mut w: Vec<(f64, f64)> = cues
+        .iter()
+        .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Text(_)))
+        .map(span)
+        .collect();
+    w.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (s, e) in w {
+        match merged.last_mut() {
+            Some(m) if s <= m.1 + 0.5 => m.1 = m.1.max(e),
+            _ => merged.push((s, e)),
+        }
+    }
+    let mut moved = 0usize;
+    let scene_beats: Vec<f64> = cues
+        .iter()
+        .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Scene(_)))
+        .map(|c| c.beat)
+        .collect();
+    let mut late: Vec<usize> = Vec::new();
+    for &(s, e) in &merged {
+        // The transform on when the words arrive (folded from the fx cues).
+        let mut fx_cues: Vec<&Cue> = cues
+            .iter()
+            .filter(|c| c.clip == clip && c.beat < s - 0.01 && matches!(c.kind, CueKind::Fx(_) | CueKind::FxAuto(_)))
+            .collect();
+        fx_cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        let (mut fx, mut auto) = (Fx::Off, false);
+        for c in fx_cues {
+            match c.kind {
+                CueKind::Fx(f) => {
+                    fx = f;
+                    auto = false;
+                }
+                CueKind::FxAuto(b) => auto = b,
+                _ => {}
+            }
+        }
+        let mut fx_moved = false;
+        for (ci, c) in cues.iter_mut().enumerate().filter(|(_, c)| c.clip == clip) {
+            let inside = c.beat > s + 0.01 && c.beat < e;
+            match &c.kind {
+                // A cut at the card's first beat lands with it; later ones
+                // wait for the bar line after the words (at the words' own
+                // end, 177.4 or 212.9, every later cut read off the phrase),
+                // or go if another cut comes first.
+                CueKind::Scene(_) if inside => {
+                    let to = (e / 4.0 - 1e-6).ceil() * 4.0;
+                    if scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
+                        late.push(ci);
+                    } else {
+                        c.beats -= to - c.beat;
+                        c.beat = to;
+                    }
+                    moved += 1;
+                }
+                CueKind::Fx(_) | CueKind::FxAuto(_) if c.beat >= s - 0.01 && c.beat < e => {
+                    c.beat = e;
+                    fx_moved = true;
+                    moved += 1;
+                }
+                CueKind::Echo(_) | CueKind::Accent(_) => {
+                    let (cs, ce) = (c.beat, c.beat + c.beats);
+                    if cs < e && ce > s {
+                        if cs < s {
+                            c.beats = s - cs;
+                        } else if ce > e {
+                            c.beat = e;
+                            c.beats = ce - e;
+                        } else {
+                            c.beats = 0.0; // removed below
+                        }
+                        moved += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if auto || fx != Fx::Off {
+            cues.push(Cue { clip, beat: s, beats: 1.0, kind: CueKind::Fx(Fx::Off) });
+            if !fx_moved {
+                let back = if auto { CueKind::FxAuto(true) } else { CueKind::Fx(fx) };
+                cues.push(Cue { clip, beat: e, beats: 1.0, kind: back });
+            }
+            moved += 1;
+        }
+    }
+    late.sort_unstable();
+    late.dedup();
+    for i in late.into_iter().rev() {
+        cues.remove(i);
+    }
+    cues.retain(|c| !(c.clip == clip && matches!(c.kind, CueKind::Echo(_) | CueKind::Accent(_)) && c.beats <= 0.01));
+    // Two cuts pushed to the same beat: the later pick wins.
+    let mut seen: Vec<f64> = Vec::new();
+    for i in (0..cues.len()).rev() {
+        if cues[i].clip == clip && matches!(cues[i].kind, CueKind::Scene(_)) {
+            if seen.iter().any(|&b| (b - cues[i].beat).abs() < 1e-6) {
+                cues.remove(i);
+            } else {
+                seen.push(cues[i].beat);
+            }
+        }
+    }
+    if moved + dropped > 0 {
+        warnings.push(format!(
+            "clip {clip}: text kept clear ({moved} change(s) moved off the words{})",
+            if dropped > 0 { format!(", {dropped} card(s) on a strobe dropped") } else { String::new() }
+        ));
+    }
+}
+
+/// How the built show moves: bars per scene by kind of block.
+fn pacing_note(a: &ClipAnalysis, cues: &[Cue]) -> String {
+    let mut by: Vec<(&str, f64, usize)> = Vec::new();
+    for (kind, s, e) in &a.blocks {
+        let group = match kind.as_str() {
+            "drop" | "peak" => "drops",
+            "build" => "builds",
+            "groove" => "grooves",
+            _ => "calm",
+        };
+        let (b0, b1) = ((*s * 4) as f64, ((*e + 1) * 4) as f64);
+        let n = cues
+            .iter()
+            .filter(|c| c.clip == a.clip && c.beat >= b0 && c.beat < b1 && matches!(c.kind, CueKind::Scene(_)))
+            .count();
+        match by.iter_mut().find(|x| x.0 == group) {
+            Some(x) => {
+                x.1 += (b1 - b0) / 4.0;
+                x.2 += n;
+            }
+            None => by.push((group, (b1 - b0) / 4.0, n)),
+        }
+    }
+    let parts: Vec<String> = by
+        .iter()
+        .map(|(g, bars, n)| if *n == 0 { format!("{g} hold") } else { format!("{g} {:.1}", bars / *n as f64) })
+        .collect();
+    format!("clip {} pace (bars per scene): {}", a.clip, parts.join(", "))
 }
 
 fn raw_to_cue(item: &Value, clips: &[Clip], scenes: &[String], routines: &[String]) -> Result<Cue> {
@@ -2442,6 +4306,29 @@ fn raw_to_cue(item: &Value, clips: &[Clip], scenes: &[String], routines: &[Strin
                 .unwrap_or(Fx::Off),
         ),
         "fx_auto" | "auto_fx" => CueKind::FxAuto(on()),
+        "transition" => CueKind::Transition(
+            get("transition")
+                .or_else(|| get("name"))
+                .and_then(Value::as_str)
+                .and_then(crate::timeline::Transition::from_name)
+                .ok_or_else(|| anyhow!("unknown transition"))?,
+        ),
+        "echo" => CueKind::Echo(get("amount").and_then(Value::as_f64).unwrap_or(0.7).clamp(0.1, 1.0) as f32),
+        "drive" => CueKind::Drive(get("drive").or_else(|| get("x")).and_then(Value::as_f64).unwrap_or(1.4).clamp(1.0, 1.8) as f32),
+        "accent" => CueKind::Accent(
+            get("accent")
+                .or_else(|| get("name"))
+                .and_then(Value::as_str)
+                .filter(|n| crate::accent::catalogue().iter().any(|(a, _)| a == n))
+                .ok_or_else(|| anyhow!("unknown accent"))?
+                .to_string(),
+        ),
+        "finish" => CueKind::Finish(
+            get("finish")
+                .or_else(|| get("name"))
+                .and_then(finish_of)
+                .ok_or_else(|| anyhow!("unknown finish"))?,
+        ),
         "palette" | "palette_change" => CueKind::Palette(
             crate::palettes::all_names()
                 .find(|p| {
@@ -2529,6 +4416,23 @@ fn as_bool(v: &Value) -> Option<bool> {
         })
 }
 
+/// A plan's finish: a preset name ("old film", "old_film") or an object of
+/// 0..1 values by key ({"glare":0.4,"film":0.3}).
+fn finish_of(v: &Value) -> Option<crate::config::Finish> {
+    use crate::config::Finish;
+    if let Some(n) = v.as_str() {
+        return Finish::preset(&n.replace(['_', '-'], " "));
+    }
+    let o = v.as_object()?;
+    let mut f = Finish::default();
+    for (k, key) in Finish::KEYS.iter().enumerate() {
+        if let Some(x) = o.get(*key).and_then(Value::as_f64) {
+            f.set(k, x as f32);
+        }
+    }
+    Some(f)
+}
+
 /// Exact → case-insensitive → prefix match against the palette — separators
 /// normalised so "Rave Hall" finds `rave_hall`.
 fn find_name(want: &str, pool: &[String]) -> Option<String> {
@@ -2578,6 +4482,24 @@ mod tests {
             onsets: vec![],
             onset_fps: 0.0,
             overview: vec![],
+            lyrics_shift_s: 0.0,
+            beat_times: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn finishes_read_by_name_or_values() {
+        use crate::config::Finish;
+        assert_eq!(finish_of(&json!("old_film")), Finish::preset("old film"));
+        assert_eq!(finish_of(&json!("Club Lights")), Finish::preset("club lights"));
+        assert_eq!(finish_of(&json!("sepia")), None);
+        let f = finish_of(&json!({"glare": 0.4, "film": 2.0})).unwrap();
+        assert_eq!((f.glare, f.film, f.flare), (0.4, 1.0, 0.0));
+        assert_eq!(Finish::preset("dreamy").unwrap().describe(), "dreamy");
+        assert_eq!(f.describe(), "glare 0.40, film 1.00");
+        // Every preset is reachable by the name the prompt gives it.
+        for (n, p) in Finish::PRESETS {
+            assert_eq!(finish_of(&json!(n.replace(' ', "_"))), Some(p), "{n}");
         }
     }
 
@@ -2620,6 +4542,384 @@ mod tests {
         assert!(parse_cues("{\"cues\":[]}", &[clip()], &[], &[]).is_err());
     }
 
+    fn scene(beat: f64, n: &str) -> Cue {
+        Cue { clip: 0, beat, beats: 128.0 - beat, kind: CueKind::Scene(n.into()) }
+    }
+
+    #[test]
+    fn drops_cut_every_two_bars_and_builds_accelerate() {
+        let a = analysis();
+        // The plan held one scene through the build and one through the drop.
+        let mut cues = vec![scene(0.0, "aurora"), scene(48.0, "warp_grid"), scene(64.0, "laser_show")];
+        // Not flight scenes (they hold 4 bars).
+        let chosen: Vec<String> = ["aurora", "warp_grid", "levels", "laser_show", "pulse_grid", "led_wall"]
+            .map(String::from)
+            .into_iter()
+            .filter(|s| !scene_meta(s).flight)
+            .collect();
+        assert!(!scene_meta("laser_show").flight);
+        let scenes = chosen.clone();
+        let mut w = Vec::new();
+        pace_show(&a, &mut cues, &scenes, &chosen, &mut w);
+        let mut beats: Vec<f64> = cues.iter().filter(|c| matches!(c.kind, CueKind::Scene(_))).map(|c| c.beat).collect();
+        beats.sort_by(f64::total_cmp);
+        // The drop (64-79) and the peak (80-95): no scene holds over 8 beats.
+        let inside: Vec<f64> = beats.iter().copied().filter(|b| *b >= 64.0 && *b < 96.0).collect();
+        let mut t = 64.0;
+        for b in inside.iter().skip(1).chain([96.0].iter()) {
+            assert!(b - t <= 8.0 + 1e-9, "{inside:?}");
+            t = *b;
+        }
+        // The build (48-63) speeds up into the drop: cuts 8, 4, 2, 1 beats out.
+        for at in [56.0, 60.0, 62.0, 63.0] {
+            assert!(beats.contains(&at), "{beats:?}");
+        }
+        assert!(cues.iter().any(|c| matches!(c.kind, CueKind::Drive(_)) && c.beat == 48.0));
+        // No cut lands on the scene already showing.
+        let mut cur = String::new();
+        let mut sc: Vec<&Cue> = cues.iter().filter(|c| matches!(c.kind, CueKind::Scene(_))).collect();
+        sc.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        for c in sc {
+            let CueKind::Scene(n) = &c.kind else { unreachable!() };
+            assert_ne!(*n, cur, "at {}", c.beat);
+            cur = n.clone();
+        }
+        assert!(pacing_note(&a, &cues).contains("drops"));
+    }
+
+    #[test]
+    fn text_gets_the_screen() {
+        let text = |beat: f64, beats: f64| Cue {
+            clip: 0,
+            beat,
+            beats,
+            kind: CueKind::Text(crate::text::TextSpec { text: "HI".into(), ..Default::default() }),
+        };
+        let mut cues = vec![
+            scene(0.0, "aurora"),
+            Cue { clip: 0, beat: 8.0, beats: 4.0, kind: CueKind::Fx(Fx::Kaleido6) },
+            text(16.0, 8.0),
+            scene(18.0, "levels"), // a cut under the words
+            Cue { clip: 0, beat: 20.0, beats: 4.0, kind: CueKind::Fx(Fx::MirrorX) },
+            Cue { clip: 0, beat: 12.0, beats: 8.0, kind: CueKind::Echo(0.7) },
+            text(40.0, 4.0),
+            text(43.0, 2.0),
+            Cue { clip: 0, beat: 42.0, beats: 2.0, kind: CueKind::Strobe(true) },
+        ];
+        let mut w = Vec::new();
+        clear_for_text(0, &mut cues, &mut w);
+        let at = |pred: &dyn Fn(&CueKind) -> bool| -> Vec<f64> {
+            let mut v: Vec<f64> = cues.iter().filter(|c| pred(&c.kind)).map(|c| c.beat).collect();
+            v.sort_by(f64::total_cmp);
+            v
+        };
+        // The cut waits for the words to go.
+        assert_eq!(at(&|k| matches!(k, CueKind::Scene(s) if s == "levels")), vec![24.0]);
+        // The kaleido is off under the words; the mirror asked for under
+        // them arrives when they're gone (and is back after the card at 40).
+        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::Off))), vec![16.0, 40.0]);
+        assert_eq!(at(&|k| matches!(k, CueKind::Fx(Fx::MirrorX))), vec![24.0, 42.0]);
+        // The echo stops where the words start.
+        let echo = cues.iter().find(|c| matches!(c.kind, CueKind::Echo(_))).unwrap();
+        assert_eq!((echo.beat, echo.beats), (12.0, 4.0));
+        // The card that starts on the strobe is gone; the one up two beats
+        // before it ends where it starts.
+        assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0, 40.0]);
+        assert!(cues.iter().any(|c| matches!(c.kind, CueKind::Text(_)) && c.beat == 40.0 && c.beats == 2.0));
+    }
+
+    #[test]
+    #[ignore]
+    fn print_flight_changes() {
+        // cargo test -- --ignored --nocapture print_flight_changes
+        let dir = crate::render::find_shader_dir().unwrap();
+        for n in crate::packs::scene_names(&dir) {
+            let about = crate::packs::scene_file(&dir, &n)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .map(|s| scene_blurb(&s))
+                .unwrap_or_default();
+            let low = format!("{n} {}", about.to_lowercase());
+            let old = [
+                "tunnel", "flight", " fly", "flies", "flying", "drive", "driving", "warp", "corridor",
+                "highway", "road", "racing", "_run", "runner", "zoom",
+            ]
+            .iter()
+            .any(|k| low.contains(k));
+            let new = is_flight(&n, &about);
+            if old != new {
+                println!("{n}: {old} -> {new}  | {about}");
+            }
+        }
+    }
+
+    #[test]
+    fn unity_shows_never_flip() {
+        let sc = |b: f64, n: &str| Cue { clip: 0, beat: b, beats: 1.0, kind: CueKind::Scene(n.into()) };
+        let mut cues = vec![sc(0.0, "scope"), sc(4.0, "unity_decks"), sc(4.5, "scope"), sc(5.0, "unity_decks"), sc(9.0, "lattice")];
+        assert_eq!(no_unity_flips(&mut cues), 1);
+        let names: Vec<String> = cues.iter().map(|c| match &c.kind { CueKind::Scene(n) => n.clone(), _ => String::new() }).collect();
+        // The half-beat visit keeps the wgpu scene; the 4-beat one stays.
+        assert_eq!(names, ["scope", "scope", "scope", "unity_decks", "lattice"]);
+    }
+
+    #[test]
+    fn titles_keep_off_other_sung_words() {
+        let mut a = analysis();
+        // Sung: beats 32-35 and 40-41; nothing at 36-39.
+        a.words = [(32.0, "You've"), (33.0, "gone"), (34.0, "too"), (35.0, "far"), (40.0, "why"), (41.0, "don't")]
+            .map(|(b, w)| (b, w.to_string()))
+            .to_vec();
+        let text = |b: f64, len: f64, t: &str| Cue {
+            clip: 0,
+            beat: b,
+            beats: len,
+            kind: CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() }),
+        };
+        let mut cues = vec![text(32.0, 2.0, "THE REFLEX"), text(40.0, 1.0, "WHY"), text(50.0, 2.0, "HEY")];
+        let mut w = Vec::new();
+        text_off_other_words(&a, &mut cues, &mut w);
+        let at: Vec<f64> = cues.iter().map(|c| c.beat).collect();
+        // A title in two cues moves as one (it split: "THE" alone).
+        let mut two = vec![text(33.0, 1.0, "THE"), text(34.0, 1.0, "REFLEX")];
+        text_off_other_words(&a, &mut two, &mut w);
+        assert_eq!(two.iter().map(|c| c.beat).collect::<Vec<_>>(), vec![30.0, 31.0]);
+        // The title moves to the nearest clear stretch (just before the
+        // singing); the sung word and the clear one stay.
+        assert_eq!(at, vec![30.0, 40.0, 50.0], "{w:?}");
+    }
+
+    #[test]
+    fn dancer_never_hogs_the_show() {
+        let a = analysis();
+        let mut cues = vec![
+            Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(true) },
+            Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Clip("stock_disco".into()) },
+        ];
+        let mut w = Vec::new();
+        dancer_budget(&a, &mut cues, &mut w);
+        cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        let got: Vec<(f64, String)> = cues
+            .iter()
+            .map(|c| (c.beat, format!("{:?}", c.kind)))
+            .collect();
+        // On over 32 bars: the breakdown and outro go first (calm), then a
+        // groove and the build split what's left (16 bars at most at a
+        // stretch); she's back for the drop with her routine. On 16 of 32.
+        assert_eq!(
+            got,
+            vec![
+                (0.0, "Dancer(true)".to_string()),
+                (0.0, "Clip(\"stock_disco\")".to_string()),
+                (32.0, "Dancer(false)".to_string()),
+                (64.0, "Dancer(true)".to_string()),
+                (64.0, "Clip(\"stock_disco\")".to_string()),
+                (96.0, "Dancer(false)".to_string()),
+            ],
+            "{w:?}"
+        );
+    }
+
+    #[test]
+    fn canon_trio_only_in_drops() {
+        let a = analysis();
+        let mut cues = vec![
+            Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(true) },
+            Cue { clip: 0, beat: 16.0, beats: 4.0, kind: CueKind::Canon(Tristate::On) },
+        ];
+        let mut w = Vec::new();
+        canon_budget(&a, &mut cues, &mut w);
+        cues.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        let got: Vec<(f64, String)> = cues
+            .iter()
+            .filter(|c| matches!(c.kind, CueKind::Canon(_)))
+            .map(|c| (c.beat, format!("{:?}", c.kind)))
+            .collect();
+        // Asked for from beat 16 to the end: only the drop and the peak.
+        assert_eq!(
+            got,
+            vec![(0.0, "Canon(Off)".into()), (64.0, "Canon(On)".into()), (96.0, "Canon(Off)".into())],
+            "{w:?}"
+        );
+        // Never asked for: off throughout.
+        let mut none = vec![Cue { clip: 0, beat: 0.0, beats: 4.0, kind: CueKind::Dancer(true) }];
+        canon_budget(&a, &mut none, &mut w);
+        assert!(!none.iter().any(|c| matches!(c.kind, CueKind::Canon(Tristate::On))));
+    }
+
+    #[test]
+    fn clean_scenes_take_no_distortion() {
+        for s in ["laser_show", "beam_sweep", "stage_rig", "video_club_lasers"] {
+            assert!(scene_meta(s).clean, "{s}");
+        }
+        assert!(!scene_meta("aurora").clean);
+    }
+
+    #[test]
+    fn long_holds_split_in_the_middle() {
+        assert_eq!(hold_limit("groove", false), 12.0);
+        assert_eq!(hold_limit("groove", true), 18.0);
+        assert_eq!(hold_limit("breakdown", false), 24.0);
+        let a = analysis();
+        let scene = |b: f64, s: &str| Cue { clip: 0, beat: b, beats: 128.0 - b, kind: CueKind::Scene(s.into()) };
+        // A whole 4-bar groove block on one scene.
+        let mut cues = vec![scene(0.0, "aurora"), scene(16.0, "pulse_grid"), scene(32.0, "aurora")];
+        let list: Vec<String> = ["aurora", "pulse_grid", "led_wall"].map(String::from).to_vec();
+        let n = hold_cap(&a, &mut cues, &list, &list, "groove", 16.0, 32.0, 1);
+        assert_eq!(n, 1);
+        let cut = cues.iter().find(|c| c.beat == 24.0).expect("a cut at the middle bar");
+        assert!(matches!(&cut.kind, CueKind::Scene(s) if s == "led_wall"));
+        // A 3-bar hold stays.
+        let mut ok = vec![scene(16.0, "pulse_grid"), scene(28.0, "aurora")];
+        assert_eq!(hold_cap(&a, &mut ok, &list, &list, "groove", 16.0, 32.0, 1), 0);
+    }
+
+    #[test]
+    fn hooks_go_up_where_sung() {
+        let mut a = analysis();
+        a.name = "Duran Duran - The Reflex".into();
+        let mut words = Vec::new();
+        for b in [2.0, 66.0, 100.0] {
+            words.push((b, "the".to_string()));
+            words.push((b + 1.0, "reflex".to_string()));
+        }
+        for b in [20.0, 36.0, 84.0] {
+            for (k, x) in ["why", "don't", "you", "use", "it"].iter().enumerate() {
+                words.push((b + k as f64, x.to_string()));
+            }
+        }
+        words.sort_by(|x, y| x.0.total_cmp(&y.0));
+        a.words = words;
+        let mut cues = Vec::new();
+        let mut w = Vec::new();
+        text_top_up(&a, &mut cues, &[], &[], &mut w);
+        let texts: Vec<(f64, String)> = cues
+            .iter()
+            .filter_map(|c| match &c.kind {
+                CueKind::Text(t) => Some((c.beat, t.text.clone())),
+                _ => None,
+            })
+            .collect();
+        // The title on the drop first, then the other hook (as written:
+        // "DON'T"), 32 beats apart; the intro's title is too close.
+        assert!(texts.contains(&(66.0, "THE".into())), "{texts:?} {w:?}");
+        assert!(texts.iter().any(|t| t.1 == "DON'T"), "{texts:?}");
+        assert!(texts.contains(&(100.0, "THE".into())), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.0 < 10.0), "{texts:?}");
+    }
+
+    #[test]
+    fn stutters_stand_out_from_the_song() {
+        let mut c: Vec<(f64, f32, u32)> = (0..64).map(|b| (b as f64, 0.9 + 0.05 * (b % 3) as f32, 2)).collect();
+        c[10].1 = 3.0;
+        c[12].1 = 2.4; // joined across one quiet beat
+        c[30].1 = 1.5; // a lone beat just over the line: no
+        c[50].1 = 2.6; // a lone beat that stands right out: yes
+        assert_eq!(stutter_spans(&c), vec![(10.0, 3.0, 2), (50.0, 1.0, 2)]);
+    }
+
+    #[test]
+    fn no_scene_comes_on_more_than_four_times() {
+        // Three drops each ping-ponging stage_rig and beam_sweep.
+        let mut cues: Vec<Cue> = (0..18)
+            .map(|k| Cue {
+                clip: 0,
+                beat: k as f64 * 8.0,
+                beats: 400.0,
+                kind: CueKind::Scene(if k % 2 == 0 { "stage_rig" } else { "beam_sweep" }.into()),
+            })
+            .collect();
+        let scenes: Vec<String> = [
+            "stage_rig", "beam_sweep", "laser_show", "laser_fan", "rave_hall", "sunburst", "flare_ring",
+            "shockwaves", "synthwave", "aurora_veil", "bokeh_lights", "city_rain",
+        ]
+        .map(String::from)
+        .to_vec();
+        let swaps = spread_scenes(&mut cues, &SceneHistory::default(), &scenes);
+        let names: Vec<String> = cues
+            .iter()
+            .map(|c| match &c.kind {
+                CueKind::Scene(n) => n.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        for n in &names {
+            let c = names.iter().filter(|x| *x == n).count();
+            assert!(c <= MAX_VISITS, "{n} x{c}: {names:?}");
+        }
+        assert!(names.windows(2).all(|w| w[0] != w[1]), "{names:?}");
+        assert!(swaps.len() >= 2, "{swaps:?}");
+    }
+
+    #[test]
+    fn scenes_that_led_recent_shows_rest() {
+        let s = |b: f64, n: &str| Cue { clip: 0, beat: b, beats: 400.0 - b, kind: CueKind::Scene(n.into()) };
+        let mut cues = vec![
+            s(0.0, "aurora_veil"),
+            s(64.0, "laser_show"),
+            s(68.0, "laser_fan"),
+            s(72.0, "laser_show"),
+            s(76.0, "laser_fan"),
+            s(80.0, "laser_show"),
+            s(84.0, "laser_show"),
+        ];
+        let mut h = SceneHistory::default();
+        for _ in 0..REST_AFTER {
+            h.songs.push(vec!["laser_show".into(), "sunburst".into()]);
+        }
+        assert!(h.resting("laser_show") && !h.resting("laser_fan"));
+        let scenes: Vec<String> =
+            ["aurora_veil", "laser_show", "laser_fan", "beam_sweep", "sunburst", "stage_rig", "rain_window", "void"]
+                .map(String::from)
+                .to_vec();
+        let swaps = spread_scenes(&mut cues, &h, &scenes);
+        let names: Vec<String> = cues
+            .iter()
+            .map(|c| match &c.kind {
+                CueKind::Scene(n) => n.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        // The first two uses stay; the rest go to one stand-in that the song
+        // doesn't use and that isn't resting.
+        assert_eq!(&names[..4], ["aurora_veil", "laser_show", "laser_fan", "laser_show"]);
+        let sub = &names[5];
+        assert_eq!(&names[6], sub);
+        assert!(!["laser_show", "laser_fan", "aurora_veil", "sunburst", "void"].contains(&sub.as_str()), "{sub}");
+        assert_eq!(swaps.len(), 1);
+        // The history keeps the last songs, the longest on screen first.
+        h.record(&cues);
+        assert_eq!(&h.songs.last().unwrap()[0], sub);
+        for _ in 0..20 {
+            h.record(&cues);
+        }
+        assert_eq!(h.songs.len(), HISTORY_SONGS);
+    }
+
+    #[test]
+    fn plan_fields_for_moves() {
+        use crate::timeline::Transition;
+        assert_eq!(Transition::from_name("Fade"), Some(Transition::Dissolve));
+        assert_eq!(Transition::from_name("whip"), Some(Transition::Whip));
+        assert_eq!(Transition::from_name("spin"), None);
+        let scenes = vec!["aurora".to_string(), "levels".to_string(), "rave_hall".to_string()];
+        let text = r#"{"plan":[
+          {"block":0,"scene":"aurora","transition":"dissolve"},
+          {"block":3,"scene":"levels","echo":0.8,"drive":1.5,"transition":"zoom"},
+          {"block":4,"scene":"rave_hall","transition":"cut"},
+          {"block":5,"scene":"levels","accent":"streaks"}
+        ]}"#;
+        let v: Value = serde_json::from_str(text).unwrap();
+        let mut cues = Vec::new();
+        let mut w = Vec::new();
+        expand_plan(v["plan"].as_array().unwrap(), &[analysis()], &scenes, &[], &[], &mut cues, &mut w);
+        let has = |f: &dyn Fn(&Cue) -> bool| cues.iter().any(|c| f(c));
+        assert!(has(&|c| c.kind == CueKind::Transition(Transition::Dissolve) && c.beat == 0.0));
+        assert!(has(&|c| c.kind == CueKind::Transition(Transition::Zoom) && c.beat == 48.0));
+        assert!(has(&|c| matches!(c.kind, CueKind::Echo(e) if (e - 0.8).abs() < 1e-6) && c.beat == 48.0 && c.beats == 16.0));
+        assert!(has(&|c| matches!(c.kind, CueKind::Drive(x) if (x - 1.5).abs() < 1e-6)));
+        assert!(has(&|c| c.kind == CueKind::Accent("streaks".into()) && c.beat == 80.0));
+    }
+
     fn analysis() -> ClipAnalysis {
         // 8 blocks × 4 bars = 32 bars = 128 beats, matching clip().
         let kinds = [
@@ -2653,6 +4953,55 @@ mod tests {
             vocals: vec![],
             fills: vec![],
             beat_onsets: vec![],
+            first_beat: 0.0,
+            beat_times: Vec::new(),
+            words: vec![],
+            stutters: vec![],
+        }
+    }
+
+    /// Every scene the AI can plan has a catalogue entry (what it shows, its
+    /// mood, its colours), built in or in its pack's scene_catalog.json.
+    #[test]
+    fn every_plannable_scene_is_catalogued() {
+        let dir = crate::render::find_shader_dir().expect("shaders dir");
+        let cat = crate::packs::merged_json(&dir, "scene_catalog.json");
+        let missing: Vec<String> = crate::packs::scene_names_all(&dir)
+            .into_iter()
+            .filter(|s| {
+                let e = &cat.get(s.as_str());
+                !e.is_some_and(|e| ["see", "mood", "colour"].iter().all(|k| e[*k].as_str().is_some_and(|v| !v.is_empty())))
+            })
+            .collect();
+        assert!(missing.is_empty(), "scenes missing from scene_catalog.json: {missing:?}");
+        let m = scene_meta("desert_highway");
+        assert!(m.see.contains("highway") && !m.tags.is_empty(), "{m:?}");
+    }
+
+    #[test]
+    fn sung_words_land_when_they_are_sung() {
+        let sung: Vec<(f64, String)> = [(10.0, "money"), (10.5, "for"), (11.25, "nothin'"), (40.0, "money"), (40.4, "for"), (41.0, "nothin'")]
+            .iter()
+            .map(|(b, w)| (*b, w.to_string()))
+            .collect();
+        let base = json!({"text": "Money for nothing", "style": "neon"});
+        // The run nearest the asked beat, not the first one.
+        let hits = sung_hits(&base, &["MONEY", "FOR", "NOTHIN'"], &sung, 38.0, 8.0, 48.0).unwrap();
+        assert_eq!(hits.len(), 3);
+        assert_eq!(hits[0]["beat"], json!(40.0));
+        assert_eq!(hits[1]["text"], json!("FOR"));
+        assert!((hits[1]["beats"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+        // Too far from where it's asked for, or words that aren't sung: none.
+        assert!(sung_hits(&base, &["money"], &sung, 25.0, 8.0, 30.0).is_none());
+        assert!(sung_hits(&base, &["chicks"], &sung, 10.0, 8.0, 20.0).is_none());
+    }
+
+    #[test]
+    fn palettes_describe_their_colours() {
+        let d = crate::palettes::describe("fire");
+        assert!(d.contains("warm"), "{d}");
+        for p in crate::palettes::names() {
+            assert!(!crate::palettes::describe(p).starts_with(';'), "{p}");
         }
     }
 
@@ -2687,10 +5036,13 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // aurora (block 0), forced cut at block 3 (aurora ran 4 blocks), the
-        // flat drop at block 4 cuts away from both recent scenes (to levels,
-        // which block 5 then keeps), void (7).
-        assert_eq!(scene_names, vec!["aurora", "rave_hall", "levels", "void"]);
+        // aurora (block 0), a forced cut once it has run 2 groove blocks,
+        // the build accelerating into the drop, the drop cutting every 2
+        // bars, void (7) — and never a cut to the scene already showing.
+        assert_eq!(scene_names.first(), Some(&"aurora"));
+        assert_eq!(scene_names.last(), Some(&"void"));
+        assert!(scene_names.len() >= 8, "{scene_names:?}");
+        assert!(scene_names.windows(2).all(|w| w[0] != w[1]), "{scene_names:?}");
         // Final void lands inside the last 8 beats (128 - 8 = 120).
         let void_cue = cues
             .iter()
@@ -2726,7 +5078,7 @@ mod tests {
             cues.iter()
                 .any(|c| matches!(c.kind, CueKind::Blackout(true)) && c.beat == 63.0)
         );
-        assert!(warnings.iter().any(|w| w.contains("ran 4 blocks")));
+        assert!(warnings.iter().any(|w| w.contains("ran 3 blocks")));
     }
 
     #[test]
@@ -2804,8 +5156,10 @@ mod tests {
         assert!(cues.iter().any(|c| c.beat == 96.0 && matches!(c.kind, CueKind::Look(Some(1)))));
         // The flat drop was cut to a new scene, with a blackout before it.
         assert!(cues.iter().any(|c| c.beat == 64.0 && matches!(c.kind, CueKind::Scene(_))));
-        // Scene + fast routine already land on it, so the top-up is an fx burst.
-        assert!(cues.iter().any(|c| c.beat == 64.0 && matches!(c.kind, CueKind::FxAuto(true))));
+        // Scene + fast routine already land on it, so the top-up is an fx
+        // burst — held until the title's words are off the screen.
+        assert!(cues.iter().any(|c| c.beat > 64.0 && c.beat <= 80.0 && matches!(c.kind, CueKind::FxAuto(true))));
+        assert!(!cues.iter().any(|c| c.beat == 64.0 && matches!(c.kind, CueKind::FxAuto(true))));
         // Mid-song void ignored; the final one survives as the end fade.
         let voids: Vec<f64> = cues
             .iter()

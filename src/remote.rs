@@ -730,6 +730,7 @@ fn parse(msg: In, client: u64) -> Result<Option<RemoteCmd>> {
                 title,
                 source: source.unwrap_or_default(),
                 art: art_hint(art.as_deref(), art_url.as_deref()),
+                ..Default::default()
             });
             Some(RemoteCmd::NowPlaying { client, track })
         }

@@ -31,6 +31,12 @@ pub struct Track {
     pub title: String,
     /// Which source reported it ("Serato", "Spotify", …).
     pub source: String,
+    /// Where the player is in the track, for sources that say (the OS media
+    /// session: Spotify, browsers, Music). DJ software's history files
+    /// don't; `livelyrics.rs` places those by ear. Not part of identity.
+    pub pos: Option<PlayPos>,
+    /// The track's length in seconds, when the source says (0 = unknown).
+    pub duration: f64,
     /// Where its cover art can be found (`albumart.rs` resolves it). Not
     /// part of a track's identity: equality ignores it, so art that turns
     /// up a poll later doesn't count as a track change.
@@ -82,6 +88,20 @@ impl ArtHint {
 impl std::fmt::Debug for ArtHint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.describe())
+    }
+}
+
+/// A play position: `secs` into the track at the moment `at`, playing at
+/// normal speed since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayPos {
+    pub secs: f64,
+    pub at: Instant,
+}
+
+impl PlayPos {
+    pub fn now(&self) -> f64 {
+        self.secs + self.at.elapsed().as_secs_f64()
     }
 }
 
@@ -151,6 +171,10 @@ pub struct NowPlayingState {
     pub art_serial: u64,
     /// Per-source status for the panel, e.g. "Serato: no history yet".
     pub status: Vec<(String, String)>,
+    /// When the shown track's source first reported it: about when it came
+    /// on (before the update delay). Live lyrics count from here when the
+    /// source gives no play position.
+    pub since: Option<Instant>,
 }
 
 pub type SharedNowPlaying = Arc<Mutex<NowPlayingState>>;
@@ -238,6 +262,12 @@ fn run(
                         if n == &*l && n.art != l.art && !n.art.is_none() {
                             l.art = n.art.clone();
                         }
+                        // The play position moves every poll without
+                        // being a change.
+                        if n == &*l {
+                            l.pos = n.pos;
+                            l.duration = n.duration;
+                        }
                     }
                     if t != latest[i].track {
                         // A source going quiet (None) isn't a "change" that
@@ -266,8 +296,8 @@ fn run(
                 Err(e) => status.push((s.kind().label().to_string(), e)),
             }
         }
-        let pick = if m == NpSource::Off {
-            None
+        let (pick, pick_at) = if m == NpSource::Off {
+            (None, None)
         } else {
             latest
                 .iter()
@@ -276,8 +306,9 @@ fn run(
                     l.track.is_some() && (m == NpSource::Auto || sources[*i].kind() == m)
                 })
                 .max_by_key(|(_, l)| l.changed)
-                .and_then(|(_, l)| l.track.clone())
+                .map_or((None, None), |(_, l)| (l.track.clone(), Some(l.changed)))
         };
+
         {
             let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             // Debounce: the candidate must hold for delay_s before it
@@ -289,6 +320,10 @@ fn run(
                 }
             } else {
                 pending = None;
+                if let (Some(p), Some(cur)) = (&pick, st.track.as_mut()) {
+                    cur.pos = p.pos;
+                    cur.duration = p.duration;
+                }
                 // The shown track's art turned up (or changed) after it
                 // was announced.
                 if let (Some(p), Some(cur)) = (&pick, st.track.as_mut()) {
@@ -306,6 +341,7 @@ fn run(
                 let pick = pending.take().unwrap().0;
                 shown = pick.clone();
                 st.track = pick.clone();
+                st.since = pick.is_some().then_some(pick_at).flatten();
                 st.serial += 1;
                 st.art_serial += 1;
                 let line = pick.as_ref().map(|t| t.line()).unwrap_or_default();
@@ -528,7 +564,7 @@ pub fn parse_serato_session(data: &[u8]) -> Option<Track> {
             }
             if (!title.is_empty() || !artist.is_empty()) && best.as_ref().is_none_or(|(s, _)| start >= *s) {
                 let art = if path.is_empty() { ArtHint::None } else { ArtHint::Files(vec![serato_path(&path)]) };
-                best = Some((start, Track { artist, title, source: "Serato".into(), art }));
+                best = Some((start, Track { artist, title, source: "Serato".into(), art, ..Default::default() }));
             }
         }
     }
@@ -564,6 +600,7 @@ fn serato_db_track(db: &Path) -> Result<Option<Track>, String> {
             title: r.get(1)?,
             source: "Serato".into(),
             art: if path.is_empty() { ArtHint::None } else { ArtHint::Files(vec![serato_path(&path)]) },
+            ..Default::default()
         })
     });
     match r {
@@ -834,6 +871,7 @@ mod rbcrypt {
                         artist: r.get(1)?,
                         source: "rekordbox".into(),
                         art: if art.is_empty() { super::ArtHint::None } else { super::ArtHint::Files(art) },
+                        ..Default::default()
                     })
                 }
                 None => None,
@@ -892,7 +930,7 @@ impl Source for Mixxx {
             [],
             |r| {
                 let (file, kind, cover): (String, i64, String) = (r.get(2)?, r.get(3)?, r.get(4)?);
-                Ok(Track { artist: r.get(0)?, title: r.get(1)?, source: "Mixxx".into(), art: mixxx_art(&file, kind, &cover) })
+                Ok(Track { artist: r.get(0)?, title: r.get(1)?, source: "Mixxx".into(), art: mixxx_art(&file, kind, &cover), ..Default::default() })
             },
         );
         self.last = r.ok();
@@ -996,6 +1034,31 @@ mod media {
                 return Ok(None);
             }
             let source = if app.to_lowercase().contains("spotify") { "Spotify" } else { "Media" };
+            // Where it is in the track: the position as of the player's
+            // last report, run on to now (players report on changes and
+            // seeks, not continuously).
+            let (pos, duration) = match sess.GetTimelineProperties() {
+                Ok(tl) => {
+                    let ticks = |t: windows::Foundation::TimeSpan| t.Duration as f64 / 1e7;
+                    let p = tl.Position().map(ticks).unwrap_or(-1.0);
+                    let end = tl.EndTime().map(ticks).unwrap_or(0.0);
+                    let since = tl.LastUpdatedTime().ok().map(|d| {
+                        let now = SystemTime::now()
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .map_or(0.0, |d| d.as_secs_f64());
+                        // DateTime ticks count from 1601.
+                        now - (d.UniversalTime as f64 / 1e7 - 11_644_473_600.0)
+                    });
+                    let p = match since {
+                        Some(s) if (0.0..3600.0).contains(&s) => p + s,
+                        _ => p,
+                    };
+                    let p = (p >= 0.0 && (end <= 0.0 || p <= end + 5.0) && !(p == 0.0 && end == 0.0))
+                        .then(|| PlayPos { secs: p, at: Instant::now() });
+                    (p, end.max(0.0))
+                }
+                Err(_) => (None, 0.0),
+            };
             let key = (artist.clone(), title.clone());
             if key != self.art_for {
                 self.art_for = key;
@@ -1010,7 +1073,7 @@ mod media {
                     }
                 }
             }
-            Ok(Some(Track { artist, title, source: source.into(), art: self.art.clone() }))
+            Ok(Some(Track { artist, title, source: source.into(), art: self.art.clone(), pos, duration }))
         }
     }
 }
@@ -1078,7 +1141,7 @@ mod media {
             "tell application \"{app}\"\n\
              if player state is playing then\n\
              {art}\
-             return (artist of current track) & tab & (name of current track) & tab & a\n\
+             return (artist of current track) & tab & (name of current track) & tab & (player position as text) & tab & ((duration of current track) as text) & tab & a\n\
              end if\n\
              end tell\n\
              return \"\""
@@ -1109,8 +1172,15 @@ mod media {
                     .output()
                     .map_err(|e| e.to_string())?;
                 let s = String::from_utf8_lossy(&out.stdout).trim_end_matches(['\n', '\r']).to_string();
-                let mut f = s.splitn(3, '\t');
-                let (artist, title, art) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or("").trim());
+                let mut f = s.splitn(5, '\t');
+                let (artist, title) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+                // Reals come in the user's locale ("12,5" in much of Europe).
+                let mut num = || f.next().and_then(|x| x.trim().replace(',', ".").parse::<f64>().ok());
+                let (p, d) = (num(), num());
+                let art = f.next().unwrap_or("").trim();
+                // Spotify gives the duration in ms, Music in seconds.
+                let duration = d.map_or(0.0, |d| if app == "Spotify" { d / 1000.0 } else { d });
+                let pos = p.filter(|p| *p >= 0.0).map(|secs| PlayPos { secs, at: Instant::now() });
                 if !title.is_empty() {
                     let art = if art.starts_with("http") {
                         ArtHint::Url(art.into())
@@ -1127,7 +1197,14 @@ mod media {
                     } else {
                         ArtHint::None
                     };
-                    return Ok(Some(Track { artist: artist.trim().into(), title: title.into(), source: app.into(), art }));
+                    return Ok(Some(Track {
+                        artist: artist.trim().into(),
+                        title: title.into(),
+                        source: app.into(),
+                        art,
+                        pos,
+                        duration,
+                    }));
                 }
             }
             Ok(None)

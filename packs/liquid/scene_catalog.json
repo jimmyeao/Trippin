@@ -1,0 +1,17 @@
+{
+  "video_ink_water": {
+    "see": "coloured ink billowing in water",
+    "mood": "artistic, dreamy, flowing",
+    "colour": "palette-tinted footage"
+  },
+  "video_liquid_chrome": {
+    "see": "iridescent liquid metal",
+    "mood": "sleek, futuristic, sensual",
+    "colour": "iridescent"
+  },
+  "video_smoke_colour": {
+    "see": "coloured smoke curling",
+    "mood": "hazy, mysterious, slow",
+    "colour": "palette-tinted footage"
+  }
+}

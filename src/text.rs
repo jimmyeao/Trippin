@@ -237,18 +237,123 @@ pub struct TextState {
     pub spec: TextSpec,
     /// Mask aspect (w/h) at upload time.
     pub aspect: f32,
+    /// Quad scale that keeps the letters their size inside the distance
+    /// field's margin.
+    pub grow: f32,
+    /// The share of the mask's width that is letters (the rest is margin).
+    pub fill_w: f32,
     /// `u.time` the block fired.
     pub born: f32,
     /// Fade-out start, set when the block's end cue passes.
     pub out_at: Option<f32>,
 }
 
-/// A rasterised line of text — single-channel coverage, coloured in shader.
+/// A rasterised line of text — single-channel coverage (or a distance
+/// field, from [`rasterize_sdf`]), coloured in shader.
 pub struct TextBitmap {
     pub width: u32,
     pub height: u32,
     /// Row-major coverage, 0..=255.
     pub mask: Vec<u8>,
+    /// Empty pixels round the glyphs on each side.
+    pub pad: f32,
+}
+
+/// Mask pixels a distance-field value spans either side of the edge (the
+/// halo and shadow reach); `SPREAD` in text.wgsl must match.
+pub const SDF_SPREAD: f32 = 28.0;
+/// Glyph size the distance field is drawn at.
+pub const SDF_PX: f32 = 160.0;
+
+/// `text` as a signed distance field: 0.5 on the glyph edge, rising inside
+/// and falling outside by 0.5 per [`SDF_SPREAD`] pixels. Sharp at any size
+/// on screen (a coverage mask stretched to a third of the frame went soft
+/// and blotchy), and the shader draws real glows, outlines and shadows from
+/// it.
+pub fn rasterize_sdf(text: &str) -> Option<TextBitmap> {
+    let b = rasterize_pad(text, SDF_PX, SDF_SPREAD + 4.0)?;
+    let (w, h) = (b.width as usize, b.height as usize);
+    let cov = |i: usize| b.mask[i] as f32 / 255.0;
+    // Squared distance to the nearest pixel inside / outside the glyphs.
+    let to_in = edt(w, h, |i| cov(i) >= 0.5);
+    let to_out = edt(w, h, |i| cov(i) < 0.5);
+    let mut mask = vec![0u8; w * h];
+    for i in 0..w * h {
+        let c = cov(i);
+        let sd = if c > 0.0 && c < 1.0 {
+            // An edge pixel: its coverage places the edge inside it.
+            c - 0.5
+        } else if c >= 0.5 {
+            to_out[i].sqrt() - 0.5
+        } else {
+            0.5 - to_in[i].sqrt()
+        };
+        mask[i] = ((0.5 + sd / (2.0 * SDF_SPREAD)).clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    Some(TextBitmap { mask, ..b })
+}
+
+/// Squared Euclidean distance from every pixel to the nearest `seed` one
+/// (Felzenszwalb & Huttenlocher: one exact 1-D pass per column, then per row).
+fn edt(w: usize, h: usize, seed: impl Fn(usize) -> bool) -> Vec<f32> {
+    const INF: f32 = 1e20;
+    let mut d: Vec<f32> = (0..w * h).map(|i| if seed(i) { 0.0 } else { INF }).collect();
+    let n = w.max(h);
+    let (mut f, mut out) = (vec![0f32; n], vec![0f32; n]);
+    let (mut v, mut z) = (vec![0usize; n], vec![0f32; n + 1]);
+    let mut pass = |f: &[f32], out: &mut [f32], len: usize| {
+        let mut k = 0;
+        v[0] = 0;
+        z[0] = -INF;
+        z[1] = INF;
+        for q in 1..len {
+            let mut s;
+            loop {
+                let p = v[k];
+                s = ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2.0 * (q as f32 - p as f32));
+                if s <= z[k] && k > 0 {
+                    k -= 1;
+                } else {
+                    break;
+                }
+            }
+            if s <= z[k] {
+                // k == 0 and the new parabola wins everywhere.
+                v[0] = q;
+                z[0] = -INF;
+                z[1] = INF;
+                continue;
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = INF;
+        }
+        k = 0;
+        for q in 0..len {
+            while z[k + 1] < q as f32 {
+                k += 1;
+            }
+            let p = v[k];
+            let dq = q as f32 - p as f32;
+            out[q] = dq * dq + f[p];
+        }
+    };
+    for x in 0..w {
+        for y in 0..h {
+            f[y] = d[y * w + x];
+        }
+        pass(&f[..h], &mut out[..h], h);
+        for y in 0..h {
+            d[y * w + x] = out[y];
+        }
+    }
+    for y in 0..h {
+        f[..w].copy_from_slice(&d[y * w..(y + 1) * w]);
+        pass(&f[..w], &mut out[..w], w);
+        d[y * w..(y + 1) * w].copy_from_slice(&out[..w]);
+    }
+    d
 }
 
 fn find_font() -> Option<PathBuf> {
@@ -320,6 +425,10 @@ pub fn font() -> Option<&'static FontVec> {
 /// Rasterise `text` into a coverage mask at `px` cap height. Kerning and
 /// side bearings come from the font; missing glyphs are skipped.
 pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
+    rasterize_pad(text, px, (px * 0.12).ceil())
+}
+
+fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
     let font = font()?;
     let scaled = font.as_scaled(PxScale::from(px));
     let ascent = scaled.ascent();
@@ -330,11 +439,25 @@ pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
     let mut glyphs = Vec::new();
     let mut caret = 0.0f32;
     let mut last = None;
+    let mut last_ch = ' ';
+    // Bahnschrift kerns a quote deep into a capital T, so DON'T came out
+    // DONT (the apostrophe hidden under the crossbar): never pull a quote
+    // into its neighbour.
+    let quote = |c: char| matches!(c, '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}');
     for ch in text.chars() {
         let id = scaled.glyph_id(ch);
         if let Some(l) = last {
-            caret += scaled.kern(l, id);
+            let k = scaled.kern(l, id);
+            caret += if quote(ch) || quote(last_ch) { k.max(0.0) } else { k };
+            // Even unkerned it sits flush on the T's crossbar and reads as
+            // part of the T: give it air.
+            if quote(last_ch) {
+                caret += px * 0.14;
+            } else if quote(ch) {
+                caret += px * 0.05;
+            }
         }
+        last_ch = ch;
         let g = ab_glyph::Glyph {
             id,
             scale: PxScale::from(px),
@@ -359,7 +482,7 @@ pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
         max_y = max_y.max(b.max.y);
     }
     let _ = line_h;
-    let pad = (px * 0.12).ceil();
+    let pad = pad.ceil();
     let w = ((max_x - min_x).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
     let h = ((max_y - min_y).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
     if w > 4096 || h > 1024 {
@@ -382,6 +505,7 @@ pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
         width: w,
         height: h,
         mask,
+        pad,
     })
 }
 
@@ -393,4 +517,48 @@ pub fn rasterize_rgba(text: &str, px: f32) -> Option<(u32, u32, Vec<u8>)> {
         rgba.extend_from_slice(&[255, 255, 255, *a]);
     }
     Some((b.width, b.height, rgba))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apostrophe_is_drawn() {
+        // The font may kern a quote under a T's crossbar, where it overlaps
+        // and vanishes: the line must come out wider than without it.
+        let Some(a) = rasterize("DONT", 80.0) else { return }; // no font on this box
+        for t in ["DON'T", "DON\u{2019}T"] {
+            let b = rasterize(t, 80.0).unwrap();
+            assert!(b.width as f32 > a.width as f32 + 8.0, "{t}: {} vs {} wide", b.width, a.width);
+        }
+        if std::env::var("DUMP").is_ok() {
+            let m = rasterize("DON'T", 80.0).unwrap();
+            image::GrayImage::from_raw(m.width, m.height, m.mask).unwrap().save(std::env::temp_dir().join("cov_dont.png")).unwrap();
+        }
+    }
+
+    #[test]
+    fn distance_transform_is_exact() {
+        // One seed in a 7x5 grid: squared distances.
+        let d = edt(7, 5, |i| i == 2 * 7 + 3);
+        assert_eq!(d[2 * 7 + 3], 0.0);
+        assert_eq!(d[2 * 7 + 6], 9.0);
+        assert_eq!(d[0], 9.0 + 4.0);
+        assert_eq!(d[4 * 7 + 1], 4.0 + 4.0);
+    }
+
+    #[test]
+    fn sdf_rises_inside_the_letters() {
+        let Some(b) = rasterize_sdf("I") else { return }; // no font on this box
+        let (w, h) = (b.width as usize, b.height as usize);
+        // Margin all round, the edges far outside, the stroke's middle inside.
+        assert!(b.pad >= SDF_SPREAD);
+        assert_eq!(b.mask[0], 0);
+        assert!(b.mask[(h / 2) * w + w / 2] > 140, "{}", b.mask[(h / 2) * w + w / 2]);
+        // It falls steadily from the stroke outwards.
+        let row = &b.mask[(h / 2) * w..(h / 2 + 1) * w];
+        let mid = w / 2;
+        assert!(row[..mid].windows(2).all(|p| p[0] <= p[1]));
+    }
 }

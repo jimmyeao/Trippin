@@ -513,3 +513,71 @@ mod tests {
         assert!(MOODS[3].contains(&a.pick(&peak, 20.0)));
     }
 }
+
+/// A palette in words, measured from its gradient (so new palettes describe
+/// themselves): its main hues by share, warm or cool, and how vivid and
+/// how bright. The AI show builder matches these to a song's mood.
+pub fn describe(name: &str) -> String {
+    let lut = lut(name);
+    let mut share: Vec<(&str, f32)> = Vec::new();
+    let (mut warm, mut cool, mut sat_sum, mut val_sum, mut n) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for i in (0..LUT_SIZE).step_by(4) {
+        let [r, g, b] = [lut[i * 4], lut[i * 4 + 1], lut[i * 4 + 2]].map(|c| c as f32 / 255.0);
+        let mx = r.max(g).max(b);
+        let mn = r.min(g).min(b);
+        let s = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+        let h = if mx - mn < 1e-4 {
+            0.0
+        } else if mx == r {
+            60.0 * ((g - b) / (mx - mn)).rem_euclid(6.0)
+        } else if mx == g {
+            60.0 * ((b - r) / (mx - mn) + 2.0)
+        } else {
+            60.0 * ((r - g) / (mx - mn) + 4.0)
+        };
+        let label = if s < 0.2 {
+            if mx > 0.75 { "white" } else if mx < 0.2 { "black" } else { "grey" }
+        } else if mx < 0.12 {
+            "black"
+        } else {
+            match h as u32 {
+                0..=14 | 345..=360 => "red",
+                15..=39 => "orange",
+                40..=64 => "gold",
+                65..=159 => "green",
+                160..=199 => "cyan",
+                200..=249 => "blue",
+                250..=289 => "violet",
+                _ => "pink",
+            }
+        };
+        match label {
+            "red" | "orange" | "gold" | "pink" => warm += 1.0,
+            "green" | "cyan" | "blue" | "violet" => cool += 1.0,
+            _ => {}
+        }
+        match share.iter_mut().find(|(l, _)| *l == label) {
+            Some(e) => e.1 += 1.0,
+            None => share.push((label, 1.0)),
+        }
+        sat_sum += s;
+        val_sum += mx;
+        n += 1.0;
+    }
+    share.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let hues: Vec<&str> = share.iter().filter(|(_, c)| *c / n >= 0.12).take(3).map(|(l, _)| *l).collect();
+    let temp = if warm + cool < n * 0.3 {
+        "neutral"
+    } else if warm > cool * 2.0 {
+        "warm"
+    } else if cool > warm * 2.0 {
+        "cool"
+    } else {
+        "warm and cool"
+    };
+    let sat = sat_sum / n;
+    let val = val_sum / n;
+    let vivid = if sat > 0.7 { "vivid" } else if sat > 0.4 { "rich" } else { "muted" };
+    let bright = if val > 0.75 { "bright" } else if val > 0.45 { "mid" } else { "dark" };
+    format!("{}; {temp}, {vivid}, {bright}", hues.join(", "))
+}

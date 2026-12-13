@@ -6,6 +6,7 @@
 //! scenes/*.wgsl      scenes, compiled like the built-in ones
 //! videos/*.tvid      clips for its video_* scenes (video.rs)
 //! scene_tags.json    tags for its scenes (tags.rs)
+//! scene_catalog.json what its scenes show, for the AI show builder (ai.rs)
 //! scene_energy.json  energy for its scenes (ai.rs, `--snap-energy`)
 //! ```
 //!
@@ -438,6 +439,7 @@ fn allowed(rel: &Path) -> bool {
     rel == Path::new("pack.json")
         || rel == Path::new("scene_tags.json")
         || rel == Path::new("scene_energy.json")
+        || rel == Path::new("scene_catalog.json")
         || top("scenes", "wgsl")
         || top("videos", "tvid")
         // A clip's own hits (tools/video_beats.py): `<clip>.beats.json`.
@@ -740,7 +742,7 @@ mod tests {
 
     #[test]
     fn only_pack_files_are_unpacked() {
-        for ok in ["pack.json", "scene_tags.json", "scenes/video_x.wgsl", "videos/x.tvid", "videos/x.beats.json"] {
+        for ok in ["pack.json", "scene_tags.json", "scene_catalog.json", "scenes/video_x.wgsl", "videos/x.tvid", "videos/x.beats.json"] {
             assert!(allowed(Path::new(ok)), "{ok}");
         }
         for bad in ["trippin.exe", "scenes/x.exe", "scenes/a/b.wgsl", "videos/x.wgsl", "common.wgsl", "x/pack.json", "videos/x.json"] {

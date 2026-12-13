@@ -36,6 +36,8 @@ pub struct Editor {
     cue_drag: Option<(usize, CueDrag, f64)>,
     /// Clip being dragged: (index, grab offset in global seconds).
     clip_drag: Option<(usize, f64)>,
+    /// Lyrics being slid on a clip's lyric strip: (clip, grab x, shift at grab).
+    lyric_drag: Option<(usize, f32, f64)>,
     /// Pan by grabbing empty lane space: (grab x in px, scroll at grab).
     pan: Option<(f32, f64)>,
     /// Copied cue block, pasted at the playhead with Ctrl+V.
@@ -51,7 +53,9 @@ pub struct Editor {
     /// body runs later frames too, when the pointer is over menu buttons.
     menu_at: Option<egui::Pos2>,
     /// File-picked audio or timeline path, written by a dialog thread.
-    file_pick: Arc<Mutex<Option<PathBuf>>>,
+    /// A file picked in the native dialog, and whether it came from Open
+    /// (a new set) rather than Add song (append).
+    file_pick: Arc<Mutex<Option<(PathBuf, bool)>>>,
     /// Set by the toolbar's "fit" button; consumed by the canvas.
     zoom_fit: bool,
     /// Scrubbing the playhead by dragging on the ruler.
@@ -127,6 +131,7 @@ impl Editor {
             sel_clip: None,
             cue_drag: None,
             clip_drag: None,
+            lyric_drag: None,
             pan: None,
             clipboard: None,
             pending_edit: None,
@@ -190,7 +195,10 @@ impl Editor {
         let mut cmd = Vec::new();
         // Read before the timeline lock is taken (lock order: AGENTS.md);
         // a change goes back as a command.
-        let accent_shows = settings.lock().unwrap_or_else(|e| e.into_inner()).accent_shows;
+        let (accent_shows, lyrics_online) = {
+            let s = settings.lock().unwrap_or_else(|e| e.into_inner());
+            (s.accent_shows, s.lyrics_online)
+        };
 
         // Scene thumbnails rendered on the render thread land in the shared
         // store; the panel reads from it too, so we only take keys we asked
@@ -227,9 +235,10 @@ impl Editor {
             .unwrap_or_else(|e| e.into_inner())
             .take()
         {
+            let (p, open) = p;
             eprintln!("Editor: picked {}", p.display());
             if crate::song::is_audio_file(&p) {
-                cmd.push(UiCommand::AddSong(p));
+                cmd.push(if open { UiCommand::OpenSong(p) } else { UiCommand::AddSong(p) });
             } else if p.extension().and_then(|e| e.to_str()) == Some("json") {
                 cmd.push(UiCommand::LoadTimeline(p));
             }
@@ -258,6 +267,7 @@ impl Editor {
             &mut self.clip_drag,
         );
         let (pan, clipboard) = (&mut self.pan, &mut self.clipboard);
+        let lyric_drag = &mut self.lyric_drag;
         let (pending_edit, menu_at) = (&mut self.pending_edit, &mut self.menu_at);
         let hover_cue = &mut self.hover_cue;
         let hover_lib = &mut self.hover_lib;
@@ -318,7 +328,7 @@ impl Editor {
                                                 ],
                                             )
                                             .pick_file();
-                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p;
+                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p.map(|p| (p, true));
                                     });
                                     ui.close();
                                 }
@@ -338,7 +348,7 @@ impl Editor {
                                                 ],
                                             )
                                             .pick_file();
-                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p;
+                                        *slot.lock().unwrap_or_else(|e| e.into_inner()) = p.map(|p| (p, false));
                                     });
                                     ui.close();
                                 }
@@ -465,6 +475,10 @@ impl Editor {
                             }
                         }
 
+                        // Where the left-hand buttons end: the status line
+                        // gets only the room between them and the right-hand
+                        // group (it overlapped "+ marker").
+                        let left_end = ui.min_rect().right();
                         // Right edge: zoom · AI show · Save · name · status.
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
@@ -506,6 +520,17 @@ impl Editor {
                                         *ai_open = !*ai_open;
                                     }
                                     if ui
+                                        .checkbox(&mut doc.dancers, "Dancers")
+                                        .on_hover_text(
+                                            "off: no dancer while this show plays (its dancer
+                                             cues stay, so you can switch it back on), and
+                                             the AI builds the show without one",
+                                        )
+                                        .changed()
+                                    {
+                                        *dirty = true;
+                                    }
+                                    if ui
                                         .button("Save")
                                         .on_hover_text("timelines/<name>.json")
                                         .clicked()
@@ -525,18 +550,29 @@ impl Editor {
                                 if *busy {
                                     ui.spinner();
                                 }
-                                if !message.is_empty() {
+                                let room = ui.cursor().max.x - left_end - 10.0;
+                                if !message.is_empty() && room > 40.0 {
                                     let failed = message.starts_with("load failed")
                                         || message.starts_with("save failed")
                                         || message.starts_with("open failed");
                                     let col = if failed { t::DANGER } else { t::MUTED };
                                     // Cap it — a long file name otherwise
                                     // collides with the marker button.
-                                    let g = ui.painter().layout(
-                                        message.clone(),
+                                    // One line: an AI build's note runs to a
+                                    // paragraph and pushed the whole editor
+                                    // down (the full text is on hover).
+                                    // ~5.6 px a character at 11 pt.
+                                    let fit = ((room / 5.6) as usize).min(60);
+                                    let mut short: String =
+                                        message.lines().next().unwrap_or("").chars().take(fit).collect();
+                                    if short.len() < message.len() && fit > 3 {
+                                        short.pop();
+                                        short.push('\u{2026}');
+                                    }
+                                    let g = ui.painter().layout_no_wrap(
+                                        short,
                                         egui::FontId::proportional(11.0),
                                         col,
-                                        170.0,
                                     );
                                     ui.add(egui::Label::new(g).truncate())
                                         .on_hover_text(message.as_str());
@@ -557,10 +593,11 @@ impl Editor {
                 match res {
                     Ok(crate::ai::ShowBuild { cues, grids, note }) => {
                         if let Some(doc) = doc_opt.as_mut() {
-                            for (i, bpm, first_beat) in grids {
+                            for (i, bpm, first_beat, times) in grids {
                                 if let Some(c) = doc.clips.get_mut(i) {
                                     c.bpm = bpm;
                                     c.first_beat = first_beat;
+                                    c.beat_times = times;
                                 }
                             }
                             if *ai_replace {
@@ -573,6 +610,9 @@ impl Editor {
                             *dirty = true;
                         }
                         *message = format!("AI: {note}");
+                        // Done: back to the timeline (a failure keeps the
+                        // builder open to show it).
+                        *ai_open = false;
                     }
                     Err(e) => *message = format!("AI failed: {e}"),
                 }
@@ -617,7 +657,8 @@ impl Editor {
                                 let clips = doc_opt.as_ref().unwrap().clips.clone();
                                 let scenes = scenes.to_vec();
                                 let routines = routines.to_vec();
-                                let conf = conf.clone();
+                                let mut conf = conf.clone();
+                                conf.dancers = doc_opt.as_ref().unwrap().dancers;
                                 let job = ai_job.clone();
                                 {
                                     let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
@@ -648,6 +689,53 @@ impl Editor {
                                 .clone();
                             if !st.is_empty() {
                                 ui.small(&st);
+                            }
+                        });
+                        // Teach by example (teach.rs): a show made by hand
+                        // goes into every later build's prompt.
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    !busy && doc_opt.as_ref().is_some_and(|d| !d.cues.is_empty()),
+                                    egui::Button::new("Teach the AI from this show"),
+                                )
+                                .on_hover_text(
+                                    "save this show as an example of your style: later\n\
+                                     builds read what you did in each section, and how\n\
+                                     you put lyrics on screen (the newest two are used)",
+                                )
+                                .clicked()
+                            {
+                                let tl = doc_opt.as_ref().unwrap().clone();
+                                let online = conf.lyrics_online;
+                                let job = ai_job.clone();
+                                {
+                                    let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
+                                    j.busy = true;
+                                    j.status = "learning from this show…".into();
+                                }
+                                std::thread::spawn(move || {
+                                    let r = std::panic::catch_unwind(|| crate::teach::learn(&tl, online));
+                                    let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
+                                    j.busy = false;
+                                    j.status = match r {
+                                        Ok(Ok(_)) => format!(
+                                            "learned \"{}\": {} example show(s) now",
+                                            tl.name,
+                                            crate::teach::count()
+                                        ),
+                                        Ok(Err(e)) => format!("couldn't learn from it: {e:#}"),
+                                        Err(_) => "couldn't learn from it (crashed)".into(),
+                                    };
+                                });
+                            }
+                            let n = crate::teach::count();
+                            if n > 0 {
+                                ui.small(format!("{n} example show(s)"));
+                                if ui.small_button("Forget them").clicked() {
+                                    crate::teach::forget_all();
+                                }
                             }
                         });
                     });
@@ -885,6 +973,32 @@ impl Editor {
                                         cmd.push(UiCommand::FireCue(kind));
                                     }
                                 }
+                                // Show moves: how scenes change, and builds.
+                                t::section_label(ui, "transitions & builds");
+                                let mut moves: Vec<(String, CueKind)> = crate::timeline::Transition::ALL
+                                    .into_iter()
+                                    .map(|t| (format!("transition: {}", t.name()), CueKind::Transition(t)))
+                                    .collect();
+                                moves.push(("echo build".into(), CueKind::Echo(0.7)));
+                                moves.push(("drive (speed up)".into(), CueKind::Drive(1.5)));
+                                for (n, _) in crate::accent::catalogue() {
+                                    moves.push((format!("accent: {n}"), CueKind::Accent(n)));
+                                }
+                                for (lbl, kind) in moves.into_iter().filter(|(l, _)| show(l)) {
+                                    if lib_item(ui, &lbl, &kind, None, &mut cmd, hover_lib) {
+                                        cmd.push(UiCommand::FireCue(kind));
+                                    }
+                                }
+                                t::section_label(ui, "lens & film finish");
+                                for (name, f) in crate::config::Finish::PRESETS
+                                    .into_iter()
+                                    .filter(|(n, _)| show(n))
+                                {
+                                    let kind = CueKind::Finish(f);
+                                    if lib_item(ui, name, &kind, None, &mut cmd, hover_lib) {
+                                        cmd.push(UiCommand::FireCue(kind));
+                                    }
+                                }
                                 t::section_label(ui, "palettes");
                                 for name in crate::palettes::all_names()
                                     .into_iter()
@@ -1000,6 +1114,8 @@ impl Editor {
                     thumbs,
                     want_thumbs,
                     &mut cmd,
+                    lyric_drag,
+                    lyrics_online,
                 );
             });
         });
@@ -1107,7 +1223,9 @@ fn lib_item(
 // ---------------------------------------------------------------------------
 
 const RULER_H: f32 = 26.0;
-const CLIP_H: f32 = 68.0;
+const CLIP_H: f32 = 84.0;
+/// The lyric strip along the bottom of a clip block.
+const LYRIC_H: f32 = 17.0;
 const TRACK_H: f32 = 30.0;
 /// Resolve-style track header column at the left of the strip.
 const GUTTER: f32 = 110.0;
@@ -1164,8 +1282,81 @@ fn previewable(k: &CueKind) -> bool {
             | CueKind::Look(_)
             | CueKind::Fx(_)
             | CueKind::Palette(_)
+            | CueKind::Finish(_)
             | CueKind::Text(_)
     )
+}
+
+/// Text cues for sung lines on clip `ci`: one card per line (bottom of the
+/// frame, second text lane, held until the next line), or one word at a
+/// time as it's sung (zooming in, alternating lanes so each word replaces
+/// the last). A line whose span already has text on that lane is skipped:
+/// the user's own cards win.
+fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], words: bool) {
+    use crate::text::{TextAnim, TextFx, TextPos, TextSpec, TextStyle};
+    let Some(c) = doc.clips.get(ci).cloned() else { return };
+    let sh = c.lyrics_shift_s;
+    let busy = |doc: &Timeline, lane: u8, b0: f64, b1: f64| {
+        doc.cues.iter().any(|q| {
+            q.clip == ci
+                && matches!(&q.kind, CueKind::Text(s) if s.lane == lane)
+                && q.beat < b1
+                && q.beat + q.beats > b0
+        })
+    };
+    let mut new = Vec::new();
+    for (k, ln) in lines.iter().enumerate() {
+        if ln.text.trim().is_empty() {
+            continue;
+        }
+        let b0 = c.beat_at(ln.t0 + sh);
+        let next = lines.get(k + 1).map(|n| c.beat_at(n.t0 + sh));
+        let mut b1 = c.beat_at(ln.t1 + sh).max(b0 + 1.0);
+        if let Some(n) = next {
+            b1 = b1.min(n).max(b0 + 0.5);
+        }
+        if b0 < 0.0 {
+            continue;
+        }
+        if words && !ln.words.is_empty() {
+            for (j, w) in ln.words.iter().enumerate() {
+                let at = c.beat_at(w.t + sh);
+                let end = ln.words.get(j + 1).map(|n| c.beat_at(n.t + sh)).unwrap_or(b1);
+                let len = if j + 1 == ln.words.len() { (b1 - at).clamp(0.5, 2.0) } else { (end - at).clamp(0.25, 2.0) };
+                new.push(Cue {
+                    clip: ci,
+                    beat: at,
+                    beats: len,
+                    kind: CueKind::Text(TextSpec {
+                        text: w.text.clone(),
+                        style: TextStyle::Neon,
+                        pos: TextPos::Center,
+                        lane: (j % 2) as u8,
+                        anim: TextAnim::Zoom,
+                        fx: TextFx::None,
+                        size: None,
+                    }),
+                });
+            }
+        } else if !busy(doc, 1, b0, b1) {
+            new.push(Cue {
+                clip: ci,
+                beat: b0,
+                beats: b1 - b0,
+                kind: CueKind::Text(TextSpec {
+                    text: ln.text.clone(),
+                    style: TextStyle::Neon,
+                    pos: TextPos::Bottom,
+                    lane: 1,
+                    anim: TextAnim::Fade,
+                    fx: TextFx::None,
+                    size: Some(0.8),
+                }),
+            });
+        }
+    }
+    doc.cues.extend(new);
+    doc.sort_cues();
 }
 
 /// Put `cue` on the clip under global time `t` and select it — shared by
@@ -1223,6 +1414,8 @@ fn canvas(
     thumbs: &mut HashMap<String, egui::TextureHandle>,
     want_thumbs: &mut HashSet<String>,
     cmd: &mut Vec<UiCommand>,
+    lyric_drag: &mut Option<(usize, f32, f64)>,
+    lyrics_online: bool,
 ) {
     use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, pos2, vec2};
 
@@ -1404,6 +1597,15 @@ fn canvas(
     };
 
     // --- Clip regions ---------------------------------------------------------
+    // Each song's lyrics, looked up in the background (lyrics.rs).
+    let lyr: Vec<crate::lyrics::EditorLyrics> = doc
+        .clips
+        .iter()
+        .map(|c| {
+            let ctx = ui.ctx().clone();
+            crate::lyrics::for_editor(&c.song, lyrics_online, move || ctx.request_repaint())
+        })
+        .collect();
 
     for (i, c) in doc.clips.iter_mut().enumerate() {
         let r = Rect::from_min_max(
@@ -1462,6 +1664,94 @@ fn canvas(
             FontId::proportional(12.5),
             white,
         );
+
+        // Lyric strip: each line at the time it's sung, the one under the
+        // playhead lit. Dim when not lined up with this mix (drag to fix).
+        let lr = Rect::from_min_max(pos2(r.left() + 1.0, r.bottom() - LYRIC_H), pos2(r.right() - 1.0, r.bottom() - 1.0));
+        match &lyr[i] {
+            crate::lyrics::EditorLyrics::Loading => {
+                painter.text(lr.left_center() + vec2(5.0, 0.0), Align2::LEFT_CENTER, "lyrics…", FontId::proportional(11.0), faint);
+            }
+            crate::lyrics::EditorLyrics::None => {
+                let x = r.left().max(rect.left());
+                painter.text(pos2(x + 5.0, lr.center().y), Align2::LEFT_CENTER, "no lyrics found", FontId::proportional(11.0), faint);
+            }
+            crate::lyrics::EditorLyrics::Found(l) => {
+                let sh = c.lyrics_shift_s;
+                let placed = l.placed || sh != 0.0;
+                let clip_r = lr.intersect(content);
+                painter.rect_filled(lr, 0.0, Color32::from_black_alpha(130));
+                // With no line in view (an intro, an outro), say where the
+                // nearest one is, so an empty strip doesn't read as "none".
+                let sung = |ln: &&crate::lyrics::Line| !ln.text.trim().is_empty();
+                let in_view = l.lines.iter().filter(sung).any(|ln| {
+                    let a = x_at(c.offset_s + ln.t0 + sh);
+                    let b = x_at(c.offset_s + ln.t1 + sh + 2.0);
+                    b >= clip_r.left() && a <= clip_r.right()
+                });
+                if !in_view && clip_r.width() > 40.0 {
+                    let t_left = c.offset_s + ((clip_r.left() - x_at(c.offset_s)) / (x_at(c.offset_s + 1.0) - x_at(c.offset_s))) as f64;
+                    let next = l.lines.iter().filter(sung).find(|ln| c.offset_s + ln.t0 + sh >= t_left);
+                    let msg = match next {
+                        Some(ln) => {
+                            let t = (ln.t0 + sh).max(0.0);
+                            format!("lyrics from {}:{:02} → “{}”", (t / 60.0) as u32, (t % 60.0) as u32, ln.text.trim())
+                        }
+                        None => "lyrics end before here".to_string(),
+                    };
+                    painter.with_clip_rect(clip_r).text(
+                        pos2(clip_r.left() + 5.0, lr.center().y),
+                        Align2::LEFT_CENTER,
+                        msg,
+                        FontId::proportional(11.0),
+                        if placed { white.gamma_multiply(0.6) } else { faint },
+                    );
+                }
+                for (k, ln) in l.lines.iter().enumerate() {
+                    if ln.text.trim().is_empty() {
+                        continue;
+                    }
+                    let t0 = c.offset_s + ln.t0 + sh;
+                    let x0 = x_at(t0);
+                    let xn = l
+                        .lines
+                        .get(k + 1)
+                        .map(|n| x_at(c.offset_s + n.t0 + sh))
+                        .unwrap_or(x_at(c.offset_s + ln.t1 + sh + 2.0));
+                    if xn < clip_r.left() || x0 > clip_r.right() {
+                        continue;
+                    }
+                    let live = pos_s >= t0 && pos_s < c.offset_s + ln.t1 + sh;
+                    let col = if !placed {
+                        faint
+                    } else if live {
+                        t::ACCENT
+                    } else {
+                        white.gamma_multiply(0.85)
+                    };
+                    painter.with_clip_rect(clip_r).vline(x0, lr.y_range(), Stroke::new(1.0, col.gamma_multiply(0.6)));
+                    let tr = Rect::from_min_max(pos2(x0 + 3.0, lr.top()), pos2(xn - 3.0, lr.bottom())).intersect(clip_r);
+                    if tr.width() > 6.0 {
+                        painter.with_clip_rect(tr).text(
+                            pos2(x0 + 3.0, lr.center().y),
+                            Align2::LEFT_CENTER,
+                            &ln.text,
+                            FontId::proportional(11.5),
+                            col,
+                        );
+                    }
+                }
+                if !placed {
+                    painter.text(
+                        pos2(r.right().min(rect.right()) - 6.0, r.top() + 4.0),
+                        Align2::RIGHT_TOP,
+                        "lyrics not lined up: drag them into place",
+                        FontId::proportional(11.0),
+                        t::WARN,
+                    );
+                }
+            }
+        }
     }
 
     // --- Beat grid ------------------------------------------------------------
@@ -1484,7 +1774,7 @@ fn canvas(
         }
         let mut b = 0u32;
         loop {
-            let lt = c.first_beat + b as f64 * spb;
+            let lt = c.time_at(b as f64);
             if lt >= c.duration_s {
                 break;
             }
@@ -1555,12 +1845,38 @@ fn canvas(
             && clip_lane.contains(p)
             && let Some(i) = clip_hit(&doc.clips, p)
         {
-            *clip_drag = Some((i, t_at(p.x) - doc.clips[i].offset_s));
+            // The lyric strip slides the lyrics; the rest moves the clip.
+            if p.y > clip_lane.bottom() - 3.0 - LYRIC_H
+                && matches!(lyr.get(i), Some(crate::lyrics::EditorLyrics::Found(_)))
+            {
+                *lyric_drag = Some((i, p.x, doc.clips[i].lyrics_shift_s));
+            } else {
+                *clip_drag = Some((i, t_at(p.x) - doc.clips[i].offset_s));
+            }
         }
         // A drag on empty strip space pans the view; a click on the
         // same spot still seeks, and the ruler scrubs.
-        if clip_drag.is_none() && content.contains(p) && !ruler.contains(p) {
+        if clip_drag.is_none() && lyric_drag.is_none() && content.contains(p) && !ruler.contains(p) {
             *pan = Some((p.x, *scroll));
+        }
+    }
+    if let Some((i, x0, s0)) = *lyric_drag {
+        if ui.ctx().input(|i| i.pointer.any_down()) {
+            if let Some(p) = pointer()
+                && let Some(c) = doc.clips.get_mut(i)
+            {
+                let mut s = s0 + (p.x - x0) as f64 / pps_v;
+                if snap {
+                    s = (s * 20.0).round() / 20.0;
+                }
+                if (c.lyrics_shift_s - s).abs() > 1e-6 {
+                    c.lyrics_shift_s = s;
+                    *dirty = true;
+                }
+            }
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        } else {
+            *lyric_drag = None;
         }
     }
     if let Some((i, grab)) = *clip_drag {
@@ -1638,23 +1954,19 @@ fn canvas(
 
 
     // Clip timing constants, copied out so cue iteration can be mutable.
-    let clip_ts: Vec<(f64, f64, f64)> = doc
+    let clip_ts: Vec<(f64, f64, f64, Vec<f64>)> = doc
         .clips
         .iter()
-        .map(|c| (c.offset_s, c.first_beat, c.bpm))
+        .map(|c| (c.offset_s, c.first_beat, c.bpm, c.beat_times.clone()))
         .collect();
-    let cue_gt = |c: &Cue| -> f64 {
+    let at = |c: usize, beat: f64| -> f64 {
         clip_ts
-            .get(c.clip)
-            .map(|&(o, fb, bpm)| o + fb + c.beat * 60.0 / bpm)
+            .get(c)
+            .map(|(o, fb, bpm, ts)| o + crate::timeline::grid_time(*bpm, *fb, ts, beat))
             .unwrap_or(f64::MAX)
     };
-    let cue_ge = |c: &Cue| -> f64 {
-        clip_ts
-            .get(c.clip)
-            .map(|&(o, fb, bpm)| o + fb + (c.beat + c.beats.max(0.0)) * 60.0 / bpm)
-            .unwrap_or(f64::MAX)
-    };
+    let cue_gt = |c: &Cue| -> f64 { at(c.clip, c.beat) };
+    let cue_ge = |c: &Cue| -> f64 { at(c.clip, c.beat + c.beats.max(0.0)) };
 
     // A block's visible span ends where the next block on its track starts —
     // a covering block occludes its tail. AI shows emit scene cues that all
@@ -2016,6 +2328,45 @@ fn canvas(
     });
     resp.context_menu(|ui| {
         let p = (*menu_at).unwrap_or_else(|| clip_lane.center());
+        if clip_lane.contains(p)
+            && let Some(i) = clip_hit(&doc.clips, p)
+            && let Some(crate::lyrics::EditorLyrics::Found(l)) = lyr.get(i)
+        {
+            let c = doc.clips[i].clone();
+            let sh = c.lyrics_shift_s;
+            let t = t_at(p.x) - c.offset_s - sh;
+            // The line sung at the click (or the last one before it).
+            let line = l.lines.iter().rev().find(|ln| ln.t0 <= t && !ln.text.trim().is_empty());
+            if let Some(ln) = line {
+                let short: String = ln.text.chars().take(28).collect();
+                let short = if short.len() < ln.text.len() { format!("{short}…") } else { short };
+                if ui.button(format!("show \"{short}\" on screen")).clicked() {
+                    add_lyric_cues(doc, i, std::slice::from_ref(ln), false);
+                    *dirty = true;
+                    ui.close();
+                }
+                if ui.button("show it word by word").clicked() {
+                    add_lyric_cues(doc, i, std::slice::from_ref(ln), true);
+                    *dirty = true;
+                    ui.close();
+                }
+            }
+            if ui
+                .button("show every line on screen")
+                .on_hover_text("a text card per sung line on the second text lane;\nlines that already have text there are left alone")
+                .clicked()
+            {
+                add_lyric_cues(doc, i, &l.lines, false);
+                *dirty = true;
+                ui.close();
+            }
+            if sh != 0.0 && ui.button("reset the lyric timing").clicked() {
+                doc.clips[i].lyrics_shift_s = 0.0;
+                *dirty = true;
+                ui.close();
+            }
+            ui.separator();
+        }
         if clip_lane.contains(p)
             && let Some(i) = clip_hit(&doc.clips, p)
             && ui.button("remove clip").clicked()
@@ -2392,6 +2743,49 @@ pub(crate) fn load_clip_thumb(ctx: &egui::Context, name: &str) -> Option<egui::T
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lyric_lines_become_text_cues() {
+        use crate::lyrics::{Line, Word};
+        let clip = crate::timeline::Clip {
+            song: "x.mp3".into(),
+            name: "x".into(),
+            offset_s: 10.0,
+            bpm: 120.0,
+            first_beat: 0.0,
+            duration_s: 60.0,
+            onsets: vec![],
+            onset_fps: 0.0,
+            overview: vec![],
+            lyrics_shift_s: 1.0,
+            beat_times: Vec::new(),
+        };
+        let mut doc = Timeline::default();
+        doc.clips.push(clip);
+        let w = |t: f64, s: &str| Word { text: s.into(), t, timed: true };
+        let lines = vec![
+            Line { t0: 4.0, t1: 6.0, text: "money for nothing".into(), words: vec![w(4.0, "money"), w(4.5, "for"), w(5.0, "nothing")] },
+            Line { t0: 5.5, t1: 8.0, text: "chicks for free".into(), words: vec![] },
+        ];
+        add_lyric_cues(&mut doc, 0, &lines, false);
+        // Clip-local seconds + the 1 s shift, at 2 beats a second; the first
+        // card is cut where the next line starts.
+        let b: Vec<(f64, f64)> = doc.cues.iter().map(|c| (c.beat, c.beats)).collect();
+        assert_eq!(b, vec![(10.0, 3.0), (13.0, 5.0)]);
+        // Again: the lane is taken, nothing is doubled.
+        add_lyric_cues(&mut doc, 0, &lines, false);
+        assert_eq!(doc.cues.len(), 2);
+        add_lyric_cues(&mut doc, 0, &lines[..1], true);
+        let words: Vec<String> = doc
+            .cues
+            .iter()
+            .filter_map(|c| match &c.kind {
+                CueKind::Text(s) if s.pos == crate::text::TextPos::Center => Some(s.text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words, ["money", "for", "nothing"]);
+    }
 
     #[test]
     fn cue_drag_mode_picks_nearest_edge() {

@@ -9,7 +9,7 @@ prints its size and sha256 for the catalog in src/packs.rs.
 """
 import argparse, hashlib, json, os, sys, zipfile
 
-ALLOWED = ('pack.json', 'scene_tags.json', 'scene_energy.json')
+ALLOWED = ('pack.json', 'scene_tags.json', 'scene_energy.json', 'scene_catalog.json')
 
 
 def main():

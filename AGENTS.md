@@ -105,6 +105,12 @@ overlays.
   unit spacing and strobed).
 - **No beat-synced flashes in tunnels or flight scenes.** They read as
   "jerky".
+- **No distortion effects on video footage, lasers or stage rigs**
+  (owner's rule: "distortion effects can ruin the look" of lasers): every
+  `Fx` but Off and Anamorphic (`Fx::distorts`) is dropped while a
+  `SceneMeta::clean` scene is on (`video_*`, a name with "laser" or
+  "beam", or the `stage` tag), at the render loop's uniform, whoever set
+  it (Auto, a show, the user); the AI prompt says so too.
 - **Video footage** (owner's verdicts on Club Nights 2): no camera zoom
   punch on the beat — it doesn't work on footage; react through the lights
   (glints, streaks) instead. No crowds moving in unison or arms raised
@@ -118,9 +124,10 @@ overlays.
 - **Add scenes; don't replace them.** Removing or reworking a scene is the
   owner's call.
 - **Removed or disliked scenes; don't bring them back:** event_horizon,
-  volcano and wave_lines; the Unity shows orbit_foundry, terrain, sparks,
+  volcano, wave_lines, confetti and bubble_room ("looks cheap"); the Unity shows orbit_foundry, terrain, sparks,
   bokeh, speaker ("does nothing"), stylus ("rubbish"), vortex, controller
-  ("too basic", cdj covers it), gold, highlands, paint, pool and scope.
+  ("too basic", cdj covers it), gold, highlands, paint, pool, scope and
+  confetti (its stub is gone from Trippin; the engine still carries the show).
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and
@@ -377,7 +384,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 | `src/packs.rs`, `packs/`, `tools/pack_build.py` | Effects packs: scenes shipped apart from the app (`pack.json`, `scenes/`, `videos/`, `scene_tags.json`, `scene_energy.json`), installed to `<data dir>/packs/<id>` (or `Settings::packs_dir`, a "Trippin Packs" folder the user picked, e.g. on another drive: `packs::move_packs` copies every pack there before deleting the old copies; the default folder is always scanned too) from the catalog or a `.trippinpack` file. Dev builds also read the repo's `packs/` (videos git-ignored; `TRIPPIN_NO_DEV_PACKS=1` hides them). Every scene lister goes through `packs::scene_files`/`scene_names`; tags and energy through `packs::merged_json`. |
 | `src/video.rs`, `tools/video_pack.py` | Video clip scenes (`video_<clip>.wgsl`, all in packs). Clips are packed offline into `.tvid` (JPEG frames + index; no codec at runtime) and read from each loaded pack's `videos/` or `TRIPPIN_VIDEOS`. A decoder thread feeds two stacked frames into `vid_tex` (binding 9); `vid()` / `vid_cam()` / `vid_streak()` / `vid_grade()` in common.wgsl blend and shape them. |
 | `src/showparams.rs` | Per-show controls for the `unity_*` shows (sidebar card): built-in Speed (clocks in `link.rs`, camera in the engine), Reactivity (engine-side, `TrippinLink.ApplyReact`) and Brightness/Saturation/Hue (`ext_look` on the returned frame, `Uniforms::look4`), plus `[TrippinParam]` knobs from the engine's manifest (`-trippinParams`). |
-| `src/engine.rs`, `src/link.rs`, `unity/` | Unity engine (shows `unity_stage`, `unity_crystals`, `unity_flow`, `unity_leviathan`, `unity_sculpture`, `unity_colossus`, `unity_tidal_cathedral`, `unity_lightstorm`, `unity_prism`, `unity_aurora`, `unity_basscore`, `unity_pillars`, `unity_helix`, `unity_tesseract`, `unity_polyhedra`, `unity_knot`, `unity_gyroscope`, `unity_lattice`, `unity_pendulum`, `unity_spectrum`, `unity_eclipse`, `unity_lightrain`, `unity_warp`, `unity_ledwall`, `unity_fountain`, `unity_galaxy`, `unity_nebula`, `unity_ocean`, `unity_chladni`, `unity_tunnel`, `unity_orb`, `unity_radar`, `unity_djbot`, `unity_robot_rave`, `unity_assembly`, `unity_robot_club`, `unity_robot_band`, `unity_dj_battle`, `unity_coaster`, `unity_fluid`, `unity_murmuration`, `unity_ribbons`, `unity_bloom`, `unity_marble`, and the HQ shows `unity_fireworks`, `unity_chrome`, `unity_kaleido`, `unity_confetti`, `unity_rain`, `unity_synthwave`, `unity_neon_portals`, `unity_fire`, `unity_ink`, `unity_fireflies`, `unity_winter`, `unity_bubbles`, `unity_halloween`, `unity_meteors`, `unity_lava`, `unity_jellyfish`, `unity_decks`, `unity_cdj`, `unity_movingheads`, `unity_groovebox`, `unity_lasers`, `unity_kinetic`, `unity_mirrors`, `unity_pixelbars`, `unity_fibres` (the last three before marble need engine v17, marble v18, the HQ shows v19, the gear shows from decks to lasers on v20, kinetic to fibres on v21: `engine::scene_supported`); any `unity_*` scene is gated on live frames and hidden from the AI builder). `engine.rs` launches the player headless and supervises it; frames come back through a memory-mapped file (seqlock, top row first) into `gfx::Statics::ext` (binding 8 `ext_tex`); `link.rs` sends the show state over UDP. Cross-platform, nothing to start by hand. See `unity/README.md`. |
+| `src/engine.rs`, `src/link.rs`, `unity/` | Unity engine (shows `unity_stage`, `unity_crystals`, `unity_flow`, `unity_leviathan`, `unity_sculpture`, `unity_colossus`, `unity_tidal_cathedral`, `unity_lightstorm`, `unity_prism`, `unity_aurora`, `unity_basscore`, `unity_pillars`, `unity_helix`, `unity_tesseract`, `unity_polyhedra`, `unity_knot`, `unity_gyroscope`, `unity_lattice`, `unity_pendulum`, `unity_spectrum`, `unity_eclipse`, `unity_lightrain`, `unity_warp`, `unity_ledwall`, `unity_fountain`, `unity_galaxy`, `unity_nebula`, `unity_ocean`, `unity_chladni`, `unity_tunnel`, `unity_orb`, `unity_radar`, `unity_djbot`, `unity_robot_rave`, `unity_assembly`, `unity_robot_club`, `unity_robot_band`, `unity_dj_battle`, `unity_coaster`, `unity_fluid`, `unity_murmuration`, `unity_ribbons`, `unity_bloom`, `unity_marble`, and the HQ shows `unity_fireworks`, `unity_chrome`, `unity_kaleido`, `unity_rain`, `unity_synthwave`, `unity_neon_portals`, `unity_fire`, `unity_ink`, `unity_fireflies`, `unity_winter`, `unity_bubbles`, `unity_halloween`, `unity_meteors`, `unity_lava`, `unity_jellyfish`, `unity_decks`, `unity_cdj`, `unity_movingheads`, `unity_groovebox`, `unity_lasers`, `unity_kinetic`, `unity_mirrors`, `unity_pixelbars`, `unity_fibres` (the last three before marble need engine v17, marble v18, the HQ shows v19, the gear shows from decks to lasers on v20, kinetic to fibres on v21: `engine::scene_supported`); any `unity_*` scene is gated on live frames and hidden from the AI builder). `engine.rs` launches the player headless and supervises it; frames come back through a memory-mapped file (seqlock, top row first) into `gfx::Statics::ext` (binding 8 `ext_tex`); `link.rs` sends the show state over UDP. Cross-platform, nothing to start by hand. See `unity/README.md`. |
 | `tools/*.py` | Offline pipelines: mocap and stock video to dancer clips, and so on. |
 
 ## 6. Writing a scene
@@ -390,6 +397,42 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `cargo test` fails until you add it, and on any tag outside the vocabulary.
   Styles (docs/design/looks-styles-packs.md) pick scene pools by these tags, so
   tag by what the scene looks and moves like, not by who made it.
+- **Scene catalogue:** every scene (Unity and camera ones too: the builder
+  plans `unity_*` while the engine is on and new enough, `camera_*` when a
+  camera is set; they carry a hand-set 1-5 `energy` there, since
+  `--snap-energy` can't measure them) also needs an entry in `shaders/scene_catalog.json` (a pack's in
+  its own `scene_catalog.json`): `see` (what's on screen, the words a lyric
+  could point at), `mood`, and `colour` ("palette ..." when the global
+  palette colours it, else its fixed colours). `ai::scene_catalogue` sends it
+  with the energy and `about` line so the model picks scenes by a song's
+  meaning (lyrics via `lyrics.rs`); palettes are described from their
+  gradients (`palettes::describe`). Tests fail on a missing entry.
+  `TRIPPIN_AI_DUMP=<file> trippin --ai-build <track>` writes the request
+  without sending it.
+- **Teaching the AI by example** (`teach.rs`): the editor's "Teach the AI
+  from this show" (or `--ai-learn <timeline.json>`) writes a hand-made show
+  block by block next to the music (kind, energy, the lines sung) into
+  `<data dir>/ai_examples`; the newest two go into every build's system
+  prompt. Text cues with `"seq":"sung"` place each word where the lyrics
+  say it's sung (`ClipAnalysis::words`, `sung_hits`). LRCLIB line times can
+  run seconds off in fast choruses (Money for Nothing), so a hand-timed show
+  beats them.
+- **Finish cues** (`CueKind::Finish`, presets in `config::Finish::PRESETS`):
+  a show's lens & film finish latches like a palette but lives in
+  `SHOW_FINISH` (main.rs), never in settings, and wins over the global and
+  per-scene finishes until `end_show` clears it. The AI plans it by preset
+  name (`"finish"` in a plan block, `ai::finish_of`).
+- **Lyrics in the editor:** each clip block has a lyric strip
+  (`lyrics::for_editor`, looked up once per song on a thread). Dragging the
+  strip sets `Clip::lyrics_shift_s` (lines a remix up by hand; any shift
+  counts as placed, and the AI builder and teach.rs apply it through
+  `lyrics::shifted`); right-click puts a line, its words, or every line on
+  screen as text cues (`add_lyric_cues`).
+- **No dancer over video scenes:** `Renderer::scene_no_dancer` keeps the
+  dancer off every `video_*` scene (footage has its own people), and a
+  timeline with `dancers: false` (the editor's "Dancers" box) hides it for
+  the whole show while keeping its dancer cues; the AI builder then plans
+  none.
 - **Header tags** go in the first 8 lines: `// @heavy`, `// @bloom 0.7`,
   `// @tonemap agx`, `// @title Display Name` and `// @no-dancer`. The
   dancer overlay stays off scenes with their own figures: `@no-dancer` for
@@ -1050,8 +1093,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - Structure (`find_boundaries`): novelty over 3-bar-median-filtered,
     z-scored features (energy, onsets, vocal, air, mid) + half the
     bar-to-bar jump, isolated fills boost the next bar, phrase grid voted
-    with a bar-0 prior, snap only when the on-grid neighbour scores ≥60%,
-    min 4 bars apart, then fill-led splits of long flat stretches. Section
+    with a bar-0 prior; a peak one bar off the grid always snaps onto it
+    (and so does a fill-led split): The Reflex's vocals and fills come in a
+    bar into the phrase, and the 9-bar and 5-bar sections they made put
+    every later block, and so every cut, a bar off (owner: "the phrasing
+    is off"). Two bars off stands only when strong. Min 4 bars apart, then
+    fill-led splits of long flat stretches. The plan's in-block `cuts`
+    land on bar lines outside builds, and `clear_for_text` delays a cut to
+    the bar line after the words, not the words' own end. Section
     kinds are relative to the track's own median/p75. Check with
     `--analyze` (`TRIPPIN_AI_DEBUG=1` prints the novelty curve) on a flat
     house track (Krush – House Arrest) and an EDM one (D.O.D.).
@@ -1117,6 +1166,142 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   the Trippin logo (`gfx::app_logo`), only when that choice changes.
   `--snap-logo <image>` for snaps. A new group(0) bind group must pass
   `FrameRes::logo`.
+- **Text cues are signed distance fields** (`text::rasterize_sdf`, 160 px,
+  `SDF_SPREAD` 28 = `SPREAD` in text.wgsl): a 96 px coverage mask
+  stretched to a third of the frame was soft and blotchy (owner: "poor
+  quality"). The shader antialiases from the quad's on-screen size and
+  draws every style's rim, halo and the dark shadow behind from the field.
+  The field's wider margin is compensated in the quad (`TextState::grow`,
+  `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
+  `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
+  thumbnails and the title texture.
+- **AI text lands where it's sung:** any plan text whose words are a run
+  of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
+  bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
+  singer.
+- **Stutters** (`ai.rs` `stutter_curve`/`stutter_spans`, `--stutters
+  <file>`): a re-triggered slice (The Reflex's gated "re-re-re" intro, the
+  chops in U Got 2 Know) is found per beat as how much more alike the
+  250 Hz-5 kHz bands are one slice apart (1/2, 1/4 or 1/8 beat) than half
+  a slice apart: a held note is alike at both, ordinary music changes
+  slice to slice. Spans are beats over 1.5x the track's median (min
+  1.35), joined across a beat; a lone beat needs 2x (Pure Shores and
+  Creep scattered false singles). The AI gets `stutter_beats` per block
+  and a `"stutter":"cuts|strobe|flash"` field; every stutter gets a hit
+  (cuts and strobes in turn when the plan names none; flips at most every
+  half beat). Scene changes under a beat long don't count as visits in
+  `spread_scenes`. The hit keys on the scene *on air* at the stutter
+  (an in-block cut may have replaced the block's). **A Unity show is
+  never flipped**: one engine, one show at a time, so a stutter or fill
+  on one strobes instead (a flying one is left be), and `no_unity_flips`
+  puts the wgpu scene back on any Unity cue under a beat after
+  `spread_scenes` (whose stand-ins can be Unity shows).
+- **Flight scenes are matched by whole words** (`ai.rs::is_flight`):
+  substrings made "direct-drive turntables" (unity_decks), "spectrum-driven"
+  (unity_ocean), "fireflies" and "domain-warped" flying scenes, so they got
+  no strobes and their stutters no hit. `print_flight_changes` (an ignored
+  test) lists what a keyword change moves.
+- **Replay an AI build without a request:** `TRIPPIN_AI_SAVE=<file>` keeps
+  the model's reply, `TRIPPIN_AI_REPLAY=<file>` expands a saved one instead
+  of asking (in the app or `--ai-build`); with `TRIPPIN_AI_DEBUG=1` each
+  stutter's hit is logged. Re-expand saved replies after changing the
+  rules, rather than paying for new builds.
+- Text cards up 2+ beats before a strobe end where it starts
+  (`clear_for_text`), and title or key-word cards over the singer singing
+  *other* words move as one run to the nearest clear stretch within two
+  bars (`text_off_other_words`).
+- **The model ignores the prompt's quotas, so the app enforces them**
+  (The Reflex: one text card against the 3-6 asked for, the dancer on 85%
+  of the song, whole 4-bar blocks on one scene; owner: "hardly any text",
+  "dancers over used", "hangs on to some scenes too long"):
+  `dancer_budget` keeps her to half the song and 16 bars at a stretch
+  (calm and instrumental blocks go first, a sung breakdown keeps her);
+  `text_top_up` puts the title and the most repeated 2-4 word phrase up
+  where they're sung until there are 5 text moments; `hold_cap` splits a
+  scene held past 3 bars in a groove (2 in a build, 6 calm, x1.5 flights)
+  at the middle bar. `canon_budget`: the model set canon "on" once and
+  never off, so the three-dancer trio was on all show (owner: "always
+  uses the full set of 3"); now only drop/peak blocks the plan asked for
+  it in, 8 bars at a stretch, a quarter of the song at most, and an
+  explicit Off from beat 0 so Auto's canon roll can't creep in.
+- **Text: quotes are never kerned into a neighbour, and get air**
+  (`text.rs` `rasterize_pad`): in Bahnschrift an apostrophe sat flush on a
+  T's crossbar, so lyric text "DON'T" read as DONT. A text cue fired in
+  the same `pos` as a live one clears the old word in 0.15 s
+  (`fire_cue`): sung words come a quarter second apart, and the 0.5 s fade
+  stacked "DON'T" on "YOU".
+- **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
+  `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
+  125.7 BPM for two and a half minutes, then rises to 130, so its
+  one-tempo grid (127.2) put cues up to 0.76 s off and the bar a beat
+  off (19% of detected beats on it). The map walks the detected beats
+  from the first one (period following steady runs only, within 5%),
+  votes its own bar, extends back to t = 0, and is kept only when it
+  lands on clearly more beats than the one-tempo line (The Reflex 92%
+  vs 19%; God Is a DJ, steady, 94% both: no map). Every beat<->seconds
+  conversion goes through `Clip::beat_at`/`time_at` (or the grid
+  functions); never `first_beat + beat * 60 / bpm` by hand. The grid
+  cache (`beatcache`, `map_v`) re-detects older entries once. A show
+  built before keeps its cues in beats: rebuild to place them on the map.
+  `--beats <file>` prints the map every 64 beats.
+- **Synced lyric stamps run early** (`lyrics::refine`): LRCLIB line
+  times led the singing by 0.45-1.45 s on four of the owner's tracks
+  (words showed "a second early"), even when the file's length matched
+  and no alignment ran. Once lyrics are placed, `refine_lines` moves them
+  by the shift (-1..+2 s) that puts the most rise of the vocal curve on
+  the line starts; live lyrics do the same on the last two minutes heard.
+  `--lyrics <file>` prints the offset and what's left (should be None).
+  Shows built before keep their old text times: rebuild them.
+- **Live lyrics** (`livelyrics.rs`, Settings `live_lyrics`: Off /
+  Choruses / Every line, on the Stream page's now-playing card): outside
+  timeline shows, the now-playing track's LRCLIB lines go up on text lane
+  1 as they're sung. Position: `Track::pos` where the source reports one
+  (SMTC `GetTimelineProperties`, run on from `LastUpdatedTime`; macOS
+  `player position`), else by ear: a vocal curve from the analyser's 32
+  spectrum bins since the track came on (`NowPlayingState::since`) is
+  matched with `lyrics::align_live`, where outside the heard stretch is
+  *unknown*, not silence. A fit counts once two fits in a row agree
+  within 1 s; a strictly repeating song has no clear fit and shows
+  nothing, by design. `Track` equality ignores `pos`/`duration`, so the
+  now-playing thread copies them onto the shown track every poll. The
+  trippin-agent doesn't send a position yet (a remote track places by
+  ear).
+- **Editor File > Open… on audio starts a new set** (`Msg::LoadSong(p,
+  true)`): the old show is saved first if it has changes, stopped, and
+  the timeline replaced. Open and Add song once shared one pick slot and
+  both appended, so a newly opened track played after the old show.
+- **Show moves** (`CueKind::Transition/Echo/Accent/Drive`,
+  `timeline::ShowFx`): positional like FadeOut, read each frame through
+  `Timeline::show_fx_at` (Transition latches; the others span their cue).
+  A transition snapshots the outgoing frame (`targets[prev]` copied into
+  `TransRes::tex` when it starts) and `shaders/trans.wgsl` draws it
+  premultiplied over the new scene before the accent and dancer: dissolve
+  2 beats, zoom 1, whip 0.75; flash is `dir.flash`. Drive multiplies
+  flow speed and the clocks, still capped at the race limit (4.5
+  beats/s). `TRIPPIN_TRANS_TEST=<kind>` moves every scene change that
+  way outside shows (drive it with OSC `/trippin/scene/next` to look).
+- **AI pacing is enforced, not only asked for** (`ai.rs` `pace_show`,
+  `clear_for_text`, `pacing_note`): the first plans cut every 4 bars all
+  song (owner: "not very dynamic"). Drops/peaks get a cut at least every
+  8 beats (16 on flight scenes), moving on through the plan's own picks
+  that share its tags, least used in the song first (`alt_scene`, never
+  the scene that follows, never back to the drop's home scene: returning
+  to it on every drop, and always taking the best-fit alternate, made a
+  song with 30-50 scenes feel like 3 — sunburst came on 20 times in one);
+  a build with under 3 changes gets cuts 8/4/2/1 beats
+  before the drop plus Drive 1.4. Then text gets the screen: scene
+  cuts, fx, echo, accent and strobes under a text window move to its end
+  or go (owner: text over effects was "hard to read and jarring"), and
+  text.wgsl dims a soft band behind live words (`veil`). The owner's
+  own show (Money for Nothing) changes scene every 2-4 bars, 4-5 in
+  calm sections; teach.rs prints that as its PACING line.
+  `spread_scenes` then caps every scene at `MAX_VISITS` (4) comings-on
+  per song, later visits going to a stand-in (shared tags, nearest
+  energy, same flight kind, unused in the song). `SceneHistory`
+  (`<data dir>/ai_scene_history.json`, seeded from the newest saved
+  shows) remembers the five longest-on-screen scenes of the last 12
+  songs: the prompt marks them `lately`/`resting`, and a resting scene
+  keeps only 2 visits. The prompt's scene list is shuffled per build.
 - **Text effects** (`TextFx`, `text.wgsl`): punch/shake/strobe/bounce/
   shatter use the slot's former padding float (`TextSlotU::fx`), so the
   uniform layout didn't change. `TRIPPIN_TEXT_TEST="WORDS|fx"` fires one
