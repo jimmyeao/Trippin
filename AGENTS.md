@@ -1103,7 +1103,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     (and so does a fill-led split): The Reflex's vocals and fills come in a
     bar into the phrase, and the 9-bar and 5-bar sections they made put
     every later block, and so every cut, a bar off (owner: "the phrasing
-    is off"). Two bars off stands only when strong. Min 4 bars apart, then
+    is off"). The grid's prior is the bar the *music* starts on
+    (`music_start`): a beat grid runs back to t = 0, and Silence's Tiesto
+    edit has one near-silent bar before the track, so every block and cut
+    sat a bar early. Only near-silent bars (< 30% of the median) followed
+    by the full track (>= 80%) count as a lead-in; a fade-in (The Reflex)
+    or quiet intro is in the phrase. A lift out of a lead-in isn't a drop,
+    and on a settled grid (its phase >= 2x any other's vote) a fill half a
+    phrase off leads into the next grid line. Two bars off stands only when strong. Min 4 bars apart, then
     fill-led splits of long flat stretches. The plan's in-block `cuts`
     land on bar lines outside builds, and `clear_for_text` delays a cut to
     the bar line after the words, not the words' own end. Section

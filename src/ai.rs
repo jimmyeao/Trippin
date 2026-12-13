@@ -508,7 +508,9 @@ fn finish_analysis(
         } else {
             // A drop: this section lands well above the one before it.
             let prev = i.checked_sub(1).map(|p| sec_mean[p]);
-            let lift = prev.is_some_and(|p| m - p >= 0.12 && (p < med || m >= p75));
+            // (Not out of a lead-in: Silence's music starting after its
+            // silent first bar was a "drop" on bar 1.)
+            let lift = prev.is_some_and(|p| m - p >= 0.12 && (p < med || m >= p75)) && i.checked_sub(1).is_some_and(|p| spans[p].1 - spans[p].0 >= 3);
             if lift {
                 drops.push(s);
                 "drop"
@@ -716,11 +718,17 @@ fn find_boundaries(
     // boundaries at 17, 33, 105 and 117 shifted every later block, and so
     // every cut, a bar off the music; owner: "the phrasing is off"). A
     // two-bar shift (a real phrase change) only stands when it's strong.
+    // The phrases count from the bar the music starts on, not grid bar 0:
+    // a beat grid runs back to t = 0, so a track with a silent or swelling
+    // lead-in (Silence's Tiesto edit: bar 0 empty, the music on bar 1) put
+    // every phrase, and so every cut, a bar early (owner: "the phrasing is
+    // out").
+    let start = music_start(energy);
     let mut votes = [0.0f32; 4];
     for &b in &cand {
         votes[b % 4] += score[b];
     }
-    votes[0] += 0.3 * votes.iter().sum::<f32>();
+    votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
     let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
     for b in cand.iter_mut() {
         let off = (*b + 4 - phase) % 4;
@@ -732,6 +740,12 @@ fn find_boundaries(
     }
     cand.retain(|&b| (b + 4 - phase) % 4 == 0 || score[b] > m + 1.0 * sd);
     cand.sort_unstable();
+    if std::env::var("TRIPPIN_AI_DEBUG").is_ok() {
+        eprintln!("phrase phase {phase} (music from bar {start}) votes {votes:?} candidates {cand:?}");
+    }
+    // A settled grid (its phase at least twice any other's vote) takes even
+    // the fills half a phrase off onto its next line.
+    let settled = (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
     cand.dedup();
     // At least 4 bars apart: keep the stronger of two close boundaries.
     let mut out: Vec<usize> = vec![0];
@@ -746,6 +760,11 @@ fn find_boundaries(
             *out.last_mut().unwrap() = b;
         }
     }
+    // The lead-in is a block of its own, so the music's first phrase starts
+    // where it does.
+    if (1..4).contains(&start) && out.get(1).is_none_or(|&b| b > start + 1) {
+        out.insert(1, start);
+    }
     // Long stretches with no change in sound (a lot of classic house) still
     // phrase: the bar after an isolated fill starts a new section when it's
     // well clear of the others.
@@ -756,7 +775,9 @@ fn find_boundaries(
             0 => f + 1,
             1 => f,
             3 => f + 2,
-            // Half a phrase off: as heard (a track whose grid isn't settled).
+            // Half a phrase off: onto the next line of a settled grid, else
+            // as heard.
+            _ if settled => f + 3,
             _ => f + 1,
         };
         let isolated = !fills.contains(&(f + 1)) && f.checked_sub(1).is_none_or(|p| !fills.contains(&p));
@@ -766,6 +787,18 @@ fn find_boundaries(
     }
     out.sort_unstable();
     out
+}
+
+/// The bar the music starts on after a lead-in (0 without one): up to 3
+/// near-silent bars (under 30% of the track's median energy) and then the
+/// track at full level (80%). A fade-in (The Reflex: 0.00 0.04 0.22 0.36
+/// against 0.70) or a quiet intro is in the phrase and counts from bar 0.
+fn music_start(energy: &[f32]) -> usize {
+    let med = quantile(energy, 0.5);
+    match energy.iter().take(4).position(|&e| e >= 0.3 * med) {
+        Some(b) if b > 0 && energy[b] >= 0.8 * med => b,
+        _ => 0,
+    }
 }
 
 fn quantile(v: &[f32], q: f32) -> f32 {
@@ -4992,6 +5025,16 @@ mod tests {
         // A 3-bar hold stays.
         let mut ok = vec![scene(16.0, "pulse_grid"), scene(28.0, "aurora")];
         assert_eq!(hold_cap(&a, &mut ok, &list, &list, "groove", 16.0, 32.0, 1), 0);
+    }
+
+    #[test]
+    fn phrases_count_from_the_music_not_a_silent_lead_in() {
+        // Silence (Tiesto edit): an empty first bar, then the track.
+        assert_eq!(music_start(&[0.18, 0.92, 0.92, 0.93, 0.93, 0.94, 0.9, 0.9]), 1);
+        // A fade-in and a quiet intro stay on bar 0.
+        assert_eq!(music_start(&[0.0, 0.04, 0.22, 0.36, 0.52, 0.7, 0.7, 0.7]), 0);
+        assert_eq!(music_start(&[0.26, 0.30, 0.82, 0.43, 0.79, 0.88, 0.88, 0.88]), 0);
+        assert_eq!(music_start(&[0.46, 0.5, 0.49, 0.87, 0.87, 0.87, 0.87]), 0);
     }
 
     #[test]
