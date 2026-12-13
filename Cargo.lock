@@ -5097,7 +5097,7 @@ dependencies = [
 
 [[package]]
 name = "trippin"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "ab_glyph",
  "aes",
