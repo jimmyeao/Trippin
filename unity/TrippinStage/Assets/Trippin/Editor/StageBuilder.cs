@@ -347,6 +347,9 @@ namespace TrippinStage.EditorTools
                 ("unity_gimbal_rings", typeof(GimbalRingsShow)),
                 ("unity_bulb_grid", typeof(BulbGridShow)),
                 ("unity_chrome_helix", typeof(ChromeHelixShow)),
+                ("unity_light_forest", typeof(LightForestShow)),
+                ("unity_gallery_cube", typeof(GalleryCubeShow)),
+                ("unity_chains", typeof(ChainsShow)),
             };
             // Extra materials for the ported scenes: instancing must be on the
             // material asset or the build strips the variant (AGENTS.md).

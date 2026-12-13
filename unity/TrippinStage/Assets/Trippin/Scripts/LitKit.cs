@@ -181,7 +181,7 @@ namespace TrippinStage
         [TrippinParam("Speed", 0f, 2f)] public float speed = 1f;
         [TrippinParam("Palette", 0f, 1f)] public float usePalette = 1f;
 
-        protected Material mPanel, mSteel, mChrome, mBlack, mNeon, mBulb, mCable, mWet;
+        protected Material mPanel, mSteel, mChrome, mBlack, mNeon, mBulb, mCable, mWet, mConcrete, mScreen;
         protected Color colA, colB;
         protected float travel;           // beats of energy clock x Speed
         float _lastClk = float.NaN;
@@ -202,7 +202,7 @@ namespace TrippinStage
         protected void LitMaterials()
         {
             mPanel = Lit(0); mSteel = Lit(1); mChrome = Lit(2); mBlack = Lit(3);
-            mNeon = Lit(4); mBulb = Lit(5); mCable = Lit(6); mWet = Lit(7);
+            mNeon = Lit(4); mBulb = Lit(5); mCable = Lit(6); mWet = Lit(7); mConcrete = Lit(8); mScreen = Lit(9);
         }
 
         /// Call at the top of Frame: eases the palette pair, integrates travel.

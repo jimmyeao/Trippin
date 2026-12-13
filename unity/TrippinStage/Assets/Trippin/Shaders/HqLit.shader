@@ -12,6 +12,8 @@
 //    length, 1 = all), white-hot in the core when bright
 //  5 glass bulb: a glowing filament core in _Emit, glass glints from the rest
 //  6 rubber cable (dark satin)             7 wet concrete (glossy patches)
+//  8 grey concrete (matte, mottled)        9 light wall: _Emit, softly graded
+//    (brighter centre, a slow drift of haze across it)
 // _Emit is set per draw (GearDraw.Props). _LAmb: rgb ambient, w fog metres.
 Shader "Trippin/HqLit"
 {
@@ -132,6 +134,13 @@ Shader "Trippin/HqLit"
                     float3 glass = Lights(p, n, v, 0.0, 0.04, 0.08) * 0.3 + _Emit.rgb * 0.01;
                     col = gas + glass * (1.0 - lit * 0.7);
                 }
+                else if (mode == 9)
+                {
+                    float2 q = i.uv - 0.5;
+                    float haze = F2(float2(i.uv.x * 2.0 + _Time.y * 0.03, i.uv.y * 1.5));
+                    float g = (1.0 - 0.55 * dot(q, q) * 2.0) * (0.85 + 0.3 * haze);
+                    col = _Emit.rgb * g;
+                }
                 else if (mode == 5)
                 {
                     // A bulb: brightest where we look through its centre.
@@ -159,6 +168,11 @@ Shader "Trippin/HqLit"
                     else if (mode == 3)
                     {
                         base = 0.008.xxx; metal = 0.0; rough = 0.06 + 0.05 * F2(p.xz * 0.8);
+                    }
+                    else if (mode == 8)
+                    {
+                        float m = F2(p.xy * 1.3 + p.zx * 0.7) * 0.6 + F2(p.xz * 6.0 + p.y * 4.0) * 0.4;
+                        base = lerp(0.1, 0.2, m).xxx; metal = 0.0; rough = 0.85;
                     }
                     else if (mode == 6)
                     {
