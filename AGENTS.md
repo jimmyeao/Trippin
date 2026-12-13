@@ -1182,7 +1182,26 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   and a `"stutter":"cuts|strobe|flash"` field; every stutter gets a hit
   (cuts and strobes in turn when the plan names none; flips at most every
   half beat). Scene changes under a beat long don't count as visits in
-  `spread_scenes`.
+  `spread_scenes`. The hit keys on the scene *on air* at the stutter
+  (an in-block cut may have replaced the block's). **A Unity show is
+  never flipped**: one engine, one show at a time, so a stutter or fill
+  on one strobes instead (a flying one is left be), and `no_unity_flips`
+  puts the wgpu scene back on any Unity cue under a beat after
+  `spread_scenes` (whose stand-ins can be Unity shows).
+- **Flight scenes are matched by whole words** (`ai.rs::is_flight`):
+  substrings made "direct-drive turntables" (unity_decks), "spectrum-driven"
+  (unity_ocean), "fireflies" and "domain-warped" flying scenes, so they got
+  no strobes and their stutters no hit. `print_flight_changes` (an ignored
+  test) lists what a keyword change moves.
+- **Replay an AI build without a request:** `TRIPPIN_AI_SAVE=<file>` keeps
+  the model's reply, `TRIPPIN_AI_REPLAY=<file>` expands a saved one instead
+  of asking (in the app or `--ai-build`); with `TRIPPIN_AI_DEBUG=1` each
+  stutter's hit is logged. Re-expand saved replies after changing the
+  rules, rather than paying for new builds.
+- Text cards up 2+ beats before a strobe end where it starts
+  (`clear_for_text`), and title or key-word cards over the singer singing
+  *other* words move as one run to the nearest clear stretch within two
+  bars (`text_off_other_words`).
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its
