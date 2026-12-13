@@ -1093,8 +1093,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - Structure (`find_boundaries`): novelty over 3-bar-median-filtered,
     z-scored features (energy, onsets, vocal, air, mid) + half the
     bar-to-bar jump, isolated fills boost the next bar, phrase grid voted
-    with a bar-0 prior, snap only when the on-grid neighbour scores ≥60%,
-    min 4 bars apart, then fill-led splits of long flat stretches. Section
+    with a bar-0 prior; a peak one bar off the grid always snaps onto it
+    (and so does a fill-led split): The Reflex's vocals and fills come in a
+    bar into the phrase, and the 9-bar and 5-bar sections they made put
+    every later block, and so every cut, a bar off (owner: "the phrasing
+    is off"). Two bars off stands only when strong. Min 4 bars apart, then
+    fill-led splits of long flat stretches. The plan's in-block `cuts`
+    land on bar lines outside builds, and `clear_for_text` delays a cut to
+    the bar line after the words, not the words' own end. Section
     kinds are relative to the track's own median/p75. Check with
     `--analyze` (`TRIPPIN_AI_DEBUG=1` prints the novelty curve) on a flat
     house track (Krush – House Arrest) and an EDM one (D.O.D.).

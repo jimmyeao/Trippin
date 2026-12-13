@@ -695,9 +695,12 @@ fn find_boundaries(
         .collect();
     // Phrase grid: candidates vote for their bar mod 4 (by score), with a
     // prior for phrases counted from bar 0 (the grid starts on the first
-    // downbeat). A peak one bar off the grid moves onto it only when that
-    // bar scores nearly as high (a broad peak); a two-bar shift (a real
-    // phrase change) only stands when it's strong.
+    // downbeat). A peak one bar off the grid always moves onto it: that's a
+    // vocal coming in a bar late or a fill leading in, not a new phrase
+    // (The Reflex's verses start singing a bar into the phrase, and the
+    // boundaries at 17, 33, 105 and 117 shifted every later block, and so
+    // every cut, a bar off the music; owner: "the phrasing is off"). A
+    // two-bar shift (a real phrase change) only stands when it's strong.
     let mut votes = [0.0f32; 4];
     for &b in &cand {
         votes[b % 4] += score[b];
@@ -706,9 +709,9 @@ fn find_boundaries(
     let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
     for b in cand.iter_mut() {
         let off = (*b + 4 - phase) % 4;
-        if off == 1 && score[*b - 1] >= 0.6 * score[*b] {
+        if off == 1 {
             *b -= 1;
-        } else if off == 3 && *b + 1 < bars && score[*b + 1] >= 0.6 * score[*b] {
+        } else if off == 3 && *b + 1 < bars {
             *b += 1;
         }
     }
@@ -732,7 +735,15 @@ fn find_boundaries(
     // phrase: the bar after an isolated fill starts a new section when it's
     // well clear of the others.
     for &f in fills {
-        let b = f + 1;
+        // On the phrase grid too: a fill heard on the downbeat (The Reflex's
+        // bars 16, 32 and 116) starts its own phrase, not the next bar's.
+        let b = match (f + 1 + 4 - phase) % 4 {
+            0 => f + 1,
+            1 => f,
+            3 => f + 2,
+            // Half a phrase off: as heard (a track whose grid isn't settled).
+            _ => f + 1,
+        };
         let isolated = !fills.contains(&(f + 1)) && f.checked_sub(1).is_none_or(|p| !fills.contains(&p));
         if isolated && b + 4 <= bars && out.iter().all(|&o| o.abs_diff(b) >= 6) {
             out.push(b);
@@ -2668,6 +2679,10 @@ fn expand_plan(
                 let mut placed: Vec<f64> = Vec::new();
                 for c in arr.iter().take(8) {
                     let off = c["beat"].as_f64().or_else(|| c["at"].as_f64()).unwrap_or(-1.0).round();
+                    // On a bar line, except where a build accelerates: a cut
+                    // half a bar in (The Reflex's groove at beat 6) reads as
+                    // off the phrase. Fills and stutters cut on their own.
+                    let off = if kind == "build" || off < 0.0 { off } else { (off / 4.0).round() * 4.0 };
                     let name = c["scene"].as_str().and_then(|n| find_name(n, scenes));
                     let Some(name) = name.filter(|n| n != "void" && *n != scene) else {
                         continue;
@@ -4083,6 +4098,12 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         }
     }
     let mut moved = 0usize;
+    let scene_beats: Vec<f64> = cues
+        .iter()
+        .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Scene(_)))
+        .map(|c| c.beat)
+        .collect();
+    let mut late: Vec<usize> = Vec::new();
     for &(s, e) in &merged {
         // The transform on when the words arrive (folded from the fx cues).
         let mut fx_cues: Vec<&Cue> = cues
@@ -4102,13 +4123,21 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
             }
         }
         let mut fx_moved = false;
-        for c in cues.iter_mut().filter(|c| c.clip == clip) {
+        for (ci, c) in cues.iter_mut().enumerate().filter(|(_, c)| c.clip == clip) {
             let inside = c.beat > s + 0.01 && c.beat < e;
             match &c.kind {
-                // A cut at the card's first beat lands with it; later ones wait.
+                // A cut at the card's first beat lands with it; later ones
+                // wait for the bar line after the words (at the words' own
+                // end, 177.4 or 212.9, every later cut read off the phrase),
+                // or go if another cut comes first.
                 CueKind::Scene(_) if inside => {
-                    c.beats -= e - c.beat;
-                    c.beat = e;
+                    let to = (e / 4.0 - 1e-6).ceil() * 4.0;
+                    if scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
+                        late.push(ci);
+                    } else {
+                        c.beats -= to - c.beat;
+                        c.beat = to;
+                    }
                     moved += 1;
                 }
                 CueKind::Fx(_) | CueKind::FxAuto(_) if c.beat >= s - 0.01 && c.beat < e => {
@@ -4141,6 +4170,11 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
             }
             moved += 1;
         }
+    }
+    late.sort_unstable();
+    late.dedup();
+    for i in late.into_iter().rev() {
+        cues.remove(i);
     }
     cues.retain(|c| !(c.clip == clip && matches!(c.kind, CueKind::Echo(_) | CueKind::Accent(_)) && c.beats <= 0.01));
     // Two cuts pushed to the same beat: the later pick wins.
