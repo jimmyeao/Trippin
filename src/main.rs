@@ -493,6 +493,15 @@ fn fire_cue(
                     // The share of the width that is letters, not margin.
                     let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
                     r.set_text_bitmap(lane, &bmp);
+                    // A word in the same place replaces the one before:
+                    // sung words come a quarter second apart, and the 0.5 s
+                    // fade left "DON'T" and "YOU" on top of each other.
+                    for (k, other) in text_slots.iter_mut().enumerate() {
+                        if let Some(o) = other.as_mut().filter(|o| k != lane && o.spec.pos == spec.pos) {
+                            let gone = now_t - 0.35;
+                            o.out_at = Some(o.out_at.map_or(gone, |t| t.min(gone)));
+                        }
+                    }
                     text_slots[lane] = Some(text::TextState {
                         spec: spec.clone(),
                         aspect,

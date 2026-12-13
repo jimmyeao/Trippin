@@ -1212,9 +1212,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   where they're sung until there are 5 text moments; `hold_cap` splits a
   scene held past 3 bars in a groove (2 in a build, 6 calm, x1.5 flights)
   at the middle bar.
-- **Text: quotes are never kerned into a neighbour** (`text.rs`
-  `rasterize_pad`): Bahnschrift tucks an apostrophe under a T's crossbar,
-  so lyric text "DON'T" rendered as DONT.
+- **Text: quotes are never kerned into a neighbour, and get air**
+  (`text.rs` `rasterize_pad`): in Bahnschrift an apostrophe sat flush on a
+  T's crossbar, so lyric text "DON'T" read as DONT. A text cue fired in
+  the same `pos` as a live one clears the old word in 0.15 s
+  (`fire_cue`): sung words come a quarter second apart, and the 0.5 s fade
+  stacked "DON'T" on "YOU".
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its

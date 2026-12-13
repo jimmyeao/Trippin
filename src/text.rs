@@ -449,6 +449,13 @@ fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
         if let Some(l) = last {
             let k = scaled.kern(l, id);
             caret += if quote(ch) || quote(last_ch) { k.max(0.0) } else { k };
+            // Even unkerned it sits flush on the T's crossbar and reads as
+            // part of the T: give it air.
+            if quote(last_ch) {
+                caret += px * 0.14;
+            } else if quote(ch) {
+                caret += px * 0.05;
+            }
         }
         last_ch = ch;
         let g = ab_glyph::Glyph {
@@ -524,6 +531,10 @@ mod tests {
         for t in ["DON'T", "DON\u{2019}T"] {
             let b = rasterize(t, 80.0).unwrap();
             assert!(b.width as f32 > a.width as f32 + 8.0, "{t}: {} vs {} wide", b.width, a.width);
+        }
+        if std::env::var("DUMP").is_ok() {
+            let m = rasterize("DON'T", 80.0).unwrap();
+            image::GrayImage::from_raw(m.width, m.height, m.mask).unwrap().save(std::env::temp_dir().join("cov_dont.png")).unwrap();
         }
     }
 
