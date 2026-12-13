@@ -6,8 +6,9 @@
 // the only lights, so the cables and the wet floor catch them (LitKit).
 //  - Shape: each line's underline is a level meter, its lit length that
 //    line's band of the spectrum (top line = bass). The letters stay whole
-//    so the words read, but a build draws them in, a drop lights them all,
-//    and new words (a new track) write themselves in letter by letter.
+//    and stay lit (a floor in quiet passages) so the words always read; a
+//    build draws the meters in, a drop lights them all, and new words (a
+//    new track) write themselves in letter by letter.
 //  - Motion: on every beat a wave of light sweeps across the letters, left
 //    to right for two bars, back for the next two (Trippin's beat); the
 //    camera dollies along the wall on the energy clock.
@@ -166,12 +167,18 @@ namespace TrippinStage
                 float drift = 0.5f + 0.5f * Mathf.Sin((_swell - x * 0.7f) * Mathf.PI * 2f);
                 wave = Mathf.Lerp(wave, drift * 0.8f, calm);
                 float target = L.underline ? Mathf.Lerp(0.1f + 0.9f * Mathf.Clamp01(rx.Spec(0.06f + 0.8f * L.band) * 1.5f), 0.6f, calm) : 1f;
-                target = Mathf.Lerp(target, 0.15f, rx.tension * 0.8f);
-                target = Mathf.Lerp(target, 1f, rx.impact);
+                // Only the meters draw back in a build: the words must always read.
+                if (L.underline)
+                {
+                    target = Mathf.Lerp(target, 0.15f, rx.tension * 0.8f);
+                    target = Mathf.Lerp(target, 1f, rx.impact);
+                }
                 // New words draw in one letter after another (share starts below zero).
                 L.share = L.share < 0f ? L.share + dt * 3f : Eased.Follow(L.share, target, 10f, 2.5f, dt);
                 float sh = Mathf.Clamp01(L.share);
                 float level = (0.3f + wave) * gain * (1f + rx.impact * 0.8f) * 2.4f;
+                // A floor so quiet passages never leave the words dark.
+                if (!L.underline) level = Mathf.Max(level, 1.3f * glow);
                 var col = L.underline ? colB : colA;
                 var m = GearDraw.T(L.pos);
                 foreach (var st in L.strokes) GearDraw.Draw(st, mNeon, m, Emit(col, L.underline ? level * 0.8f : level, sh));
