@@ -28,6 +28,7 @@
 #![recursion_limit = "256"]
 
 mod accent;
+mod livelyrics;
 mod albumart;
 mod artfind;
 mod camera;
@@ -41,6 +42,8 @@ mod hue;
 mod lights;
 mod link;
 mod looks;
+mod lyrics;
+mod teach;
 mod config;
 mod dancer;
 mod director;
@@ -83,6 +86,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// through every cue path: it only lives inside a show, and
 /// `apply_playhead` resets it on play / seek / stop.
 static STROBE: AtomicBool = AtomicBool::new(false);
+/// The playing show's finish (a Finish cue), over the scene's own; cleared
+/// when the show ends. Show state, never saved.
+static SHOW_FINISH: Mutex<Option<config::Finish>> = Mutex::new(None);
 /// Echo (hold) is down, and for how long (milli-beats; a lost release lets
 /// go after 16 beats).
 static HOLD_ECHO: AtomicBool = AtomicBool::new(false);
@@ -210,7 +216,9 @@ enum Msg {
     ShowClip(usize),
     /// Decode an audio file and append it to the current timeline as a clip
     /// (a fresh doc is created when none is loaded).
-    LoadSong(std::path::PathBuf),
+    /// A song for the timeline: appended, or (true) as a new set that
+    /// replaces the timeline (File > Open…).
+    LoadSong(std::path::PathBuf, bool),
     /// Open a saved timeline `.json` — decodes every clip's audio file.
     LoadTimeline(std::path::PathBuf),
     /// Fire a cue's effect immediately (editor preview).
@@ -396,6 +404,7 @@ fn end_show(
             dir.cut_to(b.scene);
         }
     }
+    *lock(&SHOW_FINISH) = None;
     let now_t = (Instant::now() - started).as_secs_f32();
     for ts in text_slots.iter_mut().flatten() {
         ts.out_at.get_or_insert(now_t);
@@ -454,8 +463,11 @@ fn fire_cue(
         CueKind::Canon(t) => s.canon = *t,
         CueKind::Blackout(b) => *blackout = *b,
         CueKind::Strobe(b) => STROBE.store(*b, Ordering::Relaxed),
+        CueKind::Finish(f) => *lock(&SHOW_FINISH) = Some(*f),
         // The ramp is positional — applied per frame to `master` below.
         CueKind::FadeOut => {}
+        // Positional too: read per frame through `Timeline::show_fx_at`.
+        CueKind::Transition(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {}
         CueKind::Fx(f) => {
             s.fx_auto = false;
             s.fx = *f;
@@ -471,13 +483,30 @@ fn fire_cue(
             if spec.text.trim().is_empty() {
                 return;
             }
-            match text::rasterize(&spec.text, 96.0) {
+            match text::rasterize_sdf(&spec.text) {
                 Some(bmp) => {
                     let aspect = bmp.width as f32 / bmp.height.max(1) as f32;
+                    // The field's wider margin would shrink the letters:
+                    // size the quad as the old 12%-padded mask was.
+                    let glyph_h = bmp.height as f32 - 2.0 * bmp.pad;
+                    let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
+                    // The share of the width that is letters, not margin.
+                    let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
                     r.set_text_bitmap(lane, &bmp);
+                    // A word in the same place replaces the one before:
+                    // sung words come a quarter second apart, and the 0.5 s
+                    // fade left "DON'T" and "YOU" on top of each other.
+                    for (k, other) in text_slots.iter_mut().enumerate() {
+                        if let Some(o) = other.as_mut().filter(|o| k != lane && o.spec.pos == spec.pos) {
+                            let gone = now_t - 0.35;
+                            o.out_at = Some(o.out_at.map_or(gone, |t| t.min(gone)));
+                        }
+                    }
                     text_slots[lane] = Some(text::TextState {
                         spec: spec.clone(),
                         aspect,
+                        grow,
+                        fill_w,
                         born: now_t,
                         out_at: None,
                     });
@@ -545,6 +574,7 @@ fn apply_playhead(
         }
         *blackout = st.blackout;
         STROBE.store(st.strobe, Ordering::Relaxed);
+        *lock(&SHOW_FINISH) = st.finish;
     }
 
     // Scene: the last absolute cue wins; before any scene cue the baseline
@@ -721,6 +751,20 @@ fn render_loop(
     let mut master = 1.0f32;
     // Progress through the covering `FadeOut` cue's block, or -1.
     let mut fade_p = -1.0f32;
+    // The playing show's transition style and its echo/accent/drive blocks.
+    let mut show_fx = timeline::ShowFx::default();
+    let mut drive_now = 1.0f32;
+    let mut trans_scene = usize::MAX;
+    // Live lyrics: the now-playing track (refreshed when its serial moves)
+    // and the line on screen (when it goes, its text).
+    let mut live_ly = livelyrics::LiveLyrics::default();
+    let mut live_np: (u64, Option<nowplaying::Track>) = (u64::MAX, None);
+    let mut live_text: Option<(f32, String)> = None;
+    // Dev aid: TRIPPIN_TRANS_TEST=<cut|dissolve|zoom|whip|flash> moves every
+    // scene change that way, show or not (to look at a transition).
+    let trans_test = std::env::var("TRIPPIN_TRANS_TEST").ok().and_then(|n| timeline::Transition::from_name(&n));
+    // The playing show has its dancers switched off (Timeline::dancers).
+    let mut show_no_dancers: bool;
     // `palette = "auto"` mood matcher (palettes::Auto).
     let mut auto_pal = palettes::Auto::default();
     // A LUT fade in progress: the `art` palette's cover changes, and Look
@@ -853,8 +897,49 @@ fn render_loop(
                     &shared,
                     a,
                 ),
-                Msg::LoadSong(path) => {
-                    eprintln!("Timeline: load song {}", path.display());
+                Msg::LoadSong(path, fresh) => {
+                    eprintln!("Timeline: load song {}{}", path.display(), if fresh { " (new set)" } else { "" });
+                    if fresh {
+                        // A new set: keep the old show (saved if it has
+                        // changes), stop it, and start an empty timeline.
+                        let saved = {
+                            let mut tl = lock(&shared.timeline);
+                            let saved = match tl.doc.as_ref() {
+                                Some(d) if tl.dirty && !d.clips.is_empty() => match d.save(&config::timelines_dir()) {
+                                    Ok(p) => Some(format!("saved {} first; ", p.file_stem().unwrap_or_default().to_string_lossy())),
+                                    Err(e) => Some(format!("couldn't save the old show ({e:#}); ")),
+                                },
+                                _ => None,
+                            };
+                            tl.doc = Some(timeline::Timeline::default());
+                            tl.mode = PlayMode::Stopped;
+                            tl.pos_s = 0.0;
+                            tl.cursor_s = 0.0;
+                            tl.dirty = false;
+                            saved
+                        };
+                        // Songs still decoding for the old set stay out of this one.
+                        pending_adds.clear();
+                        matcher.reset();
+                        was_locked = false;
+                        fired_past = f64::MIN;
+                        end_show(
+                            &mut player,
+                            &mut audio,
+                            &audio_cfg,
+                            &shared,
+                            &mut pre_show,
+                            &mut dir,
+                            &mut dancer,
+                            &mut text_slots,
+                            &mut blackout,
+                            started,
+                        );
+                        if let Some(m) = saved {
+                            eprintln!("Timeline: {m}");
+                            lock(&shared.timeline).message = m;
+                        }
+                    }
                     // Already decoded? Append the clip straight away.
                     if let Some(sg) = songs.get(&path) {
                         let mut tl = lock(&shared.timeline);
@@ -1368,6 +1453,7 @@ fn render_loop(
             // A fresh live-lock lands mid-song — apply the playhead state
             // (like a seek) so cues already behind it still took effect.
             let mut locked_state = None;
+            show_no_dancers = false;
             let mut lost_lock = false;
             if let Some(doc) = tl.doc.as_ref() {
                 // The playhead in global timeline seconds.
@@ -1435,7 +1521,9 @@ fn render_loop(
                         due.push(k);
                     }
                     new_fired = t;
+                    show_no_dancers = !doc.dancers;
                 }
+                show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
                 fade_p = doc
                     .cues
                     .iter()
@@ -1680,7 +1768,7 @@ fn render_loop(
         // Dancer follows the settings; auto-pilot changes it on cuts and phrases.
         // Not over scenes with their own figures (robots, a crowd): the
         // dancer fades out on the cut and back in on the next scene.
-        dancer.enabled = s.dancer_enabled && !r.scene_no_dancer(dir.scene);
+        dancer.enabled = s.dancer_enabled && !r.scene_no_dancer(dir.scene) && !show_no_dancers;
         if let Some(style) = s.dancer_style {
             dancer.style = style;
         }
@@ -1729,10 +1817,38 @@ fn render_loop(
         // is off in Manual and with the setting off. Timeline shows have
         // their own switch (`accent_shows`) and roll on each scene change.
         let in_show = player.is_some();
+        // A show's transition style moves its scene changes.
+        if dir.scene != trans_scene {
+            if (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
+                let beat_s = 60.0 / f.bpm.max(60.0);
+                match trans_test.unwrap_or(show_fx.transition) {
+                    timeline::Transition::Flash => dir.flash = 1.0,
+                    t => {
+                        if let Some((kind, beats)) = t.render() {
+                            r.start_transition(kind, beats * beat_s);
+                        }
+                    }
+                }
+            }
+            trans_scene = dir.scene;
+        }
         let accents_on = if in_show { s.accent_shows } else { s.accent_auto && s.mode != Mode::Manual };
         let show_cut = in_show && dir.scene != accent_scene;
         accent_scene = dir.scene;
-        if !accents_on || f.calm > 0.7 {
+        let show_accent = show_fx.accent.as_deref().filter(|_| in_show).and_then(|n| r.accent_index(n));
+        if let Some(i) = show_accent {
+            // A show's Accent cue: over anything a light overlay suits.
+            let base = r.scene_name(dir.scene);
+            let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
+                && !base.starts_with("unity_")
+                && !base.starts_with("video_")
+                && !crate::ai::scene_meta(base).flight;
+            if base_ok {
+                accent_layer.force(i);
+            } else {
+                accent_layer.clear();
+            }
+        } else if !accents_on || f.calm > 0.7 {
             accent_layer.clear();
         } else if ev.cut || show_cut {
             let base = r.scene_name(dir.scene);
@@ -1743,7 +1859,8 @@ fn render_loop(
             let (roll, pick) = (dir.rand(), dir.rand());
             accent_layer.on_cut(r.accent_count(), base_ok, f.calm < 0.3, roll, pick);
         }
-        r.set_accent(accent_layer.tick(dt, s.accent_amt.clamp(0.0, 1.0)));
+        let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
+        r.set_accent(accent_layer.tick(dt, acc_amt.clamp(0.0, 1.0)));
         // Echo trails: Auto rolls on each cut and holds through breakdowns.
         if ev.cut {
             echo_fx.on_cut(dir.rand());
@@ -1762,7 +1879,13 @@ fn render_loop(
                 echo_mode = Tristate::On;
             }
         }
-        let echo_now = echo_fx.tick(dt, echo_mode, s.echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
+        // A show's Echo cue: builds from a third to its amount across the block.
+        let mut echo_amt = s.echo_amt;
+        if let (Some((a, p)), true) = (show_fx.echo, in_show) {
+            echo_mode = Tristate::On;
+            echo_amt = a * (0.35 + 0.65 * p);
+        }
+        let echo_now = echo_fx.tick(dt, echo_mode, echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
         r.set_echo(echo_now);
         // The lens and film finish (glare, flare, rays, dispersion, film,
         // leaks, glitch): off in transparent mode by the shaders themselves.
@@ -1770,7 +1893,8 @@ fn render_loop(
         // eased so a cut between two finishes cross-fades (~0.4 s) instead of
         // popping.
         {
-            let target = s.finish_for(r.scene_name(dir.scene));
+            let show = *lock(&SHOW_FINISH);
+            let target = show.unwrap_or_else(|| s.finish_for(r.scene_name(dir.scene)));
             finish_now = config::Finish::lerp(&finish_now, &target, (dt * 6.0).min(1.0));
             let (lens, post) = finish_now.uniforms();
             r.set_finish(lens, post);
@@ -1778,7 +1902,14 @@ fn render_loop(
 
         // Tempo changes ease in; position only ever moves forward smoothly.
         flow_bpm += (f.bpm - flow_bpm) * (dt * 1.5).min(1.0);
-        let speed_target = 1.0 - 0.45 * f.calm;
+        // A show's Drive cue: scenes speed up across the block (a build),
+        // easing back after it.
+        let drive_target = match show_fx.drive {
+            Some((x, p)) if player.is_some() => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            _ => 1.0,
+        };
+        drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
+        let speed_target = (1.0 - 0.45 * f.calm) * drive_now;
         flow_speed += (speed_target - flow_speed) * (dt * 0.8).min(1.0);
         flow = (flow + dt as f64 * flow_bpm as f64 / 60.0 * flow_speed as f64) % 4096.0;
         // Energy clocks: whole mix, bass, mid, high (mid-high folds into
@@ -1791,7 +1922,8 @@ fn render_loop(
         for i in 0..4 {
             let target = if f.silent { 0.0 } else { src[i] };
             clock_lvl[i] += (target - clock_lvl[i]) * k;
-            let rate = crate::audio::clock_rate(clock_lvl[i], flow_bpm);
+            // Drive pushes the clocks too, never past the race cap.
+            let rate = (crate::audio::clock_rate(clock_lvl[i], flow_bpm) * drive_now).min(4.5 * 60.0 / flow_bpm.max(60.0));
             clock4[i] = (clock4[i] + dt as f64 * flow_bpm as f64 / 60.0 * rate as f64) % 4096.0;
         }
         let target = if blackout { 0.0 } else { 1.0 };
@@ -1982,7 +2114,12 @@ fn render_loop(
             flash: if s.photo_safe { 0.0 } else { dir.flash },
             flow: flow as f32,
             master: master * strobe_gate,
-            fx: if s.fx_auto { fx_current } else { s.fx }.index(),
+            fx: {
+                // No distortion over footage, lasers or stage rigs, whoever
+                // asked for it: their clean lines are the look.
+                let fx = if s.fx_auto { fx_current } else { s.fx };
+                if fx.distorts() && crate::ai::scene_meta(r.scene_name(dir.scene)).clean { Fx::Off } else { fx }.index()
+            },
             fx_amt: s.fx_amt,
             spectrum,
             waveform,
@@ -2119,6 +2256,48 @@ fn render_loop(
                 check = Some(chk);
             }
         }
+        // Live lyrics (no timeline show playing): the now-playing track's
+        // lines as they're sung, on the second text lane (livelyrics.rs).
+        {
+            let (np_serial, pos, dur, since) = {
+                let np = lock(&shared.np);
+                let t = np.track.as_ref();
+                (np.serial, t.and_then(|t| t.pos), t.map_or(0.0, |t| t.duration), np.since)
+            };
+            if np_serial != live_np.0 {
+                let t = lock(&shared.np).track.clone();
+                live_np = (np_serial, t);
+            }
+            if let Some(t) = live_np.1.as_mut() {
+                t.pos = pos;
+                t.duration = dur;
+            }
+            let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
+            let now_t = (now - started).as_secs_f32();
+            if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
+                let words = show.text.split_whitespace().count();
+                let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
+                let spec = text::TextSpec {
+                    text: show.text.clone(),
+                    style: text::TextStyle::Neon,
+                    pos: text::TextPos::Bottom,
+                    lane: 1,
+                    anim: text::TextAnim::Rise,
+                    fx: text::TextFx::None,
+                    size: Some(size),
+                };
+                fire_cue(&CueKind::Text(spec), &mut r, &mut dir, &mut dancer, &mut text_slots, now_t, &mut blackout, &shared, &[], false);
+                live_text = Some((now_t + show.secs as f32, show.text));
+            }
+            if let Some((end, txt)) = &live_text {
+                if now_t >= *end || !mode.on() {
+                    if let Some(ts) = text_slots[1].as_mut().filter(|ts| ts.spec.text == *txt) {
+                        ts.out_at.get_or_insert(now_t);
+                    }
+                    live_text = None;
+                }
+            }
+        }
         // Text overlays: fade in over 0.35 s, out over 0.5 s; a faded-out
         // slot drops off (its texture stays bound but the shader skips it).
         let now_t = u.time;
@@ -2136,10 +2315,10 @@ fn render_loop(
             }
             // 11% of screen height; squeeze wider text to fit the screen.
             let screen_asp = w as f32 / h.max(1) as f32;
-            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5);
+            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow;
             let mut half_w = half_h * ts.aspect;
-            if half_w > screen_asp * 0.92 {
-                half_w = screen_asp * 0.92;
+            if half_w * ts.fill_w > screen_asp * 0.92 {
+                half_w = screen_asp * 0.92 / ts.fill_w;
                 half_h = half_w / ts.aspect;
             }
             text_u.slots[slot] = text::TextSlotU {
@@ -3255,7 +3434,8 @@ impl App {
                 }
                 self.send(Msg::ShowClip(i));
             }
-            UiCommand::AddSong(p) => self.send(Msg::LoadSong(p)),
+            UiCommand::AddSong(p) => self.send(Msg::LoadSong(p, false)),
+            UiCommand::OpenSong(p) => self.send(Msg::LoadSong(p, true)),
             UiCommand::LoadTimeline(p) => self.send(Msg::LoadTimeline(p)),
             UiCommand::OpenEditor => self.open_editor(event_loop),
             // A preview that's also a live action gets recorded like a hotkey.
@@ -3500,9 +3680,15 @@ impl ApplicationHandler<AppEvent> for App {
 
         self.window = Some(window);
         if let Ok(v) = std::env::var("TRIPPIN_TEXT_TEST") {
-            let (w, fx) = v.split_once('|').unwrap_or((v.as_str(), "none"));
+            // "WORDS|fx|style|size|pos", the tail optional.
+            let mut it = v.split('|');
+            let w = it.next().unwrap_or("");
+            let fx = it.next().unwrap_or("none");
+            let style = it.next().unwrap_or("chrome");
+            let size: f32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(1.6);
+            let pos = it.next().unwrap_or("center");
             let spec: text::TextSpec = serde_json::from_value(serde_json::json!({
-                "text": w, "style": "chrome", "anim": "zoom", "fx": fx, "size": 1.6
+                "text": w, "style": style, "anim": "zoom", "fx": fx, "size": size, "pos": pos
             }))
             .unwrap();
             self.send(Msg::FireCue(timeline::CueKind::Text(spec)));
@@ -3551,7 +3737,7 @@ impl ApplicationHandler<AppEvent> for App {
             {
                 self.send(Msg::LoadTimeline(p));
             } else {
-                self.send(Msg::LoadSong(p));
+                self.send(Msg::LoadSong(p, true));
             }
         }
         if self.settings.show_panel && !self.no_panel {
@@ -3592,7 +3778,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
                 WindowEvent::DroppedFile(path) => {
                     if song::is_audio_file(path) {
-                        self.send(Msg::LoadSong(path.clone()));
+                        self.send(Msg::LoadSong(path.clone(), false));
                     } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
                         self.send(Msg::LoadTimeline(path.clone()));
                     }
@@ -3744,7 +3930,7 @@ impl ApplicationHandler<AppEvent> for App {
                 // Drop an audio file or a timeline .json anywhere on the
                 // visuals to load it.
                 if song::is_audio_file(&path) {
-                    self.send(Msg::LoadSong(path));
+                    self.send(Msg::LoadSong(path, false));
                 } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
                     self.send(Msg::LoadTimeline(path));
                 }
@@ -3970,6 +4156,7 @@ fn check_shaders() -> Result<()> {
     paths.push(dir.join("overlay.wgsl"));
     paths.push(dir.join("accent.wgsl"));
     paths.push(dir.join("echo.wgsl"));
+    paths.push(dir.join("trans.wgsl"));
     paths.push(dir.join("lens.wgsl"));
     paths.extend(render::accent_files(&dir));
     let mut bad = 0;
@@ -4019,7 +4206,7 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
         conf.model,
         song.name,
         song.bpm,
-        (song.duration - song.first_beat) * song.bpm / 60.0
+        timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
     );
     let ai::ShowBuild { cues, note, .. } = ai::build_show(&[clip], &scenes, &routines, &conf)?;
     println!("{note}");
@@ -4310,6 +4497,38 @@ fn main() -> Result<()> {
         println!("{}", ai::analyze_file(std::path::Path::new(&p))?);
         return Ok(());
     }
+    // `--ai-learn show.json`: save a hand-made timeline show as an example
+    // the AI show builder learns from (teach.rs), and print what it saw.
+    if let Some(p) = arg_value(&args, "--ai-learn") {
+        let tl = timeline::Timeline::load(std::path::Path::new(&p))?;
+        let path = teach::learn(&tl, Settings::load().lyrics_online)?;
+        println!("{}", std::fs::read_to_string(&path)?);
+        println!("saved {}", path.display());
+        return Ok(());
+    }
+    // `--lyrics track.mp3`: find the track's lyrics (tags, then LRCLIB),
+    // place them on the file and print the lines with their bars.
+    // `--stutters track.mp3`: the stutter detector's per-beat score.
+    if let Some(p) = arg_value(&args, "--stutters") {
+        let song = song::load(std::path::Path::new(&p))?;
+        let time_of = |b: f64| timeline::grid_time(song.bpm, song.first_beat, &song.beat_times, b);
+        let beats = timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration);
+        let c = ai::stutter_curve(&song, &time_of, beats);
+        let mut v: Vec<f32> = c.iter().map(|x| x.1).filter(|&x| x > 0.0).collect();
+        v.sort_by(|a, b| a.total_cmp(b));
+        let med = v.get(v.len() / 2).copied().unwrap_or(0.0);
+        let p90 = v.get(v.len() * 9 / 10).copied().unwrap_or(0.0);
+        println!("median {med:.2} p90 {p90:.2}");
+        for (b, sc, div) in &c {
+            let t = time_of(*b);
+            let bar = "#".repeat(((sc / med.max(1e-3) - 1.0).max(0.0) * 20.0) as usize);
+            println!("{t:7.2}s beat {b:5.0} x{div:<2} {sc:5.2} {bar}");
+        }
+        return Ok(());
+    }
+    if let Some(p) = arg_value(&args, "--lyrics") {
+        return lyrics_test(std::path::Path::new(&p));
+    }
     // `--beats track.mp3`: compare the autocorrelation grid with Beat This!
     // (downloads the model on first use) and time the inference.
     if let Some(p) = arg_value(&args, "--beats") {
@@ -4489,4 +4708,44 @@ fn remote_scene_controls(s: &config::Settings, on_air: &str) -> (String, Vec<ser
         return (config::titleize(on_air), rows);
     }
     (String::new(), Vec::new())
+}
+
+/// `--lyrics <track>`: what the AI show builder would get for this song.
+fn lyrics_test(path: &std::path::Path) -> Result<()> {
+    let meta = lyrics::track_meta(path);
+    println!("track: {} - {} [{}] {:.1} s", meta.artist, meta.title, meta.album, meta.duration);
+    let song = song::load(path)?;
+    let (env, fps) = ai::vocal_curve(&song);
+    let t0 = std::time::Instant::now();
+    let Some(ly) = lyrics::for_song(path, &env, fps, true)? else {
+        println!("no lyrics found");
+        return Ok(());
+    };
+    println!(
+        "source: {}  instrumental: {}  placed: {}  offset: {:+.2} s  prominence: {:.1}  ({} lines, {:.0} ms)",
+        ly.source,
+        ly.instrumental,
+        ly.placed,
+        ly.offset_s,
+        ly.fit,
+        ly.lines.len(),
+        t0.elapsed().as_secs_f64() * 1000.0
+    );
+    let bar = |t: f64| timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, t) / 4.0;
+    // The fine timing after it's applied: should be about 0 (`lyrics::refine`).
+    if !ly.lines.is_empty() {
+        println!("left over after the fine timing: {:?} s", lyrics::refine(&ly.lines, &env, fps, 0.0, 0.0));
+    }
+    if ly.lines.is_empty() {
+        println!("{}", ly.plain);
+    }
+    for l in &ly.lines {
+        let words: Vec<String> = l
+            .words
+            .iter()
+            .map(|w| format!("{}@{:.2}{}", w.text, w.t, if w.timed { "" } else { "~" }))
+            .collect();
+        println!("{:7.2}-{:7.2}  bar {:6.2}  {:<40}  {}", l.t0, l.t1, bar(l.t0), l.text, words.join(" "));
+    }
+    Ok(())
 }

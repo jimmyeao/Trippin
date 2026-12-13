@@ -107,6 +107,87 @@ pub struct Uniforms {
     pub post4: [f32; 4],
 }
 
+
+/// GPU pieces of the scene-change transition (trans.wgsl): group(1) holds
+/// the old scene's snapped frame and a small uniform (kind, progress, seed).
+struct TransRes {
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    buf: wgpu::Buffer,
+    tex: Option<wgpu::Texture>,
+    bg: Option<wgpu::BindGroup>,
+}
+
+impl TransRes {
+    fn new(device: &wgpu::Device, frame: &wgpu::BindGroupLayout) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("trans"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("trans"),
+            bind_group_layouts: &[Some(frame), Some(&layout)],
+            immediate_size: 0,
+        });
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("trans uniforms"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { layout, pipeline_layout, buf, tex: None, bg: None }
+    }
+
+    /// A snapshot texture the size of `src` (made on first use and after a
+    /// resize).
+    fn ensure(&mut self, device: &wgpu::Device, src: &wgpu::Texture) {
+        if self.tex.as_ref().is_some_and(|t| t.size() == src.size()) {
+            return;
+        }
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("trans snapshot"),
+            size: src.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: src.format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        self.bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("trans"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: self.buf.as_entire_binding() },
+            ],
+        }));
+        self.tex = Some(tex);
+    }
+}
+
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Kind {
     #[default]
@@ -122,6 +203,9 @@ enum Kind {
     Echo,
     /// The lens light pass (lens.wgsl) into the bloom chain's post target.
     Lens,
+    /// A scene-change transition (trans.wgsl): the old scene's last frame
+    /// animated out over the new scene, in the scene target.
+    Trans,
     /// The logo's Disintegrate particles: overlay.wgsl's `vs_logo` /
     /// `fs_logo`, added over the finished frame in the present pass.
     LogoParticles,
@@ -489,6 +573,14 @@ pub struct Renderer {
     echo: f32,
     /// Echo ran last frame (its pair holds a live echo).
     echo_live: bool,
+    /// Scene-change transitions (trans.wgsl): the old scene's last frame,
+    /// snapped on the cut, animated out over the new one.
+    trans: Scene,
+    trans_res: TransRes,
+    /// A transition asked for (kind, seconds), started on the next frame.
+    trans_want: Option<(u32, f32)>,
+    /// The transition running: kind, start (u.time), seconds, seed.
+    trans_run: Option<(u32, f32, f32, f32)>,
     /// The lens light pass (lens.wgsl): reads the bloom chain, writes its
     /// post target. `lens_bgs` bind the chain (not the post) at 7.
     lens_pass: Scene,
@@ -1019,6 +1111,8 @@ impl Renderer {
         let echo_path = shader_dir.join("echo.wgsl");
         let lens_path = shader_dir.join("lens.wgsl");
         let accent_path = shader_dir.join("accent.wgsl");
+        let trans_path = shader_dir.join("trans.wgsl");
+        let trans_res = TransRes::new(&device, &layout);
         let present_path = shader_dir.join("present.wgsl");
         let dancer_path = shader_dir.join("dancer.wgsl");
         let text_path = shader_dir.join("text.wgsl");
@@ -1085,6 +1179,15 @@ impl Renderer {
             echo_cur: 0,
             echo: 0.0,
             echo_live: false,
+            trans: Scene {
+                kind: Kind::Trans,
+                name: "trans".into(),
+                path: trans_path,
+                ..Default::default()
+            },
+            trans_res,
+            trans_want: None,
+            trans_run: None,
             lens_pass: Scene {
                 kind: Kind::Lens,
                 name: "lens".into(),
@@ -1587,9 +1690,21 @@ impl Renderer {
         self.post4 = post;
     }
 
+    /// Start a scene-change transition on the next frame (the scene index
+    /// changes that frame): `kind` 1 dissolve, 2 zoom through, 3 whip pan;
+    /// over `secs` seconds. The old scene's last frame is what moves.
+    pub fn start_transition(&mut self, kind: u32, secs: f32) {
+        self.trans_want = (kind > 0 && secs > 0.01).then_some((kind, secs));
+    }
+
     /// The scene leaves its own trails (reads `prev()`).
     pub fn scene_feedback(&self, i: usize) -> bool {
         self.scenes.get(i).is_some_and(|s| s.feedback)
+    }
+
+    /// The accent overlay called `name`, if loaded.
+    pub fn accent_index(&self, name: &str) -> Option<usize> {
+        self.accents.iter().position(|s| s.name == name)
     }
 
     /// How many accent overlays loaded (`shaders/accents/`).
@@ -1604,8 +1719,12 @@ impl Renderer {
     }
 
     pub fn scene_no_dancer(&self, i: usize) -> bool {
+        // Video footage has its own people and motion: a silhouette dancer
+        // over it read as a mistake (owner).
         self.scenes.get(i).is_some_and(|s| {
-            s.no_dancer || crate::styles::catalog().tags.has(&s.name, "character")
+            s.no_dancer
+                || s.name.starts_with("video_")
+                || crate::styles::catalog().tags.has(&s.name, "character")
         })
     }
 
@@ -1668,6 +1787,7 @@ impl Renderer {
         let mut particles = std::mem::take(&mut self.particles);
         let mut accent_mix = std::mem::take(&mut self.accent_mix);
         let mut echo_pass = std::mem::take(&mut self.echo_pass);
+        let mut trans = std::mem::take(&mut self.trans);
         let mut lens_pass = std::mem::take(&mut self.lens_pass);
         let mut text = std::mem::take(&mut self.text);
         let mut overlay = std::mem::take(&mut self.overlay);
@@ -1682,6 +1802,7 @@ impl Renderer {
                 &mut particles,
                 &mut accent_mix,
                 &mut echo_pass,
+                &mut trans,
                 &mut lens_pass,
                 &mut text,
                 &mut overlay,
@@ -1806,6 +1927,7 @@ impl Renderer {
         self.particles = particles;
         self.accent_mix = accent_mix;
         self.echo_pass = echo_pass;
+        self.trans = trans;
         self.lens_pass = lens_pass;
         self.text = text;
         self.overlay = overlay;
@@ -1843,6 +1965,11 @@ impl Renderer {
             Kind::Particles | Kind::LogoParticles => unreachable!(),
             Kind::AccentMix => (SCENE_FORMAT, &self.pipeline_layout, Some(ADD_BLEND)),
             Kind::Echo | Kind::Lens => (SCENE_FORMAT, &self.pipeline_layout, None),
+            Kind::Trans => (
+                SCENE_FORMAT,
+                &self.trans_res.pipeline_layout,
+                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            ),
             Kind::Scene => (SCENE_FORMAT, &self.pipeline_layout, None),
             Kind::Present => (self.config.format, &self.pipeline_layout, None),
             Kind::Dancer => (
@@ -2200,6 +2327,30 @@ impl Renderer {
         let next = 1 - prev;
         let mut enc = self.device.create_command_encoder(&Default::default());
 
+        // A transition: snap the old scene's last frame (still in the
+        // previous target) before the new scene draws over it.
+        if let Some((kind, secs)) = self.trans_want.take() {
+            if !self.transparent && self.trans.pipeline.is_some() {
+                let src = &self.targets[prev];
+                self.trans_res.ensure(&self.device, src);
+                if let Some(tex) = self.trans_res.tex.as_ref() {
+                    enc.copy_texture_to_texture(src.as_image_copy(), tex.as_image_copy(), src.size());
+                    let seed = (self.frame % 97) as f32 / 97.0;
+                    self.trans_run = Some((kind, u.time, secs, seed));
+                }
+            }
+        }
+        let trans_now = self.trans_run.and_then(|(kind, t0, secs, seed)| {
+            let p = ((u.time - t0) / secs).clamp(0.0, 1.0);
+            (p < 1.0 && u.time >= t0).then_some([kind as f32, p, seed, 0.0])
+        });
+        if trans_now.is_none() {
+            self.trans_run = None;
+        }
+        if let Some(v) = trans_now {
+            self.queue.write_buffer(&self.trans_res.buf, 0, bytemuck::cast_slice(&v));
+        }
+
         // Accent layer: its scene into its own feedback pair first. A new
         // accent starts from black (the last one's trails would ghost in).
         if let Some((ai, _)) = acc {
@@ -2306,6 +2457,14 @@ impl Renderer {
                     pass.set_bind_group(1, b.draw_group(), &[]);
                     pass.draw(0..3, 0..*n);
                 }
+            }
+            // A transition: the old scene's last frame moving out over it.
+            if let (Some(_), Some(tp), Some(tbg), false) =
+                (trans_now, self.trans.pipeline.as_ref(), self.trans_res.bg.as_ref(), self.transparent)
+            {
+                pass.set_pipeline(tp);
+                pass.set_bind_group(1, tbg, &[]);
+                pass.draw(0..3, 0..1);
             }
             // The accent's newest frame, added under the dancer.
             if let (Some(_), Some(mix)) = (acc, self.accent_mix.pipeline.as_ref()) {

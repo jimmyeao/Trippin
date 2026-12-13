@@ -1,0 +1,22 @@
+{
+  "video_club_decks": {
+    "see": "DJ hands on mixer and jog wheel, booth",
+    "mood": "DJ culture, focused, cool",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_lasertunnel": {
+    "see": "tunnel of green lasers over a crowd",
+    "mood": "euphoric, trance, peak",
+    "colour": "green lasers, palette tint"
+  },
+  "video_club_ledwall": {
+    "see": "DJ in front of a giant LED wall, crowd silhouettes",
+    "mood": "headline set, big moment",
+    "colour": "palette-tinted footage"
+  },
+  "video_club_speaker": {
+    "see": "water jumping on a speaker cone, bass",
+    "mood": "bass, physical, playful",
+    "colour": "palette-tinted footage"
+  }
+}

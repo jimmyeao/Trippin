@@ -364,7 +364,7 @@ dancer, as they are on screen right now. One tap recalls it.
   `gyro_core` (nested neon rings around a molten core), `wire_terrain`
   (a neon wireframe terrain flyover), `crystal_cave` (a jewelled cavern
   flythrough), `canyon_run` (sprinting through a winding lit canyon),
-  `bubble_room` (a room of floating orbs bobbing on the beat), `lattice`
+  `lattice`
   (an infinite
   glowing cube lattice), `arch_run` (a cathedral vault of arches) and
   `torus_dance` (a band-lit torus knot spinning centre-screen).
@@ -422,7 +422,7 @@ dancer, as they are on screen right now. One tap recalls it.
 - **Organic / atmospheric:** `nebula` (billowing deep-space gas),
   `caustics` (pool-light shimmer), `sunset_waves` (a retro sea under a
   striped sun, sea on the bottom third), `lightning`
-  (forked strikes that re-fire on onsets), `confetti` (tumbling bursts),
+  (forked strikes that re-fire on onsets),
   `ember_rise` (embers climbing off a fire pit), `fire_wall` (a rising wall
   of flame), `aurora_wave` (northern-light curtains overhead),
   `spiral_galaxy`, `tide_lines` (rolling light swells)
@@ -494,7 +494,6 @@ and AI-generated backdrops:
   the water.
 - `unity_chrome`: liquid-metal blobs in a softbox studio.
 - `unity_kaleido`: glass shards in a mirror chamber.
-- `unity_confetti`: cannons firing paper confetti that flutters down.
 - `unity_rain`: raindrops running down a window over a blurred neon street.
 - `unity_synthwave`: a neon terrain, sun and road.
 - `unity_neon_portals`: neon tube archways mirrored in a wet floor.
@@ -953,6 +952,15 @@ the connection status and the track it sees locally. Build it with
   the dots swell with the mids, the tape frays with the highs. With no
   image set it uses the Trippin logo.
 - **Ticker**: a message scrolling along the bottom.
+- **Lyrics** (Stream page, under the now-playing card; off by default): the
+  playing track's choruses, or every line, go up on screen as they're sung,
+  outside timeline shows. Trippin looks the artist and title up on LRCLIB
+  (**Look up online**, next to it). Spotify, browsers and Apple Music report
+  where they are in the track, so their lyrics land exactly. DJ software
+  doesn't, so Trippin places the lyrics by matching the singing it hears:
+  it needs about half a minute of the track and shows nothing until two
+  matches agree. Loops, cue jumps and big pitch changes lose it until it
+  matches again.
 
 The branding, the ticker and the now-playing card are drawn by the renderer,
 so Spout and NDI carry them, and so do recorded clips.
@@ -1045,7 +1053,17 @@ boundaries and cue transitions land on the "one", not just on beats.
   a fill leading into a new section or drop always gets a hit (never a
   strobe on tunnel/flight scenes — those stutter), a track with no text gets
   its title hit word by word on the first drop, and `void` only ever plays a
-  song out. With
+  song out. Pacing is planned per section and enforced: intros and
+  breakdowns hold a scene, grooves change every 2-4 bars, builds accelerate
+  (cuts 8, 4, 2 and 1 beats before the drop, with the scenes speeding up),
+  and drops and peaks cut at least every 2 bars between scenes of one
+  family. Scene changes can **dissolve**, **zoom** through the old scene,
+  **whip** pan or **flash**; builds can add **echo** trails and **drive**
+  (scene speed-up), and grooves an **accent** overlay. These are timeline
+  cues too ("transitions & builds" in the editor library). While words are
+  on screen, the show keeps out of their way: no cuts, fx, strobes, echo or
+  accent under them (they wait until the words are gone), and a soft dark
+  band sits behind the text. With
   Anthropic, **Look up each track online first** (Settings, on by default)
   lets the model web-search each track's genre, mood and hook words before
   planning — up to 4 searches per build. BYOAI: Anthropic,

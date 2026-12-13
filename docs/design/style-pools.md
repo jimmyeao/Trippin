@@ -6,7 +6,7 @@ Generated from `shaders/scene_tags.json` and `shaders/styles.json` on 2026-10-05
 
 Fast, bright and electric: lasers, tunnels and light walls. Cuts on every phrase and drop.
 
-**Pool:** barcode, bass_blocks, beam_sweep, block_tunnel, bounce, bubble_room, chevrons, confetti, data_fall, dot_field, dot_wave, echo_rings, eq_bars, fire_wall, flare_ring, fractal_flight, glitch_grid, grid_flash, gyroid_drift, hypno, julia_portal, kaleido, kifs_cathedral, laser_fan, laser_show, lattice, led_chase, led_wall, levels, light_trails, metaballs, neon_coaster, neon_portals, pinwheel, pixel_fall, plasma, portal_zoom, prism_field, pulse_grid, rave_hall, ribbons, ring_runner, rings, shockwaves, sparks, stage_rig, stardrive, stripes_flow, strobe_bars, sun_rays, sunburst, tunnel, *unity_assembly*, *unity_basscore*, *unity_coaster*, *unity_dj_battle*, *unity_djbot*, *unity_fountain*, *unity_lattice*, *unity_ledwall*, *unity_lightstorm*, *unity_pillars*, *unity_prism*, *unity_robot_band*, *unity_robot_club*, *unity_robot_rave*, *unity_stage*, *unity_tunnel*, *unity_warp*, voronoi_pulse, vortex, vu, warp_grid
+**Pool:** barcode, bass_blocks, beam_sweep, block_tunnel, bounce, chevrons, data_fall, dot_field, dot_wave, echo_rings, eq_bars, fire_wall, flare_ring, fractal_flight, glitch_grid, grid_flash, gyroid_drift, hypno, julia_portal, kaleido, kifs_cathedral, laser_fan, laser_show, lattice, led_chase, led_wall, levels, light_trails, metaballs, neon_coaster, neon_portals, pinwheel, pixel_fall, plasma, portal_zoom, prism_field, pulse_grid, rave_hall, ribbons, ring_runner, rings, shockwaves, sparks, stage_rig, stardrive, stripes_flow, strobe_bars, sun_rays, sunburst, tunnel, *unity_assembly*, *unity_basscore*, *unity_coaster*, *unity_dj_battle*, *unity_djbot*, *unity_fountain*, *unity_lattice*, *unity_ledwall*, *unity_lightstorm*, *unity_pillars*, *unity_prism*, *unity_robot_band*, *unity_robot_club*, *unity_robot_rave*, *unity_stage*, *unity_tunnel*, *unity_warp*, voronoi_pulse, vortex, vu, warp_grid
 
 **Calm (breakdown) scenes (32):** aurora, aurora_veil, aurora_wave, bokeh_lights, caustics, chrome_bloom, chrome_ferro, chrome_spheres, crystal_cave, flow_field, fluid, glacier_cave, glass_monoliths, gyro_core, infinity_room, ink, morph_sculpture, nebula, orbit_night, polar_bloom, ripple, salt_flats, silk_flow, spiral_galaxy, tide_lines, torus_dance, *unity_aurora*, *unity_eclipse*, *unity_galaxy*, *unity_nebula*, *unity_sculpture*, *unity_tidal_cathedral*
 
@@ -22,7 +22,7 @@ Dark, hypnotic and architectural: tunnels, grids, city and geometry, with colour
 
 Colourful and friendly: bright scenes, warm light and stage rigs, never dark or cold.
 
-**Pool:** bounce, bubble_room, canyon_run, clouds, confetti, desert_highway, dot_wave, dunes, fire_mandala, fire_wall, flare_ring, flow_field, fluid, highlands, kaleido, metaballs, pinwheel, plasma, ribbons, silk_flow, stripes_flow, sunburst, sunset_waves, *unity_flow*, *unity_fountain*, *unity_highlands*, voronoi_pulse
+**Pool:** bounce, canyon_run, clouds, desert_highway, dot_wave, dunes, fire_mandala, fire_wall, flare_ring, flow_field, fluid, highlands, kaleido, metaballs, pinwheel, plasma, ribbons, silk_flow, stripes_flow, sunburst, sunset_waves, *unity_flow*, *unity_fountain*, *unity_highlands*, voronoi_pulse
 
 **Calm (breakdown) scenes (11):** aurora, aurora_wave, caustics, clouds, dunes, flow_field, fluid, ripple, salt_flats, silk_flow, *unity_aurora*
 
@@ -54,6 +54,6 @@ Slow and soft: aurora, water, galaxies and flowing forms. Long scenes, no flashe
 
 Everything friendly: bright, warm and festive, with the seasonal scenes in rotation. Safe for mixed crowds.
 
-**Pool:** beam_sweep, bounce, bubble_room, canyon_run, christmas, clouds, confetti, desert_highway, dot_wave, dunes, fire_mandala, fire_wall, fireworks, flare_ring, highlands, kaleido, laser_fan, laser_show, led_chase, metaballs, rave_hall, ribbons, sparks, stage_rig, stripes_flow, strobe_bars, sunburst, *unity_assembly*, *unity_basscore*, *unity_dj_battle*, *unity_djbot*, *unity_fountain*, *unity_highlands*, *unity_lightstorm*, *unity_pillars*, *unity_prism*, *unity_robot_band*, *unity_robot_club*, *unity_robot_rave*, *unity_stage*, voronoi_pulse
+**Pool:** beam_sweep, bounce, canyon_run, christmas, clouds, desert_highway, dot_wave, dunes, fire_mandala, fire_wall, fireworks, flare_ring, highlands, kaleido, laser_fan, laser_show, led_chase, metaballs, rave_hall, ribbons, sparks, stage_rig, stripes_flow, strobe_bars, sunburst, *unity_assembly*, *unity_basscore*, *unity_dj_battle*, *unity_djbot*, *unity_fountain*, *unity_highlands*, *unity_lightstorm*, *unity_pillars*, *unity_prism*, *unity_robot_band*, *unity_robot_club*, *unity_robot_rave*, *unity_stage*, voronoi_pulse
 
 **Calm (breakdown) scenes (15):** aurora, aurora_wave, caustics, clouds, dunes, flow_field, fluid, nebula, ripple, salt_flats, silk_flow, spiral_galaxy, *unity_aurora*, *unity_galaxy*, *unity_nebula*

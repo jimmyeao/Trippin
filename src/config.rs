@@ -389,6 +389,13 @@ pub enum Fx {
 }
 
 impl Fx {
+    /// Bends or breaks up the picture (everything but Off and the
+    /// anamorphic streaks). Never over video footage (`video_*` scenes):
+    /// the owner's rule.
+    pub fn distorts(self) -> bool {
+        !matches!(self, Fx::Off | Fx::Anamorphic)
+    }
+
     pub const ALL: [Fx; 14] = [
         Fx::Off,
         Fx::MirrorX,
@@ -551,6 +558,33 @@ impl Finish {
         )
     }
 
+    /// Named finishes for the timeline library and the AI builder.
+    pub const PRESETS: [(&'static str, Finish); 7] = [
+        ("clean", Finish { glare: 0.0, flare: 0.0, rays: 0.0, dispersion: 0.0, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+        ("cinematic", Finish { glare: 0.25, flare: 0.3, rays: 0.0, dispersion: 0.15, film: 0.45, leaks: 0.0, glitch: 0.0 }),
+        ("dreamy", Finish { glare: 0.45, flare: 0.2, rays: 0.25, dispersion: 0.2, film: 0.0, leaks: 0.35, glitch: 0.0 }),
+        ("club lights", Finish { glare: 0.5, flare: 0.15, rays: 0.55, dispersion: 0.0, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+        ("old film", Finish { glare: 0.1, flare: 0.0, rays: 0.0, dispersion: 0.0, film: 0.85, leaks: 0.55, glitch: 0.0 }),
+        ("glitch", Finish { glare: 0.0, flare: 0.0, rays: 0.0, dispersion: 0.55, film: 0.0, leaks: 0.0, glitch: 0.7 }),
+        ("starburst", Finish { glare: 0.85, flare: 0.5, rays: 0.4, dispersion: 0.1, film: 0.0, leaks: 0.0, glitch: 0.0 }),
+    ];
+
+    pub fn preset(name: &str) -> Option<Finish> {
+        Self::PRESETS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, f)| *f)
+    }
+
+    /// The preset this is, else its non-zero values ("glare 0.4, film 0.3").
+    pub fn describe(&self) -> String {
+        if let Some((n, _)) = Self::PRESETS.iter().find(|(_, f)| f == self) {
+            return (*n).to_string();
+        }
+        let v: Vec<String> = (0..Self::KEYS.len())
+            .filter(|&k| self.get(k) > 0.005)
+            .map(|k| format!("{} {:.2}", Self::KEYS[k], self.get(k)))
+            .collect();
+        if v.is_empty() { "clean".into() } else { v.join(", ") }
+    }
+
     /// Each value eased from `a` to `b` by `e` (0..1).
     pub fn lerp(a: &Finish, b: &Finish, e: f32) -> Finish {
         let mut o = Finish::default();
@@ -674,6 +708,12 @@ pub struct Settings {
     /// Let the model look each track up online (Anthropic web search)
     /// before planning — genre, mood, hook words.
     pub ai_web_search: bool,
+    /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
+    /// none: artist, title, album and length are sent (lyrics.rs).
+    pub lyrics_online: bool,
+    /// Lyrics on screen in live shows (no timeline): off, choruses, or
+    /// every line (`livelyrics.rs`).
+    pub live_lyrics: crate::livelyrics::LiveLyricsMode,
     /// Neural beat/downbeat tracking (Beat This!) for song grids — the
     /// model downloads on first use.
     pub beat_model: bool,
@@ -878,6 +918,8 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_key: String::new(),
             ai_web_search: true,
+            lyrics_online: true,
+            live_lyrics: Default::default(),
             beat_model: true,
             unity_link: false,
             disabled_packs: Vec::new(),

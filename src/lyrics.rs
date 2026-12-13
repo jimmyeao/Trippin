@@ -1,0 +1,907 @@
+//! Lyrics for timeline songs: where the words come from, and when they're
+//! sung in *this* file.
+//!
+//! Sources, in order:
+//! 1. The file's own tags (`lofty`: ID3 USLT, Vorbis/FLAC `LYRICS`, MP4
+//!    `©lyr`). Plain text, or LRC when the tagger stored timestamps.
+//! 2. LRCLIB (lrclib.net, free, no key; only artist, title, album and
+//!    length are sent), when `Settings::lyrics_online` is on. Its
+//!    `lyricsfile` carries per-word timings for many tracks; otherwise
+//!    `syncedLyrics` (LRC, per line); otherwise plain text (no timing).
+//!
+//! Answers (found or not) are cached per track in `<data dir>/lyrics`, so a
+//! show rebuild never asks twice; a miss is retried after a week.
+//!
+//! LRC times are for the released recording. A club mix or DJ edit with a
+//! longer intro puts every line later in the file, so `align` slides the
+//! lyrics against the file's own vocal envelope (`ai::vocal_curve`) and
+//! keeps the offset only when the fit is clearly better than none.
+//!
+//! Words without their own times are spread over their line by syllables
+//! (`fill_words`): close enough to land a word near its beat.
+
+use anyhow::{Result, anyhow};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// One sung word: its text and when it starts (seconds in the file).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Word {
+    pub text: String,
+    pub t: f64,
+    /// The time came from the source (true) or was estimated (false).
+    #[serde(default)]
+    pub timed: bool,
+}
+
+/// One lyric line: when it's sung (seconds in the file) and its words.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    pub t0: f64,
+    pub t1: f64,
+    pub text: String,
+    pub words: Vec<Word>,
+}
+
+/// The lyrics of one track, placed on its file.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Lyrics {
+    /// Where they came from and how finely timed: "tags (lines)",
+    /// "tags (text)", "lrclib (words)", "lrclib (lines)", "lrclib (text)".
+    pub source: String,
+    /// Lines with times (empty when only plain text is known).
+    pub lines: Vec<Line>,
+    /// The words as text, for the AI's reading of mood and themes even
+    /// when nothing is timed.
+    pub plain: String,
+    /// The source says it's an instrumental.
+    pub instrumental: bool,
+    /// Seconds added to the source's times to fit this file (`align`).
+    pub offset_s: f64,
+    /// How far the chosen offset's score stands out from all the others
+    /// (standard deviations over their median; `align`).
+    pub fit: f32,
+    /// The times fit this file: the source matched its length, or `align`
+    /// found a clear offset. False: the words are for meaning only (a remix
+    /// or edit that couldn't be placed) until the user lines them up.
+    pub placed: bool,
+}
+
+impl Lyrics {
+    pub fn timed(&self) -> bool {
+        !self.lines.is_empty()
+    }
+}
+
+/// What a file says about itself.
+#[derive(Clone, Debug, Default)]
+pub struct TrackMeta {
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub duration: f64,
+    /// Lyrics stored in the tags, if any.
+    pub tag_lyrics: Option<String>,
+}
+
+/// Artist, title, album, length and any lyrics from the tags; artist and
+/// title fall back to an "Artist - Title" file name.
+pub fn track_meta(path: &Path) -> TrackMeta {
+    use lofty::file::{AudioFile, TaggedFileExt};
+    use lofty::tag::{Accessor, ItemKey};
+    let mut m = TrackMeta::default();
+    if let Ok(tf) = lofty::read_from_path(path) {
+        m.duration = tf.properties().duration().as_secs_f64();
+        if let Some(tag) = tf.primary_tag().or_else(|| tf.first_tag()) {
+            m.artist = tag.artist().map(|s| s.to_string()).unwrap_or_default();
+            m.title = tag.title().map(|s| s.to_string()).unwrap_or_default();
+            m.album = tag.album().map(|s| s.to_string()).unwrap_or_default();
+            m.tag_lyrics = tag
+                .get_string(&ItemKey::Lyrics)
+                .map(str::to_string)
+                .filter(|s| !s.trim().is_empty());
+        }
+    }
+    if m.artist.is_empty() || m.title.is_empty() {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        // "03 Artist - Title (Extended Mix)" -> artist, title.
+        let stem = stem.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ' || c == '-');
+        if let Some((a, t)) = stem.split_once(" - ") {
+            if m.artist.is_empty() {
+                m.artist = a.trim().to_string();
+            }
+            if m.title.is_empty() {
+                m.title = t.trim().to_string();
+            }
+        }
+    }
+    m
+}
+
+/// A title as databases know it: mix names and features dropped
+/// ("One More Time (Extended Mix) [feat. X]" -> "One More Time").
+pub fn base_title(t: &str) -> String {
+    let t = t.split(['(', '[']).next().unwrap_or(t);
+    let lower = t.to_lowercase();
+    let cut = [" feat.", " feat ", " ft.", " ft "]
+        .iter()
+        .filter_map(|k| lower.find(k))
+        .min()
+        .unwrap_or(t.len());
+    t[..cut].trim().to_string()
+}
+
+// ---- parsing ---------------------------------------------------------------
+
+/// `mm:ss.xx` (or `mm:ss`, `h:mm:ss.xx`) -> seconds.
+fn stamp(s: &str) -> Option<f64> {
+    let mut secs = 0.0;
+    for part in s.trim().split(':') {
+        secs = secs * 60.0 + part.trim().parse::<f64>().ok()?;
+    }
+    Some(secs)
+}
+
+/// LRC: `[mm:ss.xx]` line tags (several per line repeat it), with optional
+/// enhanced `<mm:ss.xx>` word tags. Metadata tags (`[ar:..]`) and empty
+/// lines are skipped; a line ends where the next begins (at most 8 s).
+pub fn parse_lrc(text: &str) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut offset = 0.0;
+    for raw in text.lines() {
+        let mut rest = raw.trim();
+        let mut times = Vec::new();
+        while let Some(r) = rest.strip_prefix('[') {
+            let Some(end) = r.find(']') else { break };
+            let tag = &r[..end];
+            if let Some(o) = tag.strip_prefix("offset:") {
+                // LRC offset is in ms, positive = lyrics earlier.
+                offset = -o.trim().parse::<f64>().unwrap_or(0.0) / 1000.0;
+            } else if let Some(t) = stamp(tag) {
+                times.push(t);
+            }
+            rest = r[end + 1..].trim_start();
+        }
+        if times.is_empty() {
+            continue;
+        }
+        // Enhanced LRC word tags.
+        let mut words = Vec::new();
+        let mut plain = String::new();
+        if rest.contains('<') {
+            let mut s = rest;
+            while let Some(i) = s.find('<') {
+                let before = &s[..i];
+                if !before.trim().is_empty() {
+                    if let Some(w) = words.last_mut() {
+                        let w: &mut Word = w;
+                        w.text.push_str(before);
+                    }
+                }
+                plain.push_str(before);
+                let Some(j) = s[i..].find('>') else { break };
+                let t = stamp(&s[i + 1..i + j]);
+                s = &s[i + j + 1..];
+                let next = s.find('<').unwrap_or(s.len());
+                let w = &s[..next];
+                if let (Some(t), false) = (t, w.trim().is_empty()) {
+                    words.push(Word { text: w.trim().to_string(), t, timed: true });
+                }
+                plain.push_str(w);
+                s = &s[next..];
+            }
+        } else {
+            plain = rest.to_string();
+        }
+        let text = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        for t in times {
+            out.push(Line {
+                t0: t + offset,
+                t1: t + offset,
+                text: text.clone(),
+                words: words.iter().map(|w| Word { t: w.t + offset, ..w.clone() }).collect(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.t0.total_cmp(&b.t0));
+    // A line lasts until the next starts; blank lines were pauses.
+    for i in 0..out.len() {
+        let next = out.get(i + 1).map_or(out[i].t0 + 4.0, |n| n.t0);
+        out[i].t1 = next.min(out[i].t0 + 8.0);
+    }
+    out.retain(|l| !l.text.is_empty());
+    out
+}
+
+/// LRCLIB's `lyricsfile` (YAML: `lines:` of `text`, `start_ms`, `end_ms`,
+/// `words:` of `text`, `start_ms`). A tiny reader for exactly that shape,
+/// so the app needs no YAML crate.
+pub fn parse_lyricsfile(text: &str) -> Vec<Line> {
+    fn val(s: &str) -> String {
+        let s = s.trim();
+        if let Some(q) = s.strip_prefix('\'').and_then(|q| q.strip_suffix('\'')) {
+            return q.replace("''", "'");
+        }
+        if let Some(q) = s.strip_prefix('"').and_then(|q| q.strip_suffix('"')) {
+            return q.replace("\\\"", "\"");
+        }
+        s.to_string()
+    }
+    fn apply_line(l: &mut Line, key: &str, v: &str) {
+        match key {
+            "text" => l.text = val(v),
+            "start_ms" => l.t0 = val(v).parse::<f64>().unwrap_or(0.0) / 1000.0,
+            "end_ms" => l.t1 = val(v).parse::<f64>().unwrap_or(0.0) / 1000.0,
+            _ => {}
+        }
+    }
+    fn apply_word(w: &mut Word, key: &str, v: &str) {
+        match key {
+            "text" => w.text = val(v).trim().to_string(),
+            "start_ms" => w.t = val(v).parse::<f64>().unwrap_or(0.0) / 1000.0,
+            _ => {}
+        }
+    }
+    let mut out: Vec<Line> = Vec::new();
+    let mut in_lines = false;
+    let mut in_words = false;
+    // The indent of the line items and of the word items (whatever the
+    // emitter chose).
+    let mut line_ind: Option<usize> = None;
+    let mut word_ind: Option<usize> = None;
+    for raw in text.lines() {
+        let indent = raw.len() - raw.trim_start().len();
+        let l = raw.trim();
+        if l.is_empty() {
+            continue;
+        }
+        let is_item = l.starts_with("- ");
+        if indent == 0 && !is_item {
+            // A top-level key: only `lines:` is ours.
+            in_lines = l == "lines:";
+            in_words = false;
+            line_ind = None;
+            continue;
+        }
+        if !in_lines {
+            continue;
+        }
+        let body = if is_item { &l[2..] } else { l };
+        let Some((key, v)) = body.split_once(':') else { continue };
+        let key = key.trim();
+        if is_item && line_ind.is_none_or(|li| li == indent) {
+            line_ind = Some(indent);
+            in_words = false;
+            word_ind = None;
+            out.push(Line { t0: 0.0, t1: 0.0, text: String::new(), words: Vec::new() });
+            apply_line(out.last_mut().unwrap(), key, v);
+            continue;
+        }
+        let Some(line) = out.last_mut() else { continue };
+        if is_item && in_words {
+            word_ind = Some(indent);
+            let mut w = Word { text: String::new(), t: line.t0, timed: true };
+            apply_word(&mut w, key, v);
+            line.words.push(w);
+            continue;
+        }
+        if in_words && word_ind.is_some_and(|wi| indent > wi) {
+            if let Some(w) = line.words.last_mut() {
+                apply_word(w, key, v);
+            }
+            continue;
+        }
+        if key == "words" {
+            in_words = true;
+            continue;
+        }
+        apply_line(line, key, v);
+    }
+    out.retain(|l| !l.text.trim().is_empty());
+    for l in &mut out {
+        l.words.retain(|w| !w.text.is_empty());
+        if l.t1 <= l.t0 {
+            l.t1 = l.words.last().map_or(l.t0 + 2.0, |w| w.t + 0.5);
+        }
+    }
+    out.sort_by(|a, b| a.t0.total_cmp(&b.t0));
+    out
+}
+
+/// Rough syllable count (vowel groups), at least one.
+fn syllables(w: &str) -> usize {
+    let w = w.to_lowercase();
+    let mut n = 0;
+    let mut prev = false;
+    for c in w.chars() {
+        let v = "aeiouy".contains(c);
+        if v && !prev {
+            n += 1;
+        }
+        prev = v;
+    }
+    if w.ends_with('e') && n > 1 {
+        n -= 1;
+    }
+    n.max(1)
+}
+
+/// Lines without word times get them spread over the line by syllables,
+/// sung over at most ~0.32 s a syllable from the line's start (a line held
+/// to the next one's start shouldn't stretch its words over a long pause).
+pub fn fill_words(lines: &mut [Line]) {
+    for l in lines {
+        if !l.words.is_empty() {
+            continue;
+        }
+        let ws: Vec<&str> = l.text.split_whitespace().collect();
+        let syl: Vec<usize> = ws.iter().map(|w| syllables(w)).collect();
+        let total: usize = syl.iter().sum::<usize>().max(1);
+        let span = (l.t1 - l.t0).min(total as f64 * 0.32 + 0.2).max(0.1);
+        let mut acc = 0usize;
+        for (w, s) in ws.iter().zip(&syl) {
+            l.words.push(Word { text: w.to_string(), t: l.t0 + span * acc as f64 / total as f64, timed: false });
+            acc += s;
+        }
+    }
+}
+
+// ---- LRCLIB ----------------------------------------------------------------
+
+/// The parts of an LRCLIB record we use.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Found {
+    #[serde(default)]
+    pub plain: String,
+    #[serde(default)]
+    pub synced: String,
+    #[serde(default)]
+    pub lyricsfile: String,
+    #[serde(default)]
+    pub instrumental: bool,
+    #[serde(default)]
+    pub duration: f64,
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .tls_config(crate::config::tls())
+        // No user details: the app's name and version only.
+        .user_agent(concat!("Trippin/", env!("CARGO_PKG_VERSION")))
+        .http_status_as_error(false)
+        .build()
+        .new_agent()
+}
+
+fn found_of(v: &serde_json::Value) -> Found {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    Found {
+        plain: s("plainLyrics"),
+        synced: s("syncedLyrics"),
+        lyricsfile: s("lyricsfile"),
+        instrumental: v["instrumental"].as_bool().unwrap_or(false),
+        duration: v["duration"].as_f64().unwrap_or(0.0),
+    }
+}
+
+/// Look a track up: the exact record for this length first, then a search
+/// (the nearest length wins, preferring synced lyrics). Ok(None) = not
+/// found; Err = the network failed (not cached, so it's retried).
+pub fn lrclib(artist: &str, title: &str, album: &str, duration: f64) -> Result<Option<Found>> {
+    let a = agent();
+    let title = base_title(title);
+    let mut req = a
+        .get("https://lrclib.net/api/get")
+        .query("artist_name", artist)
+        .query("track_name", &title);
+    if !album.is_empty() {
+        req = req.query("album_name", album);
+    }
+    if duration > 0.0 {
+        req = req.query("duration", format!("{}", duration.round() as i64));
+    }
+    let mut r = req.call().map_err(|e| anyhow!("lrclib: {e}"))?;
+    if r.status() == 200 {
+        let v: serde_json::Value = r.body_mut().read_json()?;
+        return Ok(Some(found_of(&v)));
+    }
+    let mut r = a
+        .get("https://lrclib.net/api/search")
+        .query("artist_name", artist)
+        .query("track_name", &title)
+        .call()
+        .map_err(|e| anyhow!("lrclib search: {e}"))?;
+    if r.status() != 200 {
+        return Ok(None);
+    }
+    let v: serde_json::Value = r.body_mut().read_json()?;
+    let best = v.as_array().and_then(|arr| {
+        arr.iter()
+            .map(found_of)
+            .filter(|f| !f.plain.is_empty() || f.instrumental)
+            .min_by(|x, y| {
+                let k = |f: &Found| {
+                    let d = if duration > 0.0 { (f.duration - duration).abs() } else { 0.0 };
+                    d + if f.synced.is_empty() { 30.0 } else { 0.0 } + if f.lyricsfile.is_empty() { 5.0 } else { 0.0 }
+                };
+                k(x).total_cmp(&k(y))
+            })
+    });
+    Ok(best)
+}
+
+// ---- cache -----------------------------------------------------------------
+
+#[derive(Serialize, Deserialize)]
+struct CacheEntry {
+    /// Unix seconds of the lookup.
+    at: u64,
+    found: Option<Found>,
+}
+
+fn cache_dir() -> PathBuf {
+    crate::config::data_dir().join("lyrics")
+}
+
+fn cache_key(artist: &str, title: &str, duration: f64) -> String {
+    let s = format!("{}|{}|{}", artist.to_lowercase(), base_title(title).to_lowercase(), duration.round() as i64);
+    let h = s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    format!("{h:016x}")
+}
+
+fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// LRCLIB through the cache: a hit is kept for good, a miss for a week.
+pub fn lrclib_cached(artist: &str, title: &str, album: &str, duration: f64) -> Result<Option<Found>> {
+    let path = cache_dir().join(format!("{}.json", cache_key(artist, title, duration)));
+    if let Some(e) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<CacheEntry>(&b).ok()) {
+        if e.found.is_some() || now_s().saturating_sub(e.at) < 7 * 86400 {
+            return Ok(e.found);
+        }
+    }
+    let found = lrclib(artist, title, album, duration)?;
+    let _ = std::fs::create_dir_all(cache_dir());
+    let e = CacheEntry { at: now_s(), found: found.clone() };
+    if let Ok(b) = serde_json::to_vec_pretty(&e) {
+        let _ = std::fs::write(&path, b);
+    }
+    Ok(found)
+}
+
+// ---- alignment ---------------------------------------------------------------
+
+/// Slide the lines along the file's vocal envelope (`env`, `fps` values a
+/// second, roughly 0..1) to fit a file whose length differs from the
+/// source's (an extended mix's longer intro moves vocals later; a radio
+/// edit cuts it). Tried over -30..+240 s. The score is the mean vocal
+/// inside sung lines minus outside them. Returns (offset, prominence,
+/// placed): the best offset is trusted only when it stands well clear of
+/// every other offset (prominence = (best - median) / spread > 4). The
+/// heuristic vocal envelope mostly hears exposed vocals (breakdowns) and
+/// is fooled by synth leads, so a weak, flat score curve means "unknown",
+/// not "offset 0".
+pub fn align(lines: &[Line], env: &[f32], fps: f64) -> (f64, f32, bool) {
+    if lines.is_empty() || env.len() < 16 || fps <= 0.0 {
+        return (0.0, 0.0, false);
+    }
+    // Only shifts that keep every line inside the file.
+    let first = lines.iter().map(|l| l.t0).fold(f64::MAX, f64::min);
+    let last = lines.iter().map(|l| l.t1).fold(0.0f64, f64::max);
+    let file_s = env.len() as f64 / fps;
+    let lo = -(30.0f64.min(first.max(0.0)));
+    let hi = 240.0f64.min(file_s - last.min(file_s));
+    align_in(lines, env, fps, lo, hi, false, 1.0)
+}
+
+/// `align` for audio heard live (`livelyrics.rs`): the envelope starts
+/// when the track came on and ends now, so what lies outside it is
+/// unknown, not silence. Shifts in `lo_s..=hi_s`; at least `min_sung_s`
+/// of sung lines must fall inside the envelope.
+pub fn align_live(lines: &[Line], env: &[f32], fps: f64, lo_s: f64, hi_s: f64, min_sung_s: f64) -> (f64, f32, bool) {
+    if lines.is_empty() || env.len() < 16 || fps <= 0.0 {
+        return (0.0, 0.0, false);
+    }
+    align_in(lines, env, fps, lo_s, hi_s, true, min_sung_s)
+}
+
+fn align_in(lines: &[Line], env: &[f32], fps: f64, lo_s: f64, hi_s: f64, open: bool, min_sung_s: f64) -> (f64, f32, bool) {
+    // 10 values a second is plenty for a line-level fit.
+    let step = (fps / 10.0).max(1.0) as usize;
+    let e: Vec<f32> = env.chunks(step).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect();
+    let efps = fps / step as f64;
+    let n = e.len();
+    let mean = e.iter().sum::<f32>() / n as f32;
+    // The envelope's own range (p10..p90): a fit must be a real share of it.
+    let range = {
+        let mut v = e.clone();
+        v.sort_by(f32::total_cmp);
+        (v[n * 9 / 10] - v[n / 10]).max(1e-6)
+    };
+    // Sung frames at offset 0 (line spans, capped at 6 s each).
+    let last = lines.iter().map(|l| l.t1).fold(0.0f64, f64::max);
+    let len = ((last + 1.0) * efps) as usize + 1;
+    let mut sung = vec![false; len];
+    for l in lines {
+        let a = (l.t0 * efps).max(0.0) as usize;
+        let b = ((l.t1.min(l.t0 + 6.0)) * efps) as usize;
+        for s in sung.iter_mut().take(b.min(len)).skip(a) {
+            *s = true;
+        }
+    }
+    let score = |shift: i64| -> Option<f32> {
+        let (mut sin, mut nin, mut sout, mut nout) = (0.0f32, 0usize, 0.0f32, 0usize);
+        for (i, &s) in sung.iter().enumerate() {
+            let j = i as i64 + shift;
+            // A sung frame off either end of the file is silence (shifting
+            // lines out of the song must cost); an unsung one doesn't count.
+            let off = j < 0 || j >= n as i64;
+            if off && (!s || open) {
+                continue;
+            }
+            let v = if off { -mean } else { e[j as usize] - mean };
+            if s {
+                sin += v;
+                nin += 1;
+            } else {
+                sout += v;
+                nout += 1;
+            }
+        }
+        (nin as f64 >= (min_sung_s * efps).max(10.0)).then(|| sin / nin as f32 - if nout > 0 { sout / nout as f32 } else { 0.0 })
+    };
+    let debug = std::env::var_os("TRIPPIN_LYRICS_DEBUG").is_some();
+    let lo = (lo_s * efps).round() as i64;
+    let hi = (hi_s * efps).round() as i64;
+    let mut all: Vec<(i64, f32)> = (lo..=hi).filter_map(|k| score(k).map(|s| (k, s))).collect();
+    if all.len() < 20 {
+        return (0.0, 0.0, false);
+    }
+    let &(best, bs) = all.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    // The spread of the scores away from the peak (beyond +-2 s of it, so
+    // the peak's own shoulders don't count as competition).
+    let near = (2.0 * efps) as i64;
+    all.retain(|&(k, _)| (k - best).abs() > near);
+    let mut v: Vec<f32> = all.iter().map(|x| x.1).collect();
+    v.sort_by(f32::total_cmp);
+    let med = v[v.len() / 2];
+    let mad = {
+        let mut d: Vec<f32> = v.iter().map(|x| (x - med).abs()).collect();
+        d.sort_by(f32::total_cmp);
+        (d[d.len() / 2] * 1.4826).max(0.02 * range)
+    };
+    // The best rival: another local peak (highest within +-1 s), not a
+    // point on the winning peak's own slope.
+    let w = efps.max(1.0) as usize;
+    let runner = all
+        .iter()
+        .enumerate()
+        .filter(|&(i, &(_, s))| {
+            let a = i.saturating_sub(w);
+            let b = (i + w + 1).min(all.len());
+            all[a..b].iter().all(|x| x.1 <= s)
+        })
+        .map(|(_, x)| x.1)
+        .fold(med, f32::max);
+    let prom = (bs - med) / mad;
+    // Clear of the median AND of the best competitor elsewhere.
+    // Clear of the median and the best rival peak, and a real vocal
+    // contrast (not a sliver of an even envelope).
+    let placed = prom > 3.0 && (bs - runner) / mad > 0.4 && bs > 0.2 * range;
+    if debug {
+        eprintln!(
+            "align: best {:+.1} s score {bs:.4}, median {med:.4}, spread {mad:.4}, runner-up {runner:.4}, prominence {prom:.1} -> {}",
+            best as f64 / efps,
+            if placed { "placed" } else { "not placed" }
+        );
+    }
+    (best as f64 / efps, prom, placed)
+}
+
+/// Fine timing. Synced lyrics' line stamps often come before the singing
+/// (LRCLIB lines measured 0.45-1.45 s early on four of the owner's tracks),
+/// so words put up on them showed a second early. The shift (-1..+2 s) that
+/// puts the most vocal *rise* on the line starts; None when under 6 lines
+/// are heard or no shift stands out. `env` time = lyric time + `base`, and
+/// only lines starting after `from_s` (env time) count.
+pub fn refine(lines: &[Line], env: &[f32], fps: f64, base: f64, from_s: f64) -> Option<f64> {
+    if fps <= 0.0 {
+        return None;
+    }
+    let len_s = env.len() as f64 / fps;
+    let starts: Vec<f64> = lines
+        .iter()
+        .map(|l| l.t0 + base)
+        .filter(|&t| t >= from_s + 1.0 && t + 2.5 < len_s)
+        .collect();
+    if starts.len() < 6 {
+        return None;
+    }
+    let at = |t: f64| env.get((t * fps).round().max(0.0) as usize).copied().unwrap_or(0.0) as f64;
+    // The eased curve's rise just after t: a step in the singing at t
+    // scores most at t.
+    let rise = |t: f64| at(t + 0.2) - at(t);
+    let score = |d: f64| starts.iter().map(|&t| rise(t + d)).sum::<f64>() / starts.len() as f64;
+    let raw: Vec<(f64, f64)> = (-20..=40).map(|k| k as f64 * 0.05).map(|d| (d, score(d))).collect();
+    // Eased over +-0.1 s so one lucky frame doesn't win.
+    let sm: Vec<(f64, f64)> = (0..raw.len())
+        .map(|i| {
+            let (lo, hi) = (i.saturating_sub(2), (i + 2).min(raw.len() - 1));
+            (raw[i].0, raw[lo..=hi].iter().map(|x| x.1).sum::<f64>() / (hi - lo + 1) as f64)
+        })
+        .collect();
+    let (d, best) = sm.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let zero = sm.iter().find(|x| x.0.abs() < 1e-9).map_or(0.0, |x| x.1);
+    (best > 0.0 && best - zero.max(0.0) > 0.25 * best).then_some(d)
+}
+
+/// `refine` applied: every line and word moved by the shift it finds.
+pub fn refine_lines(lines: &mut [Line], env: &[f32], fps: f64) -> f64 {
+    let d = refine(lines, env, fps, 0.0, 0.0).unwrap_or(0.0);
+    for l in lines.iter_mut() {
+        l.t0 += d;
+        l.t1 += d;
+        for w in &mut l.words {
+            w.t += d;
+        }
+    }
+    d
+}
+
+// ---- putting it together -------------------------------------------------------
+
+/// The lyrics of the song at `path`, placed on it: tags first, then LRCLIB
+/// (when `online`), aligned to the file's vocals (`env`/`fps` from
+/// `ai::vocal_curve`). None: none found.
+pub fn for_song(path: &Path, env: &[f32], fps: f64, online: bool) -> Result<Option<Lyrics>> {
+    let meta = track_meta(path);
+    let mut ly = Lyrics::default();
+    let mut src_len = 0.0;
+    // The tags first. Timed (LRC) tag lyrics win outright; plain ones are
+    // kept as the fallback while LRCLIB is asked for times.
+    let tag_lines = meta.tag_lyrics.as_deref().map(parse_lrc).unwrap_or_default();
+    if !tag_lines.is_empty() {
+        ly.source = "tags (lines)".into();
+        ly.plain = tag_lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("
+");
+        ly.lines = tag_lines;
+        src_len = meta.duration;
+    } else {
+        let found = if online && !meta.artist.is_empty() && !meta.title.is_empty() {
+            match lrclib_cached(&meta.artist, &meta.title, &meta.album, meta.duration) {
+                Ok(f) => f,
+                // Offline: the tags' text is still worth having.
+                Err(e) if meta.tag_lyrics.is_some() => {
+                    eprintln!("lyrics: {e:#}");
+                    None
+                }
+                Err(e) => return Err(e),
+            }
+        } else {
+            None
+        };
+        match (found, &meta.tag_lyrics) {
+            (Some(f), _) if !f.synced.is_empty() || !f.lyricsfile.is_empty() || meta.tag_lyrics.is_none() => {
+                ly.instrumental = f.instrumental;
+                ly.plain = f.plain.clone();
+                src_len = f.duration;
+                let lf = parse_lyricsfile(&f.lyricsfile);
+                ly.lines = if !lf.is_empty() { lf } else { parse_lrc(&f.synced) };
+                let words = ly.lines.iter().any(|l| l.words.iter().any(|w| w.timed));
+                ly.source = match (ly.lines.is_empty(), words) {
+                    (true, _) => "lrclib (text)",
+                    (false, true) => "lrclib (words)",
+                    (false, false) => "lrclib (lines)",
+                }
+                .into();
+                if ly.plain.is_empty() {
+                    if let Some(t) = &meta.tag_lyrics {
+                        ly.plain = t.clone();
+                    }
+                }
+            }
+            (_, Some(t)) => {
+                ly.source = "tags (text)".into();
+                ly.plain = t.clone();
+            }
+            (Some(f), None) => {
+                ly.source = "lrclib (text)".into();
+                ly.plain = f.plain;
+                ly.instrumental = f.instrumental;
+            }
+            (None, None) => return Ok(None),
+        }
+    }
+    if ly.timed() {
+        // Synced to this very length (LRCLIB matches the length we send, and
+        // tag lyrics belong to their file): the times stand as they are.
+        let same = src_len > 0.0 && (src_len - meta.duration).abs() < 3.0;
+        let (off, fit, placed) = if same { (0.0, 0.0, true) } else { align(&ly.lines, env, fps) };
+        ly.placed = placed;
+        let off = if placed { off } else { 0.0 };
+        ly.fit = fit;
+        for l in &mut ly.lines {
+            l.t0 += off;
+            l.t1 += off;
+            for w in &mut l.words {
+                w.t += off;
+            }
+        }
+        // Then onto the singing itself (the stamps run early), only once
+        // the lyrics sit on this file.
+        let fine = if placed { refine_lines(&mut ly.lines, env, fps) } else { 0.0 };
+        ly.offset_s = off + fine;
+        fill_words(&mut ly.lines);
+    }
+    Ok(Some(ly))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lrc_lines_words_and_offsets() {
+        let l = parse_lrc("[ar:Someone]\n[00:10.50]Hello there\n[00:12.00]\n[00:13.00][01:00.00]Again <00:13.20>and <00:13.60>again\n[offset:500]\n");
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[0].text, "Hello there");
+        assert!((l[0].t0 - 10.5).abs() < 1e-9 && (l[0].t1 - 12.0).abs() < 1e-9, "ends where the blank line starts");
+        assert_eq!(l[1].text, "Again and again");
+        assert_eq!(l[1].words.len(), 2);
+        assert!((l[1].words[1].t - 13.6).abs() < 1e-9);
+        assert!((l[2].t0 - 60.0).abs() < 1e-9, "a repeated stamp repeats the line");
+    }
+
+    #[test]
+    fn lyricsfile_reads_words() {
+        let y = "version: '1.0'\nmetadata:\n  title: X\nlines:\n- text: One more time\n  start_ms: 30370\n  end_ms: 31830\n  words:\n  - text: 'One '\n    start_ms: 30370\n  - text: 'more '\n    start_ms: 30794\n  - text: time\n    start_ms: 31262\n- text: We're gonna\n  start_ms: 64700\n  end_ms: 66237\n  words:\n  - text: 'We''re '\n    start_ms: 64700\n  - text: gonna\n    start_ms: 64913\n";
+        let l = parse_lyricsfile(y);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].text, "One more time");
+        assert_eq!(l[0].words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["One", "more", "time"]);
+        assert!((l[0].words[2].t - 31.262).abs() < 1e-9);
+        assert!((l[0].t1 - 31.83).abs() < 1e-9);
+        assert_eq!(l[1].words[0].text, "We're");
+    }
+
+    #[test]
+    fn words_spread_by_syllables() {
+        let mut l = vec![Line { t0: 10.0, t1: 30.0, text: "We celebrate tonight".into(), words: vec![] }];
+        fill_words(&mut l);
+        let w = &l[0].words;
+        assert_eq!(w.len(), 3);
+        assert_eq!(w[0].t, 10.0);
+        assert!(w[1].t > 10.0 && w[2].t > w[1].t);
+        assert!(w[2].t < 12.5, "a long hold doesn't stretch the words");
+    }
+
+    #[test]
+    fn refine_moves_early_stamps_onto_the_singing() {
+        // Lines stamped every 4 s; the singing (eased like vocal_curve)
+        // starts 0.9 s after each stamp and lasts 2.5 s.
+        let fps = 86.0;
+        let lines: Vec<Line> = (0..12)
+            .map(|k| {
+                let t0 = 5.0 + k as f64 * 4.0 + (k % 3) as f64 * 0.7;
+                Line { t0, t1: t0 + 3.0, text: "la la".into(), words: vec![] }
+            })
+            .collect();
+        let n = (70.0 * fps) as usize;
+        let mut ema = 0.0f32;
+        let env: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f64 / fps;
+                let sung = lines.iter().any(|l| t >= l.t0 + 0.9 && t < l.t0 + 3.4);
+                ema += 0.08 * ((if sung { 0.8 } else { 0.1 }) - ema);
+                ema
+            })
+            .collect();
+        let d = refine(&lines, &env, fps, 0.0, 0.0).expect("a clear shift");
+        assert!((d - 0.9).abs() < 0.1, "shift {d}");
+        let mut moved = lines.clone();
+        refine_lines(&mut moved, &env, fps);
+        assert!(refine(&moved, &env, fps, 0.0, 0.0).is_none_or(|d| d.abs() < 0.1));
+        // In live use the curve starts later (`base`).
+        let late: Vec<f32> = std::iter::repeat_n(0.1, (10.0 * fps) as usize).chain(env.iter().copied()).collect();
+        let d = refine(&lines, &late, fps, 10.0, 0.0).unwrap();
+        assert!((d - 0.9).abs() < 0.1, "live shift {d}");
+    }
+
+    #[test]
+    fn align_finds_a_longer_intro() {
+        // Vocals at 40-50 s and 80-95 s in the file; the lyrics say 10-20
+        // and 50-65 (an edit with 30 s more intro).
+        let fps = 20.0;
+        let mut env = vec![0.1f32; (120.0 * fps) as usize];
+        for (a, b) in [(40.0, 50.0), (80.0, 95.0)] {
+            for v in &mut env[(a * fps) as usize..(b * fps) as usize] {
+                *v = 0.9;
+            }
+        }
+        let lines: Vec<Line> = [(10.0, 15.0), (15.0, 20.0), (50.0, 56.0), (56.0, 62.0)]
+            .iter()
+            .map(|&(t0, t1)| Line { t0, t1, text: "la".into(), words: vec![] })
+            .collect();
+        let (off, _, placed) = align(&lines, &env, fps);
+        assert!(placed);
+        assert!((off - 30.0).abs() < 0.3, "offset {off}");
+        // Already in place: no shift.
+        let (off0, _, placed) = align(&lines.iter().map(|l| Line { t0: l.t0 + 30.0, t1: l.t1 + 30.0, ..l.clone() }).collect::<Vec<_>>(), &env, fps);
+        assert!(placed && off0.abs() < 0.3, "offset {off0}");
+        // No vocals to go by (flat noise): not placed.
+        let flat: Vec<f32> = (0..env.len()).map(|i| 0.4 + 0.1 * ((i * 7919) % 13) as f32 / 13.0).collect();
+        assert!(!align(&lines, &flat, fps).2, "a flat envelope places nothing");
+    }
+
+    #[test]
+    fn base_titles() {
+        assert_eq!(base_title("One More Time (Extended Mix)"), "One More Time");
+        assert_eq!(base_title("Levels feat. Someone [Radio Edit]"), "Levels");
+    }
+}
+
+/// The lyrics slid by `shift` seconds (the user lining them up in the
+/// editor); a shift marks them placed.
+pub fn shifted(mut l: Lyrics, shift: f64) -> Lyrics {
+    if shift == 0.0 {
+        return l;
+    }
+    for ln in &mut l.lines {
+        ln.t0 += shift;
+        ln.t1 += shift;
+        for w in &mut ln.words {
+            w.t += shift;
+        }
+    }
+    l.offset_s += shift;
+    l.placed = true;
+    l
+}
+
+/// What the editor knows about a song's lyrics.
+#[derive(Clone)]
+pub enum EditorLyrics {
+    Loading,
+    None,
+    Found(Arc<Lyrics>),
+}
+
+static EDITOR: Mutex<Option<HashMap<PathBuf, EditorLyrics>>> = Mutex::new(None);
+
+/// The editor's lyrics for a song, looked up on a worker thread the first
+/// time it's asked for (decoding, the vocal curve and the lookup take a few
+/// seconds); `repaint` is called when they arrive.
+pub fn for_editor(path: &Path, online: bool, repaint: impl Fn() + Send + 'static) -> EditorLyrics {
+    let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    if let Some(v) = map.get(path) {
+        return v.clone();
+    }
+    map.insert(path.to_path_buf(), EditorLyrics::Loading);
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let found = std::panic::catch_unwind(|| {
+            let song = crate::song::load(&p).ok()?;
+            let (env, fps) = crate::ai::vocal_curve(&song);
+            for_song(&p, &env, fps, online).ok().flatten()
+        })
+        .ok()
+        .flatten();
+        let v = match found {
+            Some(l) if !l.lines.is_empty() => EditorLyrics::Found(Arc::new(l)),
+            _ => EditorLyrics::None,
+        };
+        let mut g = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        g.get_or_insert_with(HashMap::new).insert(p, v);
+        drop(g);
+        repaint();
+    });
+    EditorLyrics::Loading
+}

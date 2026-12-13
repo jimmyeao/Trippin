@@ -272,6 +272,7 @@ mod tests {
             title: "T".into(),
             source: "Spotify".into(),
             art: np::ArtHint::Bytes(Arc::new(png)),
+            ..Default::default()
         };
         let (k, v) = cover(&t).unwrap();
         assert_eq!(k, "art");

@@ -1,0 +1,47 @@
+{
+  "video_aerial_city": {
+    "see": "flying low over a city at night",
+    "mood": "night, free, cinematic",
+    "colour": "city lights, palette tint"
+  },
+  "video_city_drive": {
+    "see": "driving through a rain-soaked neon city at night, car, road",
+    "mood": "night drive, moody, cruising, going home",
+    "colour": "neon on wet streets"
+  },
+  "video_fpv_bridge": {
+    "see": "flying low over a river under a lit bridge",
+    "mood": "night, flowing, journey",
+    "colour": "city lights"
+  },
+  "video_fpv_city": {
+    "see": "flying down a neon avenue between towers",
+    "mood": "urban rush, night out",
+    "colour": "neon"
+  },
+  "video_fpv_dive": {
+    "see": "diving straight down between skyscrapers",
+    "mood": "falling, vertigo, thrill",
+    "colour": "city lights"
+  },
+  "video_fpv_rooftops": {
+    "see": "flying over rooftops toward the skyline",
+    "mood": "freedom, escape, night",
+    "colour": "city lights"
+  },
+  "video_highway_trails": {
+    "see": "car lights streaming on a city highway at night, traffic",
+    "mood": "driving, busy city, time passing",
+    "colour": "light trails, palette"
+  },
+  "video_neon_alley": {
+    "see": "walking a rain-soaked neon alley",
+    "mood": "noir, lonely, nocturnal",
+    "colour": "neon on wet ground"
+  },
+  "video_tunnel_drive": {
+    "see": "driving fast through a lit road tunnel, car",
+    "mood": "speed, driving, going somewhere",
+    "colour": "orange tunnel lights"
+  }
+}

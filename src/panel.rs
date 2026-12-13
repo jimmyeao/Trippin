@@ -157,6 +157,8 @@ pub enum UiCommand {
     ShowClip(usize),
     /// Decode an audio file and append it as a clip region on the timeline.
     AddSong(PathBuf),
+    /// File > Open… on an audio file: a new set with just this song.
+    OpenSong(PathBuf),
     /// Open a saved timeline `.json`.
     LoadTimeline(PathBuf),
     /// Open the dedicated timeline editor window.
@@ -3009,6 +3011,31 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
             grow(ui, "Card size", |ui| {
                 ui.add(egui::Slider::new(&mut s.np_size, 0.5..=2.0));
             });
+            grow(ui, "Lyrics", |ui| {
+                egui::ComboBox::from_id_salt("live_lyrics")
+                    .width(110.0)
+                    .selected_text(s.live_lyrics.label())
+                    .show_ui(ui, |ui| {
+                        for m in crate::livelyrics::LiveLyricsMode::ALL {
+                            ui.selectable_value(&mut s.live_lyrics, m, m.label());
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Put the playing track's lyrics on screen as they're sung (outside timeline shows). \
+                         Looks the artist and title up on LRCLIB. Spotify, browsers and Music say where they are \
+                         in the track; with DJ software Trippin places the lyrics by matching the singing it hears, \
+                         and shows nothing until it's sure.",
+                    );
+                ui.checkbox(&mut s.lyrics_online, "Look up online").on_hover_text(
+                    "Ask LRCLIB for lyrics (sends the artist and title). Also used by the timeline editor and the AI show builder.",
+                );
+                let st = crate::livelyrics::STATUS.lock().map(|g| g.clone()).unwrap_or_default();
+                if s.live_lyrics.on() && !st.is_empty() {
+                    let short: String = if st.chars().count() > 42 { st.chars().take(40).chain("…".chars()).collect() } else { st };
+                    ui.small(egui::RichText::new(short).color(MUTED));
+                }
+            });
             });
         // Per-source status: compact dot + text grid under a collapse
         // (review D2). Green = has a track, grey = idle / not found.
@@ -4098,7 +4125,10 @@ pub(crate) fn cue_color(k: &CueKind) -> egui::Color32 {
     // Colour = the lane the block lives on, so the strip reads at a glance.
     match k {
         CueKind::Scene(_) | CueKind::NextScene | CueKind::PrevScene => t::LANE_SCENE,
-        CueKind::Fx(_) | CueKind::FxAuto(_) => t::LANE_FX,
+        CueKind::Fx(_) | CueKind::FxAuto(_) | CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {
+            t::LANE_FX
+        }
+        CueKind::Transition(_) => t::LANE_SHOW,
         CueKind::Dancer(_)
         | CueKind::Clip(_)
         | CueKind::NextClip
@@ -4107,7 +4137,7 @@ pub(crate) fn cue_color(k: &CueKind) -> egui::Color32 {
         | CueKind::Trails(_)
         | CueKind::Canon(_) => t::LANE_DANCER,
         CueKind::Blackout(_) | CueKind::Strobe(_) | CueKind::FadeOut => t::DANGER,
-        CueKind::Mode(_) | CueKind::Palette(_) => t::LANE_SHOW,
+        CueKind::Mode(_) | CueKind::Palette(_) | CueKind::Finish(_) => t::LANE_SHOW,
         CueKind::Text(_) | CueKind::TextOff(_) => t::LANE_TEXT,
     }
 }
@@ -4212,6 +4242,44 @@ pub(crate) fn cue_param_ui(
         CueKind::Palette(n) => {
             let opts: Vec<String> = crate::palettes::all_names().map(String::from).collect();
             pick_str(ui, id.with("pal"), n, &opts)
+        }
+        CueKind::Finish(f) => {
+            let mut changed = false;
+            egui::ComboBox::from_id_salt(id.with("fin"))
+                .width(100.0)
+                .selected_text(f.describe())
+                .show_ui(ui, |ui| {
+                    for (n, p) in crate::config::Finish::PRESETS {
+                        if ui.selectable_label(*f == p, n).clicked() {
+                            *f = p;
+                            changed = true;
+                        }
+                    }
+                });
+            for k in 0..crate::config::Finish::KEYS.len() {
+                let mut v = f.get(k);
+                if ui
+                    .add(egui::Slider::new(&mut v, 0.0..=1.0).text(crate::config::Finish::KEYS[k]))
+                    .changed()
+                {
+                    f.set(k, v);
+                    changed = true;
+                }
+            }
+            changed
+        }
+        CueKind::Transition(tr) => {
+            let mut changed = false;
+            for v in crate::timeline::Transition::ALL {
+                changed |= ui.selectable_value(tr, v, v.name()).changed();
+            }
+            changed
+        }
+        CueKind::Echo(a) => ui.add(egui::Slider::new(a, 0.1..=1.0).text("amount")).changed(),
+        CueKind::Drive(x) => ui.add(egui::Slider::new(x, 1.0..=1.8).text("speed at the end")).changed(),
+        CueKind::Accent(n) => {
+            let opts: Vec<String> = crate::accent::catalogue().into_iter().map(|(n, _)| n).collect();
+            pick_str(ui, id.with("acc"), n, &opts)
         }
         CueKind::Text(spec) => {
             use crate::text::{TextAnim, TextPos, TextStyle};
