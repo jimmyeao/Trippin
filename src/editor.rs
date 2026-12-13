@@ -2450,6 +2450,27 @@ fn canvas(
     });
     resp.context_menu(|ui| {
         let p = (*menu_at).unwrap_or_else(|| clip_lane.center());
+        // Any clip, lyrics found or not: look them up (and listen) again.
+        if clip_lane.contains(p)
+            && let Some(i) = clip_hit(&doc.clips, p)
+        {
+            let song = doc.clips[i].song.clone();
+            let busy = matches!(lyr.get(i), Some(crate::lyrics::EditorLyrics::Loading)) || crate::whisper::listening(&song);
+            let saved = matches!(lyr.get(i), Some(crate::lyrics::EditorLyrics::Found(l)) if l.saved());
+            let r = ui
+                .add_enabled(!busy, egui::Button::new("look up the lyrics again"))
+                .on_hover_text(if saved {
+                    "these lyrics are saved in the song file and win over a new lookup:
+remove them from the file first (below)"
+                } else {
+                    "asks LRCLIB again and, with Place by ear on, listens to the song again"
+                })
+                .on_disabled_hover_text("still looking up or listening");
+            if r.clicked() {
+                crate::lyrics::refresh(&song);
+                ui.close();
+            }
+        }
         if clip_lane.contains(p)
             && let Some(i) = clip_hit(&doc.clips, p)
             && let Some(crate::lyrics::EditorLyrics::Found(l)) = lyr.get(i)

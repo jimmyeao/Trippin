@@ -101,6 +101,11 @@ fn cache_file(path: &Path) -> PathBuf {
     crate::config::data_dir().join("lyrics").join("heard").join(format!("{h:016x}.json"))
 }
 
+/// Drop the cached listen, so the next asks the helper again.
+pub fn forget(path: &Path) {
+    let _ = std::fs::remove_file(cache_file(path));
+}
+
 /// Already listened to (no work needed)? A listen from before the vocal
 /// curve was kept counts as not done.
 pub fn cached(path: &Path) -> Option<Ear> {

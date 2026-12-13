@@ -1453,6 +1453,19 @@ pub fn forget_editor() {
     }
 }
 
+/// Look a song's lyrics up again from scratch: LRCLIB's cached answer and
+/// the cached listen are dropped, so the editor asks LRCLIB again and (by
+/// ear) listens again. Lyrics saved into the song still win: remove those
+/// first to replace them.
+pub fn refresh(path: &Path) {
+    let m = track_meta(path);
+    if !m.artist.is_empty() && !m.title.is_empty() {
+        let _ = std::fs::remove_file(cache_dir().join(format!("{}.json", cache_key(&m.artist, &m.title, m.duration))));
+    }
+    crate::whisper::forget(path);
+    forget_editor_song(path);
+}
+
 /// Forget one song's lyrics in the editor (they were just saved into it).
 pub fn forget_editor_song(path: &Path) {
     if let Ok(mut g) = EDITOR.lock() {
