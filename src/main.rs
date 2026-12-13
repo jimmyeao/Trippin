@@ -4265,7 +4265,7 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
 }
 
 /// The Unity show that spells timeline text on a neon sign (link `text`).
-const NEON_SIGN_SCENE: &str = "unity_neon_wall";
+const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
 
 fn main() -> Result<()> {
     // Panics on the render thread must be visible — a silent death leaves the
