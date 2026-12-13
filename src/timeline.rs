@@ -655,6 +655,67 @@ impl Timeline {
         st
     }
 
+    /// What the `sign` scene should spell at `t`: `None` when the sign isn't
+    /// on air from a scene cue here, `Some(None)` for a sign block with no
+    /// words (it spells the title line), else the whole sung line. The AI
+    /// puts every word in a cue of its own, a quarter beat for some, and the
+    /// sign used to spell only the cues live that instant: "WHITE" flashed
+    /// and was replaced by "WAVE", and the title showed before the first word
+    /// and after the last (owner). Now a block's words are grouped into
+    /// lines (a gap over `LINE_GAP_S` starts the next) and the line under the
+    /// playhead, or the first one before it starts, is spelled whole and held
+    /// until the next line or the block's end.
+    pub fn sign_text_at(&self, t: f64, sign: &str) -> Option<Option<String>> {
+        const LINE_GAP_S: f64 = 1.5;
+        let (ci, clip) = self.clip_at(t)?;
+        let mut scenes: Vec<(f64, &str)> = self
+            .cues
+            .iter()
+            .filter(|c| c.clip == ci)
+            .filter_map(|c| match &c.kind {
+                CueKind::Scene(n) => Some((self.cue_time(c)?, n.as_str())),
+                _ => None,
+            })
+            .collect();
+        scenes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let k = scenes.iter().rposition(|s| s.0 <= t)?;
+        if scenes[k].1 != sign {
+            return None;
+        }
+        let (start, end) = (scenes[k].0, scenes.get(k + 1).map_or(clip.end_s(), |s| s.0));
+        let mut texts: Vec<(f64, f64, &str)> = self
+            .cues
+            .iter()
+            .filter(|c| c.clip == ci)
+            .filter_map(|c| match &c.kind {
+                CueKind::Text(s) if !s.text.trim().is_empty() => Some((self.cue_time(c)?, self.cue_end_s(c)?, s.text.trim())),
+                _ => None,
+            })
+            .filter(|x| x.0 >= start - 0.05 && x.0 < end)
+            .collect();
+        texts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Lines: (first start, words).
+        let mut lines: Vec<(f64, String)> = Vec::new();
+        let mut last_end = f64::NEG_INFINITY;
+        for (s0, e0, w) in texts {
+            let up = w.to_uppercase();
+            match lines.last_mut() {
+                Some(l) if s0 - last_end <= LINE_GAP_S => {
+                    // A card repeating the line's last words (the AI's held
+                    // phrase) adds nothing.
+                    if !l.1.to_uppercase().ends_with(&up) {
+                        l.1.push(' ');
+                        l.1.push_str(w);
+                    }
+                }
+                _ => lines.push((s0, w.to_string())),
+            }
+            last_end = last_end.max(e0);
+        }
+        let line = lines.iter().rev().find(|l| l.0 <= t).or(lines.first());
+        Some(line.map(|l| l.1.clone()))
+    }
+
     /// The show's effects at global time `t`: the latched transition style,
     /// and the echo, accent and drive blocks under the playhead with how far
     /// through each it is (0..1). Read every frame while a show plays, so a
@@ -1247,6 +1308,36 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_sign_spells_the_whole_line_and_holds_it() {
+        let mut tl = Timeline::default();
+        tl.clips.push(Clip { first_beat: 0.0, ..clip(0.0) });
+        let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
+        let word = |beat: f64, beats: f64, t: &str| cue(beat, beats, CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() }));
+        tl.cues = vec![
+            cue(0.0, 200.0, CueKind::Scene("aurora".into())),
+            cue(16.0, 200.0, CueKind::Scene("sign".into())),
+            word(16.1, 2.0, "IN"),
+            word(18.3, 1.1, "THIS"),
+            word(19.4, 0.25, "WHITE"),
+            word(19.5, 1.5, "WAVE"),
+            word(21.0, 3.0, "THIS WHITE WAVE"),
+            word(40.0, 1.0, "LATER"),
+            cue(48.0, 200.0, CueKind::Scene("aurora".into())),
+            cue(56.0, 200.0, CueKind::Scene("sign".into())),
+        ];
+        tl.sort_cues();
+        let at = |beat: f64| tl.sign_text_at(beat / 2.0, "sign");
+        let line = Some(Some("IN THIS WHITE WAVE".to_string()));
+        // Before the first word, between them, and after the last: the line.
+        assert_eq!(at(16.02), line);
+        assert_eq!(at(19.45), line);
+        assert_eq!(at(30.0), line);
+        assert_eq!(at(41.0), Some(Some("LATER".into())));
+        assert_eq!(at(10.0), None, "not the sign");
+        assert_eq!(at(60.0), Some(None), "a sign block with no words: the title");
+    }
 
     fn clip(offset: f64) -> Clip {
         Clip {

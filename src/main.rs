@@ -754,6 +754,8 @@ fn render_loop(
     let mut fade_p = -1.0f32;
     // The playing show's transition style and its echo/accent/drive blocks.
     let mut show_fx = timeline::ShowFx::default();
+    // What a show's neon sign block spells (`Timeline::sign_text_at`).
+    let mut show_sign: Option<Option<String>>;
     let mut drive_now = 1.0f32;
     let mut trans_scene = usize::MAX;
     // Live lyrics: the now-playing track (refreshed when its serial moves)
@@ -1551,6 +1553,7 @@ fn render_loop(
                     show_song = song;
                 }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
+                show_sign = pos_t.and_then(|_| doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE));
                 fade_p = doc
                     .cues
                     .iter()
@@ -1567,6 +1570,7 @@ fn render_loop(
             } else {
                 show_song = None;
                 show_track = None;
+                show_sign = None;
             }
             drop(guard);
             fired_past = new_fired;
@@ -2243,7 +2247,10 @@ fn render_loop(
                         .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
                         .map(|t| t.spec.text.as_str())
                         .collect();
-                    if !live.is_empty() {
+                    if let Some(line) = &show_sign {
+                        // A show's sign block: its whole sung line, held.
+                        sign_text = line.clone();
+                    } else if !live.is_empty() {
                         sign_text = Some(live.join(" "));
                         sign_seen = u.time;
                     } else if u.time - sign_seen > SIGN_GRACE_S {

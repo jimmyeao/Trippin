@@ -1288,6 +1288,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   empty sign spells the title, which outstayed a fixed 8 bars). It runs
   after `pace_show` and `text_off_other_words` (so neither can split
   them); `spread_scenes` lets it visit `SIGN_MAX` times.
+  In a show the sign spells **whole lines**, not the cues live that
+  instant (`Timeline::sign_text_at`): the AI puts each word in its own
+  cue, a quarter beat for some, so "WHITE" flashed and was gone, and the
+  title showed before the first word and after the last. A block's words
+  group into lines (gap > 1.5 s starts the next), spelled whole from the
+  block's start and held to its end; only a sign block with no words
+  spells the title. The sign wraps wider lines (up to 32 characters,
+  engine v24) rather than drop words past 4 lines of 13.
+  `trim_sign_blocks` ends the model's own sign blocks like the added
+  moments (2-bar line 2+ beats after the last word), bringing the next
+  scene in early.
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its

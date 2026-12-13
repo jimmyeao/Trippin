@@ -4155,6 +4155,78 @@ fn sign_moments(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], warnin
     if added > 0 {
         warnings.push(format!("clip {}: {added} text moment(s) put on the neon sign ({} in all)", a.clip, on.len()));
     }
+    let trimmed = trim_sign_blocks(a, cues, &in_stutter);
+    if trimmed > 0 {
+        warnings.push(format!("clip {}: {trimmed} neon sign block(s) cut away after their words", a.clip));
+    }
+}
+
+/// Sign blocks the plan made itself ran on long after their words (Silence:
+/// "in this white wave" sung by beat 277 of a block to 288, the sign then
+/// idle; owner: it should cut to another scene). Any sign block with words
+/// ends like the added moments do, on the first 2-bar line (counted from the
+/// block's start) 2+ beats after its last word, at least `SIGN_MIN` beats in:
+/// the next scene comes in early (or, when the sign ran to the song's end,
+/// the scene before it returns). Returns how many were cut short.
+fn trim_sign_blocks(a: &ClipAnalysis, cues: &mut Vec<Cue>, in_stutter: &dyn Fn(f64, f64) -> bool) -> usize {
+    let scene_cues = |cues: &[Cue]| -> Vec<(usize, f64, String)> {
+        let mut v: Vec<(usize, f64, String)> = cues
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.clip == a.clip)
+            .filter_map(|(i, c)| match &c.kind {
+                CueKind::Scene(n) => Some((i, c.beat, n.clone())),
+                _ => None,
+            })
+            .collect();
+        v.sort_by(|x, y| x.1.total_cmp(&y.1));
+        v
+    };
+    let mut trimmed = 0;
+    let sc = scene_cues(cues);
+    for k in 0..sc.len() {
+        if sc[k].2 != NEON_SIGN || (k > 0 && sc[k - 1].2 == NEON_SIGN) {
+            continue;
+        }
+        let start = sc[k].1;
+        // The block runs until the first scene cue that isn't the sign.
+        let next = sc[k + 1..].iter().find(|x| x.2 != NEON_SIGN).cloned();
+        let end = next.as_ref().map_or(a.beats, |x| x.1);
+        let last = cues
+            .iter()
+            .filter(|c| c.clip == a.clip && c.beat >= start - 1e-6 && c.beat < end)
+            .filter(|c| matches!(&c.kind, CueKind::Text(t) if !t.text.trim().is_empty()))
+            .map(|c| c.beat + c.beats.max(0.25))
+            .fold(f64::NEG_INFINITY, f64::max);
+        if !last.is_finite() || in_stutter(start, end) {
+            continue;
+        }
+        let cut = (start + ((last + 2.0 - start) / 8.0).ceil() * 8.0).max(start + SIGN_MIN);
+        if cut >= end - 1e-6 {
+            continue;
+        }
+        match next {
+            Some((i, _, _)) => {
+                cues[i].beat = cut;
+                cues[i].beats = a.beats - cut;
+            }
+            None => {
+                let Some(back) = sc[..k].iter().rev().find(|x| x.2 != NEON_SIGN).map(|x| x.2.clone()) else { continue };
+                cues.push(Cue { clip: a.clip, beat: cut, beats: a.beats - cut, kind: CueKind::Scene(back) });
+            }
+        }
+        // Sign scene cues (and their time) past the cut go.
+        let sign_after: Vec<usize> = sc[k + 1..].iter().take_while(|x| x.1 < end).filter(|x| x.1 >= cut - 1e-6).map(|x| x.0).collect();
+        let mut idx = 0;
+        cues.retain(|_| {
+            let keep = !sign_after.contains(&idx);
+            idx += 1;
+            keep
+        });
+        trimmed += 1;
+        return trimmed + trim_sign_blocks(a, cues, in_stutter);
+    }
+    trimmed
 }
 
 /// Words on screen get the screen: no scene cut, transform, echo or accent
@@ -4979,6 +5051,40 @@ mod tests {
         assert_eq!(end, 72.0, "the cut lands on the 2-bar line after the words");
         assert_eq!(scene_at(&cues, 0, end + 0.5).as_deref(), Some("pulse_grid"));
         assert!(cues.iter().any(|c| (c.beat - 68.0).abs() < 1e-6 && matches!(&c.kind, CueKind::Text(t) if t.text == "LOSE IT")));
+    }
+
+    #[test]
+    fn a_planned_sign_block_cuts_away_after_its_words() {
+        let a = analysis();
+        let scene = |b: f64, s: &str| Cue { clip: 0, beat: b, beats: 128.0 - b, kind: CueKind::Scene(s.into()) };
+        let word = |b: f64, len: f64, t: &str| Cue {
+            clip: 0,
+            beat: b,
+            beats: len,
+            kind: CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() }),
+        };
+        // Silence: the model's own sign block, 16 beats for a line sung in 5.
+        let mut cues = vec![
+            scene(0.0, "aurora"),
+            scene(16.0, NEON_SIGN),
+            word(16.1, 2.0, "IN"),
+            word(18.3, 1.1, "THIS"),
+            word(19.4, 0.25, "WHITE"),
+            word(19.5, 1.5, "WAVE"),
+            scene(32.0, "pulse_grid"),
+        ];
+        let w = trim_sign_blocks(&a, &mut cues, &|_, _| false);
+        assert_eq!(w, 1);
+        assert_eq!(scene_at(&cues, 0, 23.5).as_deref(), Some(NEON_SIGN));
+        assert_eq!(scene_at(&cues, 0, 24.5).as_deref(), Some("pulse_grid"), "the next scene comes in on the 2-bar line");
+        // A sign running to the end brings back the scene before it.
+        let mut tail = vec![scene(0.0, "aurora"), scene(96.0, NEON_SIGN), word(97.0, 2.0, "BYE")];
+        assert_eq!(trim_sign_blocks(&a, &mut tail, &|_, _| false), 1);
+        assert_eq!(scene_at(&tail, 0, 104.5).as_deref(), Some("aurora"));
+        // Already short enough: untouched.
+        let before = cues.len();
+        assert_eq!(trim_sign_blocks(&a, &mut cues, &|_, _| false), 0);
+        assert_eq!(cues.len(), before);
     }
 
     #[test]
