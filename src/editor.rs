@@ -553,11 +553,18 @@ impl Editor {
                                     let col = if failed { t::DANGER } else { t::MUTED };
                                     // Cap it — a long file name otherwise
                                     // collides with the marker button.
-                                    let g = ui.painter().layout(
-                                        message.clone(),
+                                    // One line: an AI build's note runs to a
+                                    // paragraph and pushed the whole editor
+                                    // down (the full text is on hover).
+                                    let mut short: String =
+                                        message.lines().next().unwrap_or("").chars().take(44).collect();
+                                    if short.len() < message.len() {
+                                        short.push('\u{2026}');
+                                    }
+                                    let g = ui.painter().layout_no_wrap(
+                                        short,
                                         egui::FontId::proportional(11.0),
                                         col,
-                                        170.0,
                                     );
                                     ui.add(egui::Label::new(g).truncate())
                                         .on_hover_text(message.as_str());

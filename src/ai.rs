@@ -2712,6 +2712,15 @@ fn expand_plan(
                 if flight {
                     hit = "cuts";
                 }
+                // A Unity show can't flip every half beat (one engine,
+                // one show at a time): strobe it instead, or leave a
+                // flying one be.
+                if scene.starts_with("unity_") {
+                    if flight {
+                        continue;
+                    }
+                    hit = "strobe";
+                }
                 let s1 = s0 + len;
                 match hit {
                     "strobe" => cues.push(Cue { clip: a.clip, beat: s0, beats: len, kind: CueKind::Strobe(true) }),
@@ -2722,9 +2731,17 @@ fn expand_plan(
                         let other = chosen
                             .iter()
                             .rev()
-                            .find(|c| **c != scene && c.as_str() != "void" && scene_meta(c).flight == flight)
+                            .find(|c| {
+                                **c != scene
+                                    && c.as_str() != "void"
+                                    && !c.starts_with("unity_")
+                                    && scene_meta(c).flight == flight
+                            })
                             .cloned()
-                            .or_else(|| pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi));
+                            .or_else(|| {
+                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
+                                pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
+                            });
                         if let Some(other) = other {
                             let step = (1.0 / div.max(1) as f64).max(0.5);
                             let flips = ((len / step) as usize).clamp(2, 16);
@@ -3227,6 +3244,7 @@ fn expand_plan(
         }
 
         pace_show(a, cues, scenes, &chosen, warnings);
+        text_off_other_words(a, cues, warnings);
         clear_for_text(a.clip, cues, warnings);
         warnings.push(pacing_note(a, cues));
     }
@@ -3391,6 +3409,64 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
 /// runs under a text card (each waits until it's gone), and a card that
 /// lands on a strobe is dropped (the strobe wins; text can't be read
 /// through it).
+/// A title or key-word hit never goes up over the singer singing other
+/// words ("THE REFLEX" landed on "You've gone too far this time"): it
+/// moves to the nearest gap in the singing within two bars (whole beats),
+/// else it goes. Text that is the words being sung stays.
+fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    if a.words.is_empty() {
+        return;
+    }
+    let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let sung_in = |s: f64, e: f64| -> Vec<String> {
+        a.words.iter().filter(|w| w.0 >= s - 0.25 && w.0 < e).map(|w| norm(&w.1)).collect()
+    };
+    let (mut moved, mut dropped) = (0, 0);
+    let mut i = 0;
+    while i < cues.len() {
+        let c = &cues[i];
+        let CueKind::Text(t) = &c.kind else {
+            i += 1;
+            continue;
+        };
+        if c.clip != a.clip {
+            i += 1;
+            continue;
+        }
+        let len = c.beats.max(0.5);
+        let mine: Vec<String> = t.text.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
+        let clash = |s: f64| {
+            let sung = sung_in(s, s + len);
+            !sung.is_empty() && !mine.iter().all(|w| sung.contains(w))
+        };
+        if !clash(c.beat) {
+            i += 1;
+            continue;
+        }
+        let b0 = c.beat;
+        let to = (1..=8)
+            .flat_map(|k| [b0 - k as f64, b0 + k as f64])
+            .find(|&s| s >= 0.0 && s + len <= a.beats && !clash(s));
+        match to {
+            Some(s) => {
+                cues[i].beat = s;
+                moved += 1;
+                i += 1;
+            }
+            None => {
+                cues.remove(i);
+                dropped += 1;
+            }
+        }
+    }
+    if moved + dropped > 0 {
+        warnings.push(format!(
+            "clip {}: text off other sung words ({moved} moved, {dropped} dropped)",
+            a.clip
+        ));
+    }
+}
+
 fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
     let span = |c: &Cue| (c.beat, c.beat + c.beats.max(0.0));
     let strobes: Vec<(f64, f64)> = cues
@@ -3926,6 +4002,28 @@ mod tests {
         assert_eq!((echo.beat, echo.beats), (12.0, 4.0));
         // The card on the strobe is gone; the other stays.
         assert_eq!(at(&|k| matches!(k, CueKind::Text(_))), vec![16.0]);
+    }
+
+    #[test]
+    fn titles_keep_off_other_sung_words() {
+        let mut a = analysis();
+        // Sung: beats 32-35 and 40-41; nothing at 36-39.
+        a.words = [(32.0, "You've"), (33.0, "gone"), (34.0, "too"), (35.0, "far"), (40.0, "why"), (41.0, "don't")]
+            .map(|(b, w)| (b, w.to_string()))
+            .to_vec();
+        let text = |b: f64, len: f64, t: &str| Cue {
+            clip: 0,
+            beat: b,
+            beats: len,
+            kind: CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() }),
+        };
+        let mut cues = vec![text(32.0, 2.0, "THE REFLEX"), text(40.0, 1.0, "WHY"), text(50.0, 2.0, "HEY")];
+        let mut w = Vec::new();
+        text_off_other_words(&a, &mut cues, &mut w);
+        let at: Vec<f64> = cues.iter().map(|c| c.beat).collect();
+        // The title moves to the nearest clear stretch (just before the
+        // singing); the sung word and the clear one stay.
+        assert_eq!(at, vec![30.0, 40.0, 50.0], "{w:?}");
     }
 
     #[test]
