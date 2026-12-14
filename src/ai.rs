@@ -442,10 +442,11 @@ fn drop_anchors(
             for b in d..end {
                 by_phase[b % 4] += lines[b].min(cap);
             }
-            // The grid re-anchors over the breakdown's last three phrases:
-            // where in it the edit lost its bar can't be told, and the
-            // break's own start was heard on the old grid.
-            Anchor { from: d.saturating_sub(13), drop: d, by_phase }
+            // The grid re-anchors over the 8 bars before the drop: a build
+            // counts down to its drop, and the breakdown before it was
+            // heard on the old grid (Silence: 101 on the old grid, owner:
+            // "now it cuts a bar too soon" at 100; then 104, 108).
+            Anchor { from: d.saturating_sub(8), drop: d, by_phase }
         })
         .collect();
     if std::env::var("TRIPPIN_AI_DEBUG").is_ok() {
@@ -930,7 +931,10 @@ fn find_boundaries(
         if b < 4 {
             continue;
         }
-        if b - last >= 4 {
+        // A phrase cut short by the edit is a block of its own: 3 bars
+        // across a shift (Silence: 101, then 104 on the drop's grid).
+        let across = anchor_at(b).is_some() && b % 4 != last % 4;
+        if b - last >= 4 || (across && b - last == 3) {
             out.push(b);
         } else if last > 0 && score[b] > score[last] {
             *out.last_mut().unwrap() = b;

@@ -1117,8 +1117,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     116 after 93; owner: "everything after it off phrase by a bar";
     Cascada's dance mix moves twice). A drop (the low band jumping 4 dB on
     a downbeat and holding two bars, out of 6 bars 8 dB under full)
-    off the grid re-anchors it for everything after the breakdown's last
-    13 bars, and becomes a section start, but only when the 2-bar band
+    off the grid re-anchors it for the 8 bars before it (the build counts
+    down to the drop; the breakdown is heard on the old grid: Silence
+    breaks on 101, owner: "now it cuts a bar too soon" at 100, then 104
+    and the drop on 108, the short phrase a 3-bar block) and everything
+    after, and becomes a section start, but only when the 2-bar band
     changes after it fall on its lines 1.25x more than on the grid's: The
     Reflex's kick comes in on bar 11 and its phrases stay put. Two bars off stands only when strong. Min 4 bars apart, then
     fill-led splits of long flat stretches. The plan's in-block `cuts`
