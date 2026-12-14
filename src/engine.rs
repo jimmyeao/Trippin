@@ -159,23 +159,23 @@ pub fn sweep_stale_players() {
 /// installers stay small and CI needs no Unity licence. Rebuild + upload a
 /// new `unity-engine-vN` release when the Unity project changes, and bump
 /// these. An empty checksum means no build for this platform yet.
-const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/unity-engine-v24";
+const RELEASE_BASE: &str = "https://github.com/jimmyeao/Trippin/releases/download/unity-engine-v25";
 #[cfg(target_os = "macos")]
 const ASSET: (&str, &str) = (
-    "TrippinEngine-macos-v24.zip",
-    "8385ce309670ac6632d01c6bfbded4eb5901c5de30a55d1f8557d38e421579ca",
+    "TrippinEngine-macos-v25.zip",
+    "e4a01174849e04f80ff6c30ed96170e5895aa6fd2d1afc3386554964e3b4dcef",
 );
 #[cfg(not(target_os = "macos"))]
 const ASSET: (&str, &str) = (
-    "TrippinEngine-windows-x64-v24.zip",
-    "34a43618e9070bfef9ebe3b1684100dcdb02bcfd63edbccf03d40e9530bdc4e9",
+    "TrippinEngine-windows-x64-v25.zip",
+    "6b615cf2005f4a655bcee3c4c9826a9571020d20637e600805526e76e500a534",
 );
 /// Written into the unpacked folder; a download whose stamp isn't the
 /// current `ASSET` is stale and gets replaced.
 const STAMP: &str = "ENGINE_VERSION";
 
 /// The engine release the app downloads (`RELEASE_BASE`).
-pub const ENGINE_VERSION: u32 = 24;
+pub const ENGINE_VERSION: u32 = 25;
 
 /// Can the engine the app runs draw this `unity_*` show? A show added in a
 /// newer engine than the pinned one stays out of the scene list until that
