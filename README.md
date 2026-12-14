@@ -1010,6 +1010,15 @@ boundaries and cue transitions land on the "one", not just on beats.
   look (neon/fire/wave/glitch/pulse/chrome) each card gets an
   editor-style entrance — fade, rise, drop, slide, zoom, or type
   (typewriter reveal with caret).
+- **Phrases**: the editor marks where each phrase starts (P1, P2, … over
+  the bar lines): the grid the AI builder cut the show on. If a song's
+  edit drops or adds a beat or a bar and the phrasing slips, drag that
+  phrase's marker on the ruler to where the phrase really starts (it snaps
+  to the beat), or right-click near it for **a bar / a beat earlier** or
+  **later**: that phrase and everything after it (later phrases, bar lines,
+  scenes, effects, text) moves with it, and the AI builder keeps your
+  phrasing when you rebuild the show (**forget the phrasing** lets it find
+  its own again).
 - **Record** (`G`) arms recording: while the timeline is playing, every
   hotkey and panel action lands on the strip as a cue — perform the show
   once, then save.

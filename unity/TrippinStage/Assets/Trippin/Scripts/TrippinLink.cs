@@ -27,6 +27,11 @@ namespace TrippinStage
         public string scene = "";
         /// Words a show may spell: the track playing now, else the DJ name (app 0.31+; older apps send none).
         public string text = "";
+        /// The timeline's words for the neon text layer (NeonTextLayer): up to
+        /// 3 lines, one per line of the string, "" for none; `wordsPos` -1 top, 0 middle,
+        /// 1 bottom (engine v24; older apps send neither).
+        public string words = "";
+        public float wordsPos;
         public bool cut, drums = true;
         /// The on-air show's [TrippinParam] values, in manifest order (ShowParams).
         public float[] knobs = new float[0];

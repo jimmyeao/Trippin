@@ -711,6 +711,9 @@ pub struct Settings {
     /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
     /// none: artist, title, album and length are sent (lyrics.rs).
     pub lyrics_online: bool,
+    /// Place lyrics where they're heard sung (whisper.rs): a development
+    /// bridge to a Python helper (Demucs + Whisper) on this machine.
+    pub lyrics_by_ear: bool,
     /// Lyrics on screen in live shows (no timeline): off, choruses, or
     /// every line (`livelyrics.rs`).
     pub live_lyrics: crate::livelyrics::LiveLyricsMode,
@@ -919,6 +922,7 @@ impl Default for Settings {
             ai_key: String::new(),
             ai_web_search: true,
             lyrics_online: true,
+            lyrics_by_ear: false,
             live_lyrics: Default::default(),
             beat_model: true,
             unity_link: false,
@@ -1002,7 +1006,21 @@ impl Default for Settings {
 /// from the repo), otherwise the platform config dir (`%APPDATA%\Trippin`,
 /// `~/Library/Application Support/Trippin`, `~/.config/trippin`) so an
 /// installed copy can still save.
+///
+/// Decided once, as an absolute path: a file dialog (the editor's Open)
+/// moves the working directory, and a `./trippin.json` run then lost its
+/// packs (clips "missing", reinstalls not seen) and would have saved its
+/// settings into the real ones in the app data folder.
 fn path() -> PathBuf {
+    static P: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let p = path_uncached();
+        std::path::absolute(&p).unwrap_or(p)
+    })
+    .clone()
+}
+
+fn path_uncached() -> PathBuf {
     let local = PathBuf::from("trippin.json");
     if local.exists() {
         return local;

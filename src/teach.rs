@@ -72,7 +72,7 @@ pub fn example_text(tl: &Timeline, online: bool) -> Result<String> {
     let mut out = String::new();
     for (ci, clip) in tl.clips.iter().enumerate() {
         let song = crate::song::load(&clip.song)?;
-        let a = crate::ai::analyze_song(ci, &song, clip.bpm, clip.first_beat, &clip.beat_times);
+        let a = crate::ai::analyze_song(ci, &song, clip.bpm, clip.first_beat, &clip.beat_times, &clip.phrases);
         let (env, fps) = crate::ai::vocal_curve(&song);
         let ly = crate::lyrics::for_song(&clip.song, &env, fps, online)
             .ok()

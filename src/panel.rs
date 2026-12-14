@@ -3030,6 +3030,18 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
                 ui.checkbox(&mut s.lyrics_online, "Look up online").on_hover_text(
                     "Ask LRCLIB for lyrics (sends the artist and title). Also used by the timeline editor and the AI show builder.",
                 );
+                if crate::whisper::helper().is_some() {
+                    let was = s.lyrics_by_ear;
+                    ui.checkbox(&mut s.lyrics_by_ear, "Place by ear").on_hover_text(
+                        "Timeline songs: listen to each song once (vocals separated, then Whisper) and put every lyric \
+                         line where it's actually sung, so club and extended mixes line up. Songs with no lyrics online \
+                         get the words heard. The first listen takes up to a minute a song; it's remembered after. \
+                         Development build only (needs Python with Demucs and Whisper on this machine).",
+                    );
+                    if s.lyrics_by_ear != was {
+                        crate::lyrics::forget_editor();
+                    }
+                }
                 let st = crate::livelyrics::STATUS.lock().map(|g| g.clone()).unwrap_or_default();
                 if s.live_lyrics.on() && !st.is_empty() {
                     let short: String = if st.chars().count() > 42 { st.chars().take(40).chain("…".chars()).collect() } else { st };
@@ -5264,10 +5276,42 @@ fn timeline_tab(
                 cmd.push(UiCommand::LoadTimeline(path.clone()));
                 cmd.push(UiCommand::OpenEditor);
             } else if resp.clicked() {
-                cmd.push(UiCommand::LoadTimeline(path));
+                cmd.push(UiCommand::LoadTimeline(path.clone()));
             }
+            // Right-click: delete. The file goes to timelines/deleted, not
+            // the bin, so a slip is a move back away.
+            resp.on_hover_text("click: load · double-click: load and edit · right-click: delete")
+                .context_menu(|ui| {
+                    if ui
+                        .button("delete this show")
+                        .on_hover_text("moves it to the \"deleted\" folder next to the saved shows;\nthe songs and their lyrics are left alone")
+                        .clicked()
+                    {
+                        match delete_timeline(&path) {
+                            Ok(()) => saved.scanned = None,
+                            Err(e) => eprintln!("couldn't delete {}: {e:#}", path.display()),
+                        }
+                        ui.close();
+                    }
+                });
         }
     });
+}
+
+/// A saved show out of the list: moved into `timelines/deleted` (a name
+/// already there gets a number), so it can be put back by hand.
+fn delete_timeline(path: &std::path::Path) -> anyhow::Result<()> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(".")).join("deleted");
+    std::fs::create_dir_all(&dir)?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("show");
+    let mut to = dir.join(format!("{stem}.json"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} ({n}).json"));
+        n += 1;
+    }
+    std::fs::rename(path, &to)?;
+    Ok(())
 }
 
 /// The transport's state word. A live lock drives the playhead with the

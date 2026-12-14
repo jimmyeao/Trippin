@@ -18,6 +18,9 @@ struct TS {
 
 struct T {
     slots: array<TS, 2>,
+    // x: add the engine's frame (NeonTextLayer: the words in neon tube,
+    // black elsewhere) over a wgpu scene; 0 = off.
+    ext: vec4<f32>,
 };
 
 @group(1) @binding(0) var mask0: texture_2d<f32>;
@@ -232,6 +235,12 @@ fn veil(slot: i32, p: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
+    if t.ext.x > 0.0 {
+        // Neon light adds; a little dark behind the glow so it reads.
+        let w = clamp(textureSampleLevel(ext_tex, samp, in.uv, 0.0).rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * t.ext.x;
+        let lum = dot(w, vec3<f32>(0.2126, 0.7152, 0.0722));
+        return vec4<f32>(w * u.master, smoothstep(0.02, 0.35, lum) * 0.45 * t.ext.x * u.master);
+    }
     var out = shade(1, p);
     out = over(shade(0, p), out);
     let v = max(veil(0, p), veil(1, p));

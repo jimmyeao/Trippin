@@ -43,6 +43,7 @@ mod lights;
 mod link;
 mod looks;
 mod lyrics;
+mod whisper;
 mod teach;
 mod config;
 mod dancer;
@@ -483,7 +484,9 @@ fn fire_cue(
             if spec.text.trim().is_empty() {
                 return;
             }
-            match text::rasterize_sdf(&spec.text) {
+            let shown = spec.text.clone();
+            let lines = shown.lines().count().max(1) as f32;
+            match text::rasterize_sdf(&shown) {
                 Some(bmp) => {
                     let aspect = bmp.width as f32 / bmp.height.max(1) as f32;
                     // The field's wider margin would shrink the letters:
@@ -507,6 +510,7 @@ fn fire_cue(
                         aspect,
                         grow,
                         fill_w,
+                        lines,
                         born: now_t,
                         out_at: None,
                     });
@@ -753,6 +757,8 @@ fn render_loop(
     let mut fade_p = -1.0f32;
     // The playing show's transition style and its echo/accent/drive blocks.
     let mut show_fx = timeline::ShowFx::default();
+    // What a show's neon sign block spells (`Timeline::sign_text_at`).
+    let mut show_sign: Option<Option<String>>;
     let mut drive_now = 1.0f32;
     let mut trans_scene = usize::MAX;
     // Live lyrics: the now-playing track (refreshed when its serial moves)
@@ -818,6 +824,9 @@ fn render_loop(
     // those, not even fading out after the cut away from the sign (owner:
     // the neon words came back as plain text for a moment).
     let mut sign_born = [f32::NAN; text::TEXT_SLOTS];
+    // The engine's neon text layer (engine v24): when it last had words, so
+    // its fade-out still gets added over a wgpu scene.
+    let mut words_seen = f32::NEG_INFINITY;
     let mut title_frac = 0.0f32;
     // The image in the logo scene's texture (gfx::Statics::logo starts as
     // the Trippin logo, which is "").
@@ -1550,6 +1559,7 @@ fn render_loop(
                     show_song = song;
                 }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
+                show_sign = pos_t.and_then(|_| doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE));
                 fade_p = doc
                     .cues
                     .iter()
@@ -1566,6 +1576,7 @@ fn render_loop(
             } else {
                 show_song = None;
                 show_track = None;
+                show_sign = None;
             }
             drop(guard);
             fired_past = new_fired;
@@ -2212,12 +2223,39 @@ fn render_loop(
         // External engine link: Trippin runs the Unity engine itself (see
         // engine.rs) — show state out over UDP, frames back through shared
         // memory. Cross-platform; nothing for the user to start.
+        // The timeline's words go to the engine's neon text layer, drawn in
+        // real tube over whatever is on air, while the engine is live and new
+        // enough; the flat overlay is the fallback (owner: the shader's
+        // imitation of the sign wasn't wanted).
+        let neon_words = s.unity_link && EXT_LIVE.load(Ordering::Relaxed) && engine::words_layer();
         if s.unity_link {
             if link_out.is_none() {
                 link_out = link::Link::new(s.link_port).ok();
             }
             if let Some(l) = link_out.as_mut() {
                 let scene = r.scene_name(dir.scene);
+                // The newest words on screen, wrapped to at most 3 lines.
+                let newest = text_slots
+                    .iter()
+                    .flatten()
+                    .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
+                    .max_by(|a, b| a.born.total_cmp(&b.born));
+                let (words, words_pos) = match newest.filter(|_| neon_words && scene != NEON_SIGN_SCENE) {
+                    Some(t) => (
+                        text::wrap_lines(&t.spec.text),
+                        match t.spec.pos {
+                            text::TextPos::Top => -1.0,
+                            text::TextPos::Center => 0.0,
+                            text::TextPos::Bottom => 1.0,
+                        },
+                    ),
+                    None => (String::new(), l.words_pos),
+                };
+                if !words.is_empty() {
+                    words_seen = u.time;
+                }
+                l.words = words;
+                l.words_pos = words_pos;
                 // unity_neon_wall spells the timeline's text on its sign
                 // instead of the overlay drawing it (no clash: the overlay
                 // is held off below while it's on air). The words outlive
@@ -2242,7 +2280,10 @@ fn render_loop(
                         .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
                         .map(|t| t.spec.text.as_str())
                         .collect();
-                    if !live.is_empty() {
+                    if let Some(line) = &show_sign {
+                        // A show's sign block: its whole sung line, held.
+                        sign_text = line.clone();
+                    } else if !live.is_empty() {
                         sign_text = Some(live.join(" "));
                         sign_seen = u.time;
                     } else if u.time - sign_seen > SIGN_GRACE_S {
@@ -2335,6 +2376,7 @@ fn render_loop(
             }
             let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
             let now_t = (now - started).as_secs_f32();
+            whisper::set_enabled(s.lyrics_by_ear);
             if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
                 let words = show.text.split_whitespace().count();
                 let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
@@ -2382,7 +2424,8 @@ fn render_loop(
             }
             // 11% of screen height; squeeze wider text to fit the screen.
             let screen_asp = w as f32 / h.max(1) as f32;
-            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow;
+            // Each line of a wrapped card a little smaller than a one-liner.
+            let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow * (1.0 + (ts.lines - 1.0) * 0.82);
             let mut half_w = half_h * ts.aspect;
             if half_w * ts.fill_w > screen_asp * 0.92 {
                 half_w = screen_asp * 0.92 / ts.fill_w;
@@ -2406,7 +2449,18 @@ fn render_loop(
             };
             any_text = true;
         }
-        let text_arg = (any_text && !on_sign).then_some(&text_u);
+        // The neon layer has the words: no flat overlay; over a wgpu scene
+        // the engine's frame (black but for the words) is added instead. A
+        // Unity show already carries them in its frame.
+        if neon_words {
+            for sl in text_u.slots.iter_mut() {
+                sl.opacity = 0.0;
+            }
+            if !r.scene_name(dir.scene).starts_with("unity_") && u.time - words_seen < 1.5 {
+                text_u.ext = [1.0, 0.0, 0.0, 0.0];
+            }
+        }
+        let text_arg = ((any_text && !on_sign && !neon_words) || text_u.ext[0] > 0.0).then_some(&text_u);
         // Stream overlays: now-playing card, branding, ticker.
         if shared.np_replay.swap(false, Ordering::Relaxed) {
             overlays.replay_card(now_t);
@@ -4260,6 +4314,9 @@ fn check_shaders() -> Result<()> {
 /// a block plan, expand it, and print every cue. The editor equivalent of
 /// "Build cues" without opening a window.
 fn ai_build(path: &std::path::Path) -> Result<()> {
+    // Lyrics by ear as in the app (it sets this each frame from settings):
+    // without it the CLI placed sung text by the vocal curve alone.
+    whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
     let song = song::load(path)?;
     let clip = timeline::Clip::from_song(&song, 0.0);
     let scenes = packs::scene_names(&render::find_shader_dir()?);
@@ -4275,10 +4332,29 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
         song.bpm,
         timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
     );
-    let ai::ShowBuild { cues, note, .. } = ai::build_show(&[clip], &scenes, &routines, &conf)?;
+    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&[clip.clone()], &scenes, &routines, &conf)?;
     println!("{note}");
     for cue in &cues {
         println!("  {:>6.1} bt  clip {}  {:?}", cue.beat, cue.clip, cue.kind);
+    }
+    // TRIPPIN_AI_OUT=<dir>: save it as a show there too (open it with
+    // `--song <dir>/<name>.json`), on the re-detected grid the cues use.
+    if let Some(dir) = std::env::var_os("TRIPPIN_AI_OUT") {
+        let mut clip = clip;
+        if let Some((_, bpm, fb, map)) = grids.into_iter().find(|g| g.0 == 0) {
+            clip.bpm = bpm;
+            clip.first_beat = fb;
+            clip.beat_times = map;
+        }
+        if let Some((_, marks)) = phrases.into_iter().find(|p| p.0 == 0) {
+            clip.phrases = marks;
+        }
+        let mut doc = timeline::Timeline::default();
+        doc.name = song.name.clone();
+        doc.clips = vec![clip];
+        doc.cues = cues;
+        doc.sort_cues();
+        println!("saved {}", doc.save(std::path::Path::new(&dir))?.display());
     }
     Ok(())
 }
@@ -4789,10 +4865,25 @@ fn lyrics_test(path: &std::path::Path) -> Result<()> {
     let song = song::load(path)?;
     let (env, fps) = ai::vocal_curve(&song);
     let t0 = std::time::Instant::now();
+    // TRIPPIN_LYRICS_REMOVE=1: take Trippin's saved lyrics out of the file first.
+    if std::env::var_os("TRIPPIN_LYRICS_REMOVE").is_some() {
+        lyrics::remove_from_song(path)?;
+        println!("removed saved lyrics from {}", path.display());
+    }
+    // By ear when the setting is on (or TRIPPIN_WHISPER=1) and the helper is here.
+    whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
+    if whisper::enabled() && whisper::cached(path).is_none() && !lyrics::track_meta(path).tag_lyrics.is_some_and(|t| t.trim_start().starts_with(lyrics::SAVED_MARK)) {
+        println!("listening (Whisper on the separated vocal)…");
+    }
     let Some(ly) = lyrics::for_song(path, &env, fps, true)? else {
         println!("no lyrics found");
         return Ok(());
     };
+    // TRIPPIN_LYRICS_SAVE=1: write them into the file's lyrics tag (as the editor's menu does).
+    if std::env::var_os("TRIPPIN_LYRICS_SAVE").is_some() && !ly.saved() && ly.placed {
+        lyrics::save_to_song(path, &ly)?;
+        println!("saved into {}", path.display());
+    }
     println!(
         "source: {}  instrumental: {}  placed: {}  offset: {:+.2} s  prominence: {:.1}  ({} lines, {:.0} ms)",
         ly.source,

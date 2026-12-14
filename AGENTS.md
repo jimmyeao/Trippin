@@ -239,6 +239,21 @@ overlays.
   `trippin-cue\n` JSON blob (pasteable across instances). Space is
   hard-wired to transport Toggle in the editor window (the default
   MarkDownbeat binding must not win there).
+- **Phrase grid** (`Clip::phrases`, beats where a run of 4-bar phrases
+  starts; empty = every 4 bars from beat 0): the AI build sets it from
+  `ClipAnalysis::phrase_marks` (`ShowBuild::phrases`), the editor draws it
+  (P1, P2… on the ruler; bar lines and numbers count from the marks) and
+  a drag of a marker on the ruler (snapped to the beat: Silence's edit
+  drops a *beat*) or right-click shifts a phrase
+  (`Timeline::shift_phrase`: later marks and every cue from that line move
+  with it; moving earlier drops the same-track cues the moved ones take
+  over from; cues that ran to the song end still do). `analyze_song`
+  takes the marks and `find_boundaries` phrases on them instead of voting
+  and drop anchors, so a rebuild keeps the owner's fix; a mark off the
+  bar by a beat is planned on the nearest bar and `build_show` slides the
+  cues from it by the offset. The owner asked
+  for this after detection kept missing Silence's dropped bar ("if we
+  cant do this in code with detection rules…").
 - **If your change is a durable rule or gotcha, add it here** in the same
   commit, so the next agent doesn't relearn it.
 
@@ -1103,7 +1118,27 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     (and so does a fill-led split): The Reflex's vocals and fills come in a
     bar into the phrase, and the 9-bar and 5-bar sections they made put
     every later block, and so every cut, a bar off (owner: "the phrasing
-    is off"). Two bars off stands only when strong. Min 4 bars apart, then
+    is off"). The grid's prior is the bar the *music* starts on
+    (`music_start`): a beat grid runs back to t = 0, and Silence's Tiesto
+    edit has one near-silent bar before the track, so every block and cut
+    sat a bar early. Only near-silent bars (< 30% of the median) followed
+    by the full track (>= 80%) count as a lead-in; a fade-in (The Reflex)
+    or quiet intro is in the phrase. A lift out of a lead-in isn't a drop,
+    and on a settled grid (its phase >= 2x any other's vote) a fill half a
+    phrase off leads into the next grid line, and so does a strong change
+    (Silence's drums cutting out at 99). The grid can move mid-song
+    (`drop_anchors`): edits and radio mixes drop or add a bar (Silence's
+    Tiesto edit is a bar short in its breakdown and phrases on 100, 108,
+    116 after 93; owner: "everything after it off phrase by a bar";
+    Cascada's dance mix moves twice). A drop (the low band jumping 4 dB on
+    a downbeat and holding two bars, out of 6 bars 8 dB under full)
+    off the grid re-anchors it for the 8 bars before it (the build counts
+    down to the drop; the breakdown is heard on the old grid: Silence
+    breaks on 101, owner: "now it cuts a bar too soon" at 100, then 104
+    and the drop on 108, the short phrase a 3-bar block) and everything
+    after, and becomes a section start, but only when the 2-bar band
+    changes after it fall on its lines 1.25x more than on the grid's: The
+    Reflex's kick comes in on bar 11 and its phrases stay put. Two bars off stands only when strong. Min 4 bars apart, then
     fill-led splits of long flat stretches. The plan's in-block `cuts`
     land on bar lines outside builds, and `clear_for_text` delays a cut to
     the bar line after the words, not the words' own end. Section
@@ -1148,6 +1183,39 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   pulse of the same visible size, because the drift back after each kick
   is motion too: check sims with frame strips across a kick
   (`--snap-at 6.2,6.25,6.33,6.45,6.65` with `--snap-track`) as well.
+- **Lyrics by ear** (`whisper.rs`, `lyrics::with_ear`, `Settings::lyrics_by_ear`, a development
+  bridge): Trippin runs `tools/lyrics_whisper.py` (Demucs vocals, then Whisper word timestamps)
+  with this machine's Python and caches the words per file in `<data dir>/lyrics/heard`. The
+  lyric words are matched to them in order (LCS); each heard line moves by the median of its
+  words' shifts (a stray early "we" dragged a line otherwise), unheard lines ride with the
+  heard line before. Measured on the owner's tracks (`tools/lyrics_whisper_test.py`): LRCLIB
+  word timings for this very cut are tighter than Whisper, so they are only *checked*; line
+  timings and other cuts are re-placed (the one-offset slide put Proper Education's club mix
+  ~95 s early); under 40% of lines heard keeps only the heard ones; no lyrics at all makes
+  lines from confident heard words (Whisper hears "thank you" in silence: dropped). The
+  setting shows only when the helper script is found. Not shippable as is.
+  The editor draws the helper's own progress (`PROGRESS x` lines on stdout: tqdm swapped for a
+  counter; separation 0-40%) on the lyric strip, and the AI builder's Build waits for it.
+- **Lyrics saved into the song** (`lyrics::save_to_song`, editor lyric menu, `TRIPPIN_LYRICS_SAVE=1`
+  with `--lyrics`): enhanced LRC led by `[re:Trippin]` (`SAVED_MARK`), read back as placed with no
+  alignment or listening. MP3 is edited by hand (`id3_set_lyrics`: frames copied byte for byte):
+  lofty's round trip re-encoded frames and dropped a 2.4-only TSOP from a 2.3 tag, and DJ software
+  keeps cue points and beat grids in GEOB frames. FLAC/M4A go through lofty's file save (FLAC
+  pictures live in `FlacFile`, so save the file, never the bare tag).
+- **Lyrics by the vocal** (`lyrics::place_by_vocal`, `vocal_runs`, `vocal_fit`): the helper also
+  writes the separated vocal's loudness every 0.1 s. Found lyrics are kept as timed only if 70% of
+  their lines start where the vocal is sung; else lines Whisper heard stay where heard and the rest
+  go, in order, into the sung stretches between them. Supermode's 1991 Tell Me Why: a vocoded vocal,
+  1-3 of 15 lines heard (large-v3 and a lyric `initial_prompt` were no better: the prompt made turbo
+  invent lines over the intro), and the one-slide LRCLIB times started 30 s early. Too little heard
+  and no vocal curve: "not lined up", never "checked", and the editor won't save them.
+  Saved lyrics are a `USLT` with description "Trippin" (FLAC: one of the `LYRICS` values) beside
+  any of the user's own; `remove_from_song` takes only Trippin's out.
+- **`config::path()` is resolved once, absolute:** a `./trippin.json` run otherwise followed the
+  working directory, which the editor's Open dialog moves, so packs looked missing (Re-download
+  "didn't fix" them) and settings would have saved into the real app-data file.
+- **Drag a lyric line down onto a text track** to drop it there as a card at the time it's sung
+  (Shift: word by word); sideways along the strip still slides the lyrics.
 - **Look glide** (`Settings::look_glide`, `looks::Glide`): `apply_look` still
   writes the Look's settings at once, and under the same settings lock puts a
   `GlideReq` (the old values, the scene/routine indices) in `Shared::glide`;
@@ -1181,10 +1249,53 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
   `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
   thumbnails and the title texture.
-- **AI text lands where it's sung:** any plan text whose words are a run
-  of the lyrics snaps onto it (`sung_hits`: in its block, else within 16
-  bars), whatever `seq` says; the model put "RED LIGHTS" 25 s before the
-  singer.
+- **AI text lands where it's sung, a whole line at a time:** any plan
+  text whose words are a run of the lyrics snaps onto it (`sung_hits`: in
+  its block, else within 16 bars), whatever `seq` says; the model put "RED
+  LIGHTS" 25 s before the singer. It goes up as the *whole lyric line(s)*
+  holding those words (`ClipAnalysis::lines`, `SungLine`), from the line's
+  first word to a beat after its singing ends (`sung_lines`: the heard end,
+  else 2 s past the last word), never into the next line. Word-at-a-time
+  cards lost words off the end of a line and held "WHITE" a quarter beat
+  (owner). A `seq:"sung"` phrase the lyrics don't place is one card, never
+  split per word; one they sing only elsewhere in the song is left out.
+  Line cards are never moved by `text_off_other_words` (cut short at the
+  next line instead): moving one put "In this white wave" into Silence's
+  instrumental. **Placed by ear, only heard lines are kept** (`with_ear`;
+  owner: "we should only hit things we have confidence in"): guessed lines
+  went to the AI as timed in `by_block`, and this edit of Silence skips a
+  verse the LRC has, so the model put it over the instrumental.
+- **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
+  is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
+  `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines
+  (`text::wrap_lines`), sent as the link's `words`/`wordsPos` (main.rs,
+  from the newest live text slot). Layer 30 with its own camera, bloom and
+  ACES volume (the main camera culls the layer), added onto the output in
+  `LateUpdate` at order -40 (batchmode; `WaitForEndOfFrame` in a window).
+  On a wgpu scene the engine renders no show (`ShowManager`: Live with a
+  non-Unity scene -> output cleared to black), and text.wgsl adds the
+  engine frame over the scene (`TextUniforms::ext`) while words are up and
+  1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
+  shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
+  -wordsPos -1` on the player shows words without a feed for a recording.
+  Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
+  `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
+- **Whisper word starts run early after a pause** (`lyrics::refine_starts`,
+  applied in `with_ear`): it stamps a word from the end of the one before,
+  so "In this white wave" came up ~1 s before Sarah McLachlan sang it.
+  Where the separated vocal dips at a word's start, the start moves to
+  where it rises again (60% of the level after the dip), only later, never
+  past the next word. `print_refined_starts` (ignored test,
+  `TRIPPIN_EAR=<heard json>`) lists the moves.
+- **`--ai-build` options:** `TRIPPIN_AI_OUT=<dir>` saves the built show as a
+  timeline (open with `--song <file>.json`); the CLI turns lyrics-by-ear on
+  from settings like the app (it didn't, and placed every card by the
+  vocal curve alone, 30 s off). A saved reply only replays onto the same
+  lyric placement: after a placement change, build again.
+  `TRIPPIN_SILENT_PLAYBACK=1` plays a show on the virtual clock with no
+  speakers (unattended renders; the set recording still gets the audio).
+  OSC `/trippin/rec/set` + `/trippin/timeline/play` record a show to MP4
+  (from Git Bash set `MSYS_NO_PATHCONV=1`, or the addresses become paths).
 - **Stutters** (`ai.rs` `stutter_curve`/`stutter_spans`, `--stutters
   <file>`): a re-triggered slice (The Reflex's gated "re-re-re" intro, the
   chops in U Got 2 Know) is found per beat as how much more alike the
@@ -1243,18 +1354,24 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   next text, a hook stayed lit where nothing was sung). During a timeline show the title
   line names the show's song from its file's tags (`show_track`), not the
   live now-playing source, which still reports what played before. The
-  model used the sign twice at the start of a song and never again, so
-  `sign_moments` puts 3-6 text moments (one per ~96 beats) on it, spread
-  over the song (the title always opens on it, added over the intro if the
-  plan has none), each from the bar its words start to the first 2-bar
-  line (from that bar) 2+ beats after they end (the next 8-bar phrase held
-  a line up to 25 beats), the phrase held after its last word so the sign
-  never falls back to the title, then the scene due there. Text the sign
+  AI builder no longer forces sign moments (`sign_moments` is gone): the
+  cuts to and from the sign started and ended scenes on a word's bar, off
+  the phrase grid (owner, Silence: "the phrasing was way off"); words now
+  go to the neon text layer over any scene. Sign blocks the model plans
+  itself still end after their words (`trim_sign_blocks`). Text the sign
   spelled is never drawn by the overlay, even fading out after the cut
-  (`sign_born`; it flashed up as plain text). (2-12 bars; an
-  empty sign spells the title, which outstayed a fixed 8 bars). It runs
-  after `pace_show` and `text_off_other_words` (so neither can split
-  them); `spread_scenes` lets it visit `SIGN_MAX` times.
+  (`sign_born`; it flashed up as plain text).
+  In a show the sign spells **whole lines**, not the cues live that
+  instant (`Timeline::sign_text_at`): the AI puts each word in its own
+  cue, a quarter beat for some, so "WHITE" flashed and was gone, and the
+  title showed before the first word and after the last. A block's words
+  group into lines (gap > 1.5 s starts the next), spelled whole from the
+  block's start and held to its end; only a sign block with no words
+  spells the title. The sign wraps wider lines (up to 32 characters,
+  engine v24) rather than drop words past 4 lines of 13.
+  `trim_sign_blocks` ends the model's own sign blocks like the added
+  moments (2-bar line 2+ beats after the last word), bringing the next
+  scene in early.
 - **Beat maps for songs whose tempo moves** (`beats::tempo_map`,
   `Clip::beat_times`, `timeline::grid_time`/`grid_beat`): The Reflex runs
   125.7 BPM for two and a half minutes, then rises to 130, so its
