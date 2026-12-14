@@ -38,6 +38,12 @@ Type: filesandordirs; Name: "{app}\dancers"
 
 [Files]
 Source: "..\target\release\trippin.exe"; DestDir: "{app}"; Flags: ignoreversion
+; The Visual C++ runtime, app-local (whisper.cpp needs MSVCP140 and
+; VCRUNTIME140_1; a clean Windows has neither). release.yml copies them
+; from the runner's Visual Studio redist folder.
+Source: "..\target\release\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\agent\target\release\trippin-agent.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\shaders\*"; DestDir: "{app}\shaders"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dancers\*"; DestDir: "{app}\dancers"; Flags: ignoreversion recursesubdirs createallsubdirs

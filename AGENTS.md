@@ -1222,6 +1222,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     under `Common7/IDE/CommonExtensions/Microsoft/CMake`). Under MSVC `GGML_NATIVE` detects
     nothing and builds plain SSE2 (~15x slower): `.cargo/config.toml` pins an AVX2/FMA/F16C
     baseline, which also keeps CI from building for its own CPU.
+  - **Windows runs Whisper on Vulkan** (whisper-rs `vulkan`, any GPU vendor): 18 s for 3 minutes
+    of singing on the 5070 Ti against 318 s on the CPU. Building needs the Vulkan SDK
+    (`VULKAN_SDK`, glslc on PATH; release.yml installs it). `vulkan-1.dll` is delay-loaded
+    (build.rs) so a PC without a Vulkan driver still starts; `ear::gpu_ready` refuses the
+    listen there, because the first call into a missing delay-loaded DLL crashes.
+  - **The exe now needs MSVCP140/VCRUNTIME140_1** (whisper.cpp's C++): release.yml copies the
+    runtime from the runner's VS redist folder and the installer puts it next to the exe.
+  - **MAX_PATH:** the Vulkan shader generator is a nested MSBuild project deep in `target`;
+    from `C:\Users\jimmy\source\repos\Trippin-ear` its tracker log hit 260 characters
+    (`FTK1011`, reported as "No CMAKE_C_COMPILER could be found"). CI's `D:\a\Trippin\Trippin`
+    is 235. Locally build into a short `--target-dir` (e.g. `C:\Users\jimmy\tv-ear`).
 - **Lyrics saved into the song** (`lyrics::save_to_song`, editor lyric menu, `TRIPPIN_LYRICS_SAVE=1`
   with `--lyrics`): enhanced LRC led by `[re:Trippin]` (`SAVED_MARK`), read back as placed with no
   alignment or listening. MP3 is edited by hand (`id3_set_lyrics`: frames copied byte for byte):

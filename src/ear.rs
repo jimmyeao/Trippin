@@ -103,6 +103,9 @@ pub fn whisper_path() -> Option<PathBuf> {
 /// Listen to the song at `path`. `progress` gets 0..1 as it goes.
 /// Blocking; takes a minute or two on the CPU.
 pub fn listen(path: &Path, demucs: &Path, whisper_model: &Path, progress: impl Fn(f32) + Clone + Send + 'static) -> Result<Ear> {
+    if !gpu_ready() {
+        return Err(anyhow!("lyrics by ear needs a Vulkan graphics driver (vulkan-1.dll wasn't found)"));
+    }
     progress(0.0);
     let t = std::time::Instant::now();
     let vocal = match std::env::var_os("TRIPPIN_EAR_VOCAL") {
@@ -177,8 +180,26 @@ fn separate_vocal(path: &Path, demucs: &Path, progress: impl Fn(f32) + Send + 's
     Ok(vocal)
 }
 
+/// Can Whisper run here? On Windows it's built with the Vulkan backend and
+/// vulkan-1.dll is delay-loaded (build.rs): without a Vulkan driver the
+/// first call into it would crash, so check the DLL loads first.
+pub fn gpu_ready() -> bool {
+    #[cfg(windows)]
+    {
+        // SAFETY: loading the system Vulkan loader runs only its DllMain.
+        unsafe { libloading::Library::new("vulkan-1.dll").is_ok() }
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// Whisper on 16 kHz mono: the words, with DTW times.
 fn transcribe(model: &Path, pcm: &[f32], progress: impl Fn(f32) + Send + 'static) -> Result<Vec<Heard>> {
+    if !gpu_ready() {
+        return Err(anyhow!("lyrics by ear needs a Vulkan graphics driver (vulkan-1.dll wasn't found)"));
+    }
     use whisper_rs::{DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
     // TRIPPIN_EAR_DEBUG=1 leaves whisper.cpp's own log on (and its timings);
     // TRIPPIN_EAR_TOKENS=<file> dumps every token's times as JSON.

@@ -57,6 +57,9 @@ embed-resource = "3.0.6"
 gui = []
 
 [target.'cfg(windows)'.dependencies]
+# Lyrics by ear on the GPU: whisper.cpp's Vulkan backend (any vendor). Building
+# needs the Vulkan SDK (VULKAN_SDK); the driver's vulkan-1.dll runs it.
+whisper-rs = { version = "0.16", features = ["vulkan"] }
 # Webcam capture (camera.rs), Media Foundation.
 nokhwa = { version = "0.10.11", features = ["input-msmf"] }
 # Now-playing from the OS media session (Spotify etc.).
