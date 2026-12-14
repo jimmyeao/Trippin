@@ -1110,7 +1110,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     by the full track (>= 80%) count as a lead-in; a fade-in (The Reflex)
     or quiet intro is in the phrase. A lift out of a lead-in isn't a drop,
     and on a settled grid (its phase >= 2x any other's vote) a fill half a
-    phrase off leads into the next grid line. Two bars off stands only when strong. Min 4 bars apart, then
+    phrase off leads into the next grid line, and so does a strong change
+    (Silence's drums cutting out at 99). The grid can move mid-song
+    (`drop_anchors`): edits and radio mixes drop or add a bar (Silence's
+    Tiesto edit is a bar short in its breakdown and phrases on 100, 108,
+    116 after 93; owner: "everything after it off phrase by a bar";
+    Cascada's dance mix moves twice). A drop (the low band jumping 4 dB on
+    a downbeat and holding two bars, out of 6 bars 8 dB under full)
+    off the grid re-anchors it for everything after the breakdown's last
+    13 bars, and becomes a section start, but only when the 2-bar band
+    changes after it fall on its lines 1.25x more than on the grid's: The
+    Reflex's kick comes in on bar 11 and its phrases stay put. Two bars off stands only when strong. Min 4 bars apart, then
     fill-led splits of long flat stretches. The plan's in-block `cuts`
     land on bar lines outside builds, and `clear_for_text` delays a cut to
     the bar line after the words, not the words' own end. Section

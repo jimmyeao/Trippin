@@ -226,7 +226,7 @@ pub struct SungLine {
 /// The song's vocal likelihood (0..1-ish, tonal sustained mid-band energy)
 /// and how many values a second: what `lyrics::align` slides the lyrics on.
 pub fn vocal_curve(song: &crate::song::Song) -> (Vec<f32>, f64) {
-    let (rms, mid_share, _air, mid_flat) = band_frames(&song.mono, song.sr);
+    let (rms, mid_share, _air, mid_flat, _low) = band_frames(&song.mono, song.sr);
     (vocal_envelope(&rms, &mid_share, &mid_flat), song.sr as f64 / HOP as f64)
 }
 
@@ -241,7 +241,7 @@ pub fn analyze_song(
     first_beat: f64,
     times: &[f64],
 ) -> ClipAnalysis {
-    let (rms, mid_share, air_share, mid_flat) = band_frames(&song.mono, song.sr);
+    let (rms, mid_share, air_share, mid_flat, low) = band_frames(&song.mono, song.sr);
     let vocal = vocal_envelope(&rms, &mid_share, &mid_flat);
     let beats = crate::timeline::grid_beat(bpm, first_beat, times, song.duration).max(0.0);
     let bars = (beats / 4.0).ceil() as usize;
@@ -274,7 +274,8 @@ pub fn analyze_song(
     norm_inplace(&mut energy);
     norm_inplace(&mut onsets);
     norm_inplace(&mut voc);
-    let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids);
+    let anchors = drop_anchors(&rms, &mid_share, &air_share, &low, song.sr as f64 / HOP as f64, &time_of, beats);
+    let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids, &anchors);
     a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
     a.stutters = stutter_spans(&stutter_curve(song, &time_of, beats));
     a.first_beat = first_beat;
@@ -318,15 +319,147 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         vec![0.0; bars],
         vec![0.0; bars],
         vec![0.0; bars],
+        &[],
     );
     a.first_beat = c.first_beat;
     a.beat_times = c.beat_times.clone();
     a
 }
 
+/// A drop that may re-anchor the phrase grid (`drop_anchors`).
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    /// The grid moves for bars after this one.
+    from: usize,
+    drop: usize,
+    /// How much the music changes, after the drop, on each bar mod 4.
+    by_phase: [f32; 4],
+}
+
+/// Drops that re-anchor the phrase grid: (the bar the kick-less stretch
+/// began on, the bar the kick lands back on). A drop is the kick back at
+/// full level on a downbeat and staying (7 of the next 8 beats) after six
+/// bars mostly without it. Only drops on a bar line count: one a beat off
+/// says nothing about the bar.
+fn drop_anchors(
+    rms: &[f32],
+    mid_share: &[f32],
+    air_share: &[f32],
+    low: &[f32],
+    hops_per_s: f64,
+    time_of: &dyn Fn(f64) -> f64,
+    beats: f64,
+) -> Vec<Anchor> {
+    let n = beats.floor().max(0.0) as usize;
+    let win = (0.12 * hops_per_s).ceil().max(1.0) as usize;
+    // The low band over the first 120 ms of each beat, in dB.
+    let kick: Vec<f32> = (0..n)
+        .map(|i| {
+            let h0 = (time_of(i as f64) * hops_per_s).max(0.0) as usize;
+            let h1 = (h0 + win).min(low.len());
+            let e = if h1 > h0 {
+                (h0..h1).map(|h| low[h]).sum::<f32>() / (h1 - h0) as f32
+            } else {
+                0.0
+            };
+            20.0 * (e + 1e-6).log10()
+        })
+        .collect();
+    if n < 64 {
+        return Vec::new();
+    }
+    // A drop: the kick jumps on a downbeat (4 dB over the 6 bars before,
+    // which sat 8 dB under the track's full level) and stays there for the
+    // next two bars. A breakdown is rarely silent (Silence keeps its pads
+    // and a soft pulse), so the jump, not an empty low end, marks it.
+    let full = quantile(&kick, 0.75);
+    let med = |a: usize, b: usize| quantile(&kick[a..b.min(n)], 0.5);
+    let mut drops = Vec::new();
+    let mut i = 24;
+    while i + 8 < n {
+        let (before, bar1, bar2) = (med(i - 24, i), med(i, i + 4), med(i + 4, i + 8));
+        // Both bars: a kick pickup on the bar before the drop is not it.
+        if kick[i] >= before + 4.0
+            && bar1.min(bar2) >= before + 4.0
+            && bar1.min(bar2) >= full - 8.0
+            && before <= full - 8.0
+        {
+            if i % 4 == 0 {
+                drops.push(i / 4);
+            }
+            i += 32;
+        } else {
+            i += 1;
+        }
+    }
+    // Where the changes after each drop fall, by bar mod 4: two bars of
+    // four bands (low, mid, air, overall, in dB) against the two before,
+    // at every bar line. A drop only moves the grid when the music after it
+    // agrees (The Reflex's kick comes in on bar 11, three bars into its
+    // phrase, and its sections stay on the bar-0 grid).
+    let lvl = |v: f32| 20.0 * (v + 1e-6).log10();
+    let feats: Vec<[f32; 4]> = (0..n)
+        .map(|i| {
+            let h0 = (time_of(i as f64) * hops_per_s).max(0.0) as usize;
+            let h1 = ((time_of(i as f64 + 1.0) * hops_per_s).max(0.0) as usize)
+                .min(rms.len())
+                .min(low.len())
+                .min(mid_share.len())
+                .min(air_share.len());
+            if h1 <= h0 {
+                return [-120.0; 4];
+            }
+            let k = (h1 - h0) as f32;
+            let r = rms[h0..h1].iter().sum::<f32>() / k;
+            let m = (h0..h1).map(|h| rms[h] * mid_share[h]).sum::<f32>() / k;
+            let a = (h0..h1).map(|h| rms[h] * air_share[h]).sum::<f32>() / k;
+            let l = low[h0..h1].iter().sum::<f32>() / k;
+            [lvl(l), lvl(m), lvl(a), lvl(r)]
+        })
+        .collect();
+    let bars = n / 4;
+    let line = |b: usize| -> f32 {
+        if b < 2 || b + 2 > bars {
+            return 0.0;
+        }
+        let avg = |a: usize, z: usize, j: usize| feats[a..z].iter().map(|f| f[j]).sum::<f32>() / (z - a) as f32;
+        (0..4)
+            .map(|j| {
+                let d = avg(b * 4, b * 4 + 8, j) - avg(b * 4 - 8, b * 4, j);
+                d * d
+            })
+            .sum::<f32>()
+            .sqrt()
+    };
+    let lines: Vec<f32> = (0..bars).map(line).collect();
+    let cap = quantile(&lines, 0.95);
+    let out: Vec<Anchor> = drops
+        .iter()
+        .enumerate()
+        .map(|(k, &d)| {
+            let end = drops.get(k + 1).copied().unwrap_or(bars).min(d + 32).min(bars);
+            let mut by_phase = [0.0f32; 4];
+            for b in d..end {
+                by_phase[b % 4] += lines[b].min(cap);
+            }
+            // The grid re-anchors over the breakdown's last three phrases:
+            // where in it the edit lost its bar can't be told, and the
+            // break's own start was heard on the old grid.
+            Anchor { from: d.saturating_sub(13), drop: d, by_phase }
+        })
+        .collect();
+    if std::env::var("TRIPPIN_AI_DEBUG").is_ok() {
+        for a in &out {
+            eprintln!("drop at bar {} (from {}), changes after it by phase {:?} (kick full {full:.1} dB)", a.drop, a.from, a.by_phase);
+        }
+    }
+    out
+}
+
 /// One FFT pass per HOP: RMS plus band shares and mid-band spectral flatness
 /// (the vocal heuristic's raw material).
-fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
+fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
+    // (rms, mid share, air share, mid flatness, low-band level under 150 Hz)
     let fft = FftPlanner::new().plan_fft_forward(FFT_SIZE);
     let window: Vec<f32> = (0..FFT_SIZE)
         .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / FFT_SIZE as f32).cos())
@@ -336,7 +469,8 @@ fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>
     let bass = |i: usize| i as f32 * hz < 150.0;
     let air = |i: usize| i as f32 * hz > 5000.0;
     let n = mono.len() / HOP;
-    let (mut rms, mut mid_s, mut air_s, mut flat) = (
+    let (mut rms, mut mid_s, mut air_s, mut flat, mut bass_s) = (
+        Vec::with_capacity(n),
         Vec::with_capacity(n),
         Vec::with_capacity(n),
         Vec::with_capacity(n),
@@ -357,10 +491,12 @@ fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>
         fft.process(&mut spec);
         let (mut lo, mut mi, mut ai, mut mid_g, mut mid_a, mut mid_n) =
             (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0usize);
+        let mut lo2 = 0.0f32;
         for (i, c) in spec[..FFT_SIZE / 2].iter().enumerate() {
             let m = c.norm();
             if bass(i) {
                 lo += m;
+                lo2 += m * m;
             } else if mid(i) {
                 mi += m;
                 mid_g += (m + 1e-6).ln();
@@ -375,6 +511,7 @@ fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>
         // them by the frame's own loudness.
         let gate = ((e / FFT_SIZE as f32).sqrt() * 25.0).min(1.0);
         mid_s.push(mi / total * gate);
+        bass_s.push(lo2.sqrt() / FFT_SIZE as f32);
         air_s.push(ai / total * gate);
         flat.push(if mid_n > 0 {
             ((mid_g / mid_n as f32).exp()) / (mid_a / mid_n as f32 + 1e-9)
@@ -382,7 +519,7 @@ fn band_frames(mono: &[f32], sr: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>
             1.0
         });
     }
-    (rms, mid_s, air_s, flat)
+    (rms, mid_s, air_s, flat, bass_s)
 }
 
 /// Sustained *tonal* mid-band energy = vocals (and sustained synth leads —
@@ -475,10 +612,11 @@ fn finish_analysis(
     vocal: Vec<f32>,
     air: Vec<f32>,
     mid: Vec<f32>,
+    anchors: &[Anchor],
 ) -> ClipAnalysis {
     let bars = energy.len();
     let fills = find_fills(&energy, &onsets);
-    let bounds = find_boundaries(&energy, &onsets, &vocal, &air, &mid, &fills);
+    let bounds = find_boundaries(&energy, &onsets, &vocal, &air, &mid, &fills, anchors);
 
     // Sections between boundaries, labelled against the track's own level.
     let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -640,6 +778,7 @@ fn find_boundaries(
     air: &[f32],
     mid: &[f32],
     fills: &[usize],
+    anchors: &[Anchor],
 ) -> Vec<usize> {
     let bars = energy.len();
     if bars < 8 {
@@ -728,12 +867,34 @@ fn find_boundaries(
     // every phrase, and so every cut, a bar early (owner: "the phrasing is
     // out").
     let start = music_start(energy);
+    // A drop off the grid re-anchors it from the breakdown on, as the live
+    // director does: an edit that drops or adds a bar (Silence's Tiesto
+    // edit, a bar short in the breakdown before its 108 drop) shifts every
+    // phrase after it (owner: "everything after it off phrase by a bar").
+    // Only when the changes after the drop fall on its lines clearly more
+    // (1.25x) than on the grid's: a kick coming in mid-phrase is not an edit.
     let mut votes = [0.0f32; 4];
     for &b in &cand {
         votes[b % 4] += score[b];
     }
     votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
     let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    // (bar after which, new phase) for each drop that moves the grid.
+    let mut shifts: Vec<(usize, usize)> = Vec::new();
+    for a in anchors {
+        let (cur, q) = (shifts.last().map_or(phase, |s| s.1), a.drop % 4);
+        if q != cur && a.by_phase[q] >= 1.25 * a.by_phase[cur] {
+            shifts.push((a.from, q));
+        }
+    }
+    let anchor_at = |b: usize| shifts.iter().filter(|&&(from, _)| b > from).last().map(|&(_, q)| q);
+    // The drop that moved the grid is a section start of its own (Silence's
+    // kick lands on 108, after a riser from 104).
+    for a in anchors.iter().filter(|a| shifts.iter().any(|&(from, _)| from == a.from)) {
+        if a.drop + 1 < bars && !cand.contains(&a.drop) {
+            cand.push(a.drop);
+        }
+    }
     // A settled grid (its phase at least twice any other's vote) takes even
     // changes half a phrase off onto its next line: drums cutting out two
     // bars ahead of a pre-drop break (Silence, bar 99 before the 105 drop)
@@ -741,20 +902,25 @@ fn find_boundaries(
     // "it loses its phrasing around 3 mins in"). Unsettled, a strong one
     // stands as heard.
     let settled = (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
+    // A drop's grid is as settled as a grid gets.
+    let phase_at = |b: usize| anchor_at(b).map_or((phase, settled), |p| (p, true));
+    let mut on_line = Vec::new();
     for b in cand.iter_mut() {
-        let off = (*b + 4 - phase) % 4;
+        let (ph, set) = phase_at(*b);
+        let off = (*b + 4 - ph) % 4;
         if off == 1 {
             *b -= 1;
         } else if off == 3 && *b + 1 < bars {
             *b += 1;
-        } else if off == 2 && settled && *b + 2 < bars {
+        } else if off == 2 && set && *b + 2 < bars {
             *b += 2;
         }
+        on_line.push((*b, (*b + 4 - ph) % 4 == 0));
     }
-    cand.retain(|&b| (b + 4 - phase) % 4 == 0 || score[b] > m + 1.0 * sd);
+    cand.retain(|&b| on_line.iter().any(|&(c, ok)| c == b && ok) || score[b] > m + 1.0 * sd);
     cand.sort_unstable();
     if std::env::var("TRIPPIN_AI_DEBUG").is_ok() {
-        eprintln!("phrase phase {phase} (music from bar {start}) votes {votes:?} settled {settled} candidates {cand:?}");
+        eprintln!("phrase phase {phase} (music from bar {start}) votes {votes:?} settled {settled} shifts {shifts:?} candidates {cand:?}");
     }
     cand.dedup();
     // At least 4 bars apart: keep the stronger of two close boundaries.
@@ -781,13 +947,14 @@ fn find_boundaries(
     for &f in fills {
         // On the phrase grid too: a fill heard on the downbeat (The Reflex's
         // bars 16, 32 and 116) starts its own phrase, not the next bar's.
-        let b = match (f + 1 + 4 - phase) % 4 {
+        let (ph, set) = phase_at(f + 1);
+        let b = match (f + 1 + 4 - ph) % 4 {
             0 => f + 1,
             1 => f,
             3 => f + 2,
             // Half a phrase off: onto the next line of a settled grid, else
             // as heard.
-            _ if settled => f + 3,
+            _ if set => f + 3,
             _ => f + 1,
         };
         let isolated = !fills.contains(&(f + 1)) && f.checked_sub(1).is_none_or(|p| !fills.contains(&p));
@@ -5059,6 +5226,29 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_off_the_grid_moves_the_phrases_after_it() {
+        // Sections on 1 mod 4 (an edit a bar short), then on 0 mod 4 after
+        // a breakdown whose drop lands on bar 56.
+        let mut energy = vec![0.0f32; 80];
+        let mut level = 0.3;
+        for (b, e) in energy.iter_mut().enumerate() {
+            if [9, 17, 25, 33, 41, 52, 60].contains(&b) {
+                level = if level > 0.5 { 0.3 } else { 0.9 };
+            }
+            *e = level;
+        }
+        let z = vec![0.0; 80];
+        let on_its_lines = Anchor { from: 43, drop: 56, by_phase: [30.0, 10.0, 5.0, 5.0] };
+        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[on_its_lines]);
+        assert!(b.contains(&52) && b.contains(&60), "{b:?}");
+        assert!(b.contains(&9) && b.contains(&41), "{b:?}");
+        // A drop the music after it doesn't follow leaves the grid alone.
+        let not = Anchor { by_phase: [10.0, 30.0, 5.0, 5.0], ..on_its_lines };
+        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[not]);
+        assert!(!b.contains(&52) && !b.contains(&60), "{b:?}");
+    }
+
+    #[test]
     fn phrases_count_from_the_music_not_a_silent_lead_in() {
         // Silence (Tiesto edit): an empty first bar, then the track.
         assert_eq!(music_start(&[0.18, 0.92, 0.92, 0.93, 0.93, 0.94, 0.9, 0.9]), 1);
@@ -5556,7 +5746,7 @@ mod tests {
         for e in energy.iter_mut().skip(17) {
             *e = 0.9;
         }
-        let a = finish_analysis(0, "x", 120.0, 160.0, energy, vec![0.5; 40], vec![0.0; 40], vec![0.0; 40], vec![0.0; 40]);
+        let a = finish_analysis(0, "x", 120.0, 160.0, energy, vec![0.5; 40], vec![0.0; 40], vec![0.0; 40], vec![0.0; 40], &[]);
         assert!(a.drops.contains(&17), "drops {:?}", a.drops);
         assert!(a.blocks.iter().any(|(_, s, _)| *s == 17), "blocks {:?}", a.blocks);
         // No block shorter than 2 bars.
