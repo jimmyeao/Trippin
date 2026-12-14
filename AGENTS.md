@@ -1238,8 +1238,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     runtime from the runner's VS redist folder and the installer puts it next to the exe.
   - **MAX_PATH:** the Vulkan shader generator is a nested MSBuild project deep in `target`;
     from `C:\Users\jimmy\source\repos\Trippin-ear` its tracker log hit 260 characters
-    (`FTK1011`, reported as "No CMAKE_C_COMPILER could be found"). CI's `D:\a\Trippin\Trippin`
-    is 235. Locally build into a short `--target-dir` (e.g. `C:\Users\jimmy\tv-ear`).
+    (`FTK1011`, reported as "No CMAKE_C_COMPILER could be found"). CI hit 262 too (newer cargo
+    and CMake nest deeper; the v0.33.0 run failed on it), so release.yml builds from a `subst T:`
+    drive (244). Locally build into a short `--target-dir` (e.g. `C:\Users\jimmy\tv-ear`).
 - **Lyrics saved into the song** (`lyrics::save_to_song`, editor lyric menu, `TRIPPIN_LYRICS_SAVE=1`
   with `--lyrics`): enhanced LRC led by `[re:Trippin]` (`SAVED_MARK`), read back as placed with no
   alignment or listening. MP3 is edited by hand (`id3_set_lyrics`: frames copied byte for byte):
@@ -1322,6 +1323,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
   shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
   -wordsPos -1` on the player shows words without a feed for a recording.
+  It renders on Unity layer 29, which the main camera culls: on 30 it hid
+  unity_kaleido's full-screen pass (kaleido uses 30 to keep the pass out of
+  its chamber camera), and engine v24 drew kaleido black. A show that needs
+  a private layer must not share one, so grep for `layer =` first.
   Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
   `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
 - **Whisper word starts run early after a pause** (`lyrics::refine_starts`,

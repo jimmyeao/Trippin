@@ -47,7 +47,7 @@ INSTALLERS = [r"^Trippin-Setup-.*\.exe$", r"^Trippin-macOS-.*\.pkg$", r"^Trippin
 
 
 def run(*cmd, cwd=ROOT, capture=True, check=True):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=capture, text=True)
+    r = subprocess.run(cmd, cwd=cwd, capture_output=capture, text=True, encoding="utf-8", errors="replace")
     if check and r.returncode != 0:
         sys.exit(f"failed: {' '.join(map(str, cmd))}\n{(r.stderr or '') + (r.stdout or '')}")
     return (r.stdout or "").strip()
@@ -250,7 +250,7 @@ def wait_for_ci(version):
         sys.exit(f"no release.yml run for {tag} appeared")
     print(f"watching run {run_id} ...", flush=True)
     r = subprocess.run(["gh", "run", "watch", str(run_id), "-R", REPO, "--exit-status", "--interval", "60"],
-                       cwd=ROOT, capture_output=True, text=True)
+                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.exit(f"release.yml failed: gh run view {run_id} -R {REPO} --log-failed")
     rel = json.loads(run("gh", "release", "view", tag, "-R", REPO, "--json", "assets"))
