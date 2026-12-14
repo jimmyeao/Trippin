@@ -4119,7 +4119,9 @@ fn hold_cap(
         let hold = hold_limit(kind, scene_meta(&cur).flight);
         let gap = next - t;
         let step = if gap <= 2.0 * hold { gap / 2.0 } else { hold };
-        let at = (((t + step) / 4.0).round() * 4.0).clamp(b0, (b1 - 4.0).max(b0));
+        // On the block's 2-bar lines (it starts on the phrase), not just any
+        // bar: a split on an odd bar of the phrase read as off the music.
+        let at = (b0 + ((t + step - b0) / 8.0).round() * 8.0).clamp(b0, (b1 - 4.0).max(b0));
         let ok = !cur.is_empty()
             && cur != "void"
             && gap > hold + 0.01
