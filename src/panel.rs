@@ -3055,13 +3055,13 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
                 ui.checkbox(&mut s.lyrics_online, "Look up online").on_hover_text(
                     "Ask LRCLIB for lyrics (sends the artist and title). Also used by the timeline editor and the AI show builder.",
                 );
-                if crate::whisper::helper().is_some() {
+                {
                     let was = s.lyrics_by_ear;
                     ui.checkbox(&mut s.lyrics_by_ear, "Place by ear").on_hover_text(
                         "Timeline songs: listen to each song once (vocals separated, then Whisper) and put every lyric \
                          line where it's actually sung, so club and extended mixes line up. Songs with no lyrics online \
-                         get the words heard. The first listen takes up to a minute a song; it's remembered after. \
-                         Development build only (needs Python with Demucs and Whisper on this machine).",
+                         get the words heard. Each song is listened to once (a few minutes) and remembered after. \
+                         The first listen downloads the models (about 1 GB).",
                     );
                     if s.lyrics_by_ear != was {
                         crate::lyrics::forget_editor();

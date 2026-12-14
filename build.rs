@@ -11,4 +11,11 @@ fn main() {
             .manifest_optional()
             .expect("embed logo.ico");
     }
+    // whisper.cpp's Vulkan backend (lyrics by ear) links vulkan-1.dll.
+    // Delay-load it, so a PC without a Vulkan driver still starts: the DLL
+    // is only loaded when Whisper runs, and `ear::gpu_ready` checks first.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:vulkan-1.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
 }

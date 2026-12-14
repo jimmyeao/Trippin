@@ -1,0 +1,11 @@
+[env]
+# whisper.cpp (whisper-rs-sys, lyrics by ear) takes GGML_* from the
+# environment as CMake options. Under MSVC, GGML_NATIVE detects nothing and
+# builds plain SSE2, which ran Whisper ~15x slower; and a native build on
+# the CI machine could use instructions a user's CPU lacks. So: a fixed
+# x86-64 baseline of AVX2/FMA/F16C (Haswell, 2013+). ARM ignores these.
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"

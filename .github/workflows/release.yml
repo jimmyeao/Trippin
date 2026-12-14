@@ -74,8 +74,29 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           "Version: $v"
 
+      # Lyrics by ear: whisper.cpp's Vulkan backend needs the SDK (headers,
+      # glslc) to build. The runner already has LLVM (bindgen) and CMake.
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: false
+          cache: true
+
       - name: Build (release, no console window)
         run: cargo build --release --locked --features gui
+
+      # whisper.cpp's C++ needs MSVCP140 / VCRUNTIME140_1, which a clean
+      # Windows lacks: ship the runtime app-local (installer/trippin.iss).
+      - name: Copy the Visual C++ runtime next to the exe
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object FullName | Select-Object -Last 1
+          "CRT: $($crt.FullName)"
+          foreach ($f in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            Copy-Item (Join-Path $crt.FullName $f) target\release\
+          }
 
       # The DJ-box agent: standalone crate, its own lockfile/target dir.
       # Goes into the installer (installer/trippin.iss) and out as a zip
