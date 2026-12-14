@@ -1,16 +1,14 @@
 //! Lyrics placed by ear: what Whisper hears sung in a song file, for
 //! `lyrics::for_song` to put each lyric line where it is actually sung.
 //!
-//! A development bridge: Trippin runs `tools/lyrics_whisper.py` (Demucs
-//! vocal separation, then Whisper with word timestamps) with this
-//! machine's Python, found next to the app or via `TRIPPIN_WHISPER_SCRIPT`
-//! (`TRIPPIN_WHISPER_PY` names the interpreter, default `python`). Nothing
-//! is shipped: without the script the setting doesn't show.
+//! The listen runs in-process (`ear.rs`: Demucs on rten, then whisper.cpp),
+//! its models downloaded on first use. `TRIPPIN_WHISPER_SCRIPT` instead runs
+//! the old Python helper (`tools/lyrics_whisper.py`, with
+//! `TRIPPIN_WHISPER_PY` or `python`), kept to compare the two.
 //!
 //! The answer is cached per file (path, size and modified time) in
-//! `<data dir>/lyrics/heard`, so a song is listened to once (~10-40 s on the
-//! dev GPU). One listen runs at a time; a failed one isn't cached, so it's
-//! tried again next time.
+//! `<data dir>/lyrics/heard`, so a song is listened to once. One listen runs
+//! at a time; a failed one isn't cached, so it's tried again next time.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -31,7 +29,7 @@ pub struct Heard {
 /// What a listen found: the words heard, and how loud the separated vocal
 /// is (one value per `hop` s), which says *when* something is sung even
 /// where the words can't be made out.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Ear {
     pub words: Vec<Heard>,
     #[serde(default)]
@@ -50,30 +48,19 @@ pub fn set_enabled(on: bool) {
     ON.store(on, Ordering::Relaxed);
 }
 
-/// Placing lyrics by ear is on and the helper is here.
+/// Placing lyrics by ear is on.
 pub fn enabled() -> bool {
-    ON.load(Ordering::Relaxed) && helper().is_some()
+    ON.load(Ordering::Relaxed)
 }
 
-/// The helper script and interpreter, if this machine has the script.
+/// The Python helper and interpreter, when `TRIPPIN_WHISPER_SCRIPT` asks
+/// for it instead of the in-process listen.
 pub fn helper() -> Option<&'static (PathBuf, PathBuf)> {
     static H: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
     H.get_or_init(|| {
         let py = std::env::var_os("TRIPPIN_WHISPER_PY").map_or_else(|| PathBuf::from("python"), PathBuf::from);
-        if let Some(s) = std::env::var_os("TRIPPIN_WHISPER_SCRIPT") {
-            let s = PathBuf::from(s);
-            return s.is_file().then_some((py, s));
-        }
-        let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
-        for start in starts.into_iter().flatten() {
-            for dir in start.ancestors() {
-                let s = dir.join("tools").join("lyrics_whisper.py");
-                if s.is_file() {
-                    return Some((py, s));
-                }
-            }
-        }
-        None
+        let s = PathBuf::from(std::env::var_os("TRIPPIN_WHISPER_SCRIPT")?);
+        s.is_file().then_some((py, s))
     })
     .as_ref()
 }
@@ -113,17 +100,53 @@ pub fn cached(path: &Path) -> Option<Ear> {
     serde_json::from_slice::<Ear>(&b).ok().filter(|e| !e.vocal.is_empty() && e.hop > 0.0)
 }
 
-/// What's sung in the song at `path`: from the cache, else by running the
-/// helper (blocks for the listen). None: no helper, or it failed.
+/// What's sung in the song at `path`: from the cache, else by listening
+/// (blocks; downloads the models the first time). None: it failed.
 pub fn heard(path: &Path) -> Option<Ear> {
     if let Some(w) = cached(path) {
         return Some(w);
     }
-    let (py, script) = helper()?;
     set_listening(path, Some(-1.0));
-    let res = listen(path, py, script);
+    let res = match helper() {
+        Some((py, script)) => listen(path, py, script),
+        None => listen_here(path),
+    };
     set_listening(path, None);
     res
+}
+
+/// The in-process listen (`ear.rs`), written to the cache.
+fn listen_here(path: &Path) -> Option<Ear> {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    // Another caller may have listened while this one waited.
+    if let Some(w) = cached(path) {
+        return Some(w);
+    }
+    // Still "waiting" (a sweep in the editor) while the models download.
+    let (demucs, model) = match crate::ear::ensure_models(|_| {}) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("whisper: models: {e:#}");
+            return None;
+        }
+    };
+    let p = path.to_path_buf();
+    let ear = match crate::ear::listen(path, &demucs, &model, move |x| set_listening(&p, Some(x.clamp(0.0, 1.0)))) {
+        Ok(ear) => ear,
+        Err(e) => {
+            eprintln!("whisper: {} failed: {e:#}", path.display());
+            return None;
+        }
+    };
+    let out = cache_file(path);
+    let tmp = out.with_extension("part");
+    let saved = out.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+        && serde_json::to_vec(&ear).is_ok_and(|b| std::fs::write(&tmp, b).is_ok())
+        && std::fs::rename(&tmp, &out).is_ok();
+    if !saved {
+        eprintln!("whisper: couldn't cache the listen in {}", out.display());
+    }
+    Some(ear)
 }
 
 fn listen(path: &Path, py: &Path, script: &Path) -> Option<Ear> {

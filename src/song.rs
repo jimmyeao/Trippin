@@ -114,6 +114,38 @@ pub(crate) fn decode(path: &Path) -> Result<(Vec<f32>, u32)> {
 
 /// Mono (for analysis) and interleaved 16-bit stereo (for playback).
 fn decode_full(path: &Path) -> Result<(Vec<f32>, Vec<i16>, u32)> {
+    let mut mono = Vec::new();
+    let mut stereo: Vec<i16> = Vec::new();
+    let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+    let sr = decode_frames(path, |frame| {
+        mono.push(frame.iter().sum::<f32>() / frame.len() as f32);
+        let l = frame[0];
+        let r = frame.get(1).copied().unwrap_or(l);
+        stereo.push(q(l));
+        stereo.push(q(r));
+    })?;
+    if mono.is_empty() {
+        return Err(anyhow!("no decodable audio"));
+    }
+    Ok((mono, stereo, sr))
+}
+
+/// Stereo as two channels at the file's rate (mono files are doubled).
+pub(crate) fn decode_stereo(path: &Path) -> Result<([Vec<f32>; 2], u32)> {
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    let sr = decode_frames(path, |frame| {
+        l.push(frame[0]);
+        r.push(frame.get(1).copied().unwrap_or(frame[0]));
+    })?;
+    if l.is_empty() {
+        return Err(anyhow!("no decodable audio"));
+    }
+    Ok(([l, r], sr))
+}
+
+/// Decode every frame (one sample per channel) of the file's audio track
+/// to `each`; returns the sample rate.
+fn decode_frames(path: &Path, mut each: impl FnMut(&[f32])) -> Result<u32> {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::errors::Error as SymphoniaError;
     use symphonia::core::formats::probe::Hint;
@@ -149,9 +181,6 @@ fn decode_full(path: &Path) -> Result<(Vec<f32>, Vec<i16>, u32)> {
         .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .context("unsupported codec")?;
 
-    let mut mono = Vec::new();
-    let mut stereo: Vec<i16> = Vec::new();
-    let q = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
     let mut sr = 0u32;
     let mut interleaved = Vec::new();
     loop {
@@ -178,17 +207,13 @@ fn decode_full(path: &Path) -> Result<(Vec<f32>, Vec<i16>, u32)> {
         interleaved.clear();
         decoded.copy_to_vec_interleaved::<f32>(&mut interleaved);
         for frame in interleaved.chunks(channels) {
-            mono.push(frame.iter().sum::<f32>() / channels as f32);
-            let l = frame[0];
-            let r = frame.get(1).copied().unwrap_or(l);
-            stereo.push(q(l));
-            stereo.push(q(r));
+            each(frame);
         }
     }
-    if sr == 0 || mono.is_empty() {
+    if sr == 0 {
         return Err(anyhow!("no decodable audio"));
     }
-    Ok((mono, stereo, sr))
+    Ok(sr)
 }
 
 /// The same log spectral-flux the live analyser computes — the live-match

@@ -1189,9 +1189,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   pulse of the same visible size, because the drift back after each kick
   is motion too: check sims with frame strips across a kick
   (`--snap-at 6.2,6.25,6.33,6.45,6.65` with `--snap-track`) as well.
-- **Lyrics by ear** (`whisper.rs`, `lyrics::with_ear`, `Settings::lyrics_by_ear`, a development
-  bridge): Trippin runs `tools/lyrics_whisper.py` (Demucs vocals, then Whisper word timestamps)
-  with this machine's Python and caches the words per file in `<data dir>/lyrics/heard`. The
+- **Lyrics by ear** (`whisper.rs`, `ear.rs`, `separate.rs`, `lyrics::with_ear`,
+  `Settings::lyrics_by_ear`): an in-process listen (Demucs vocals on rten, then whisper.cpp
+  large-v3-turbo word times) cached per file in `<data dir>/lyrics/heard`. The
   lyric words are matched to them in order (LCS); each heard line moves by the median of its
   words' shifts (a stray early "we" dragged a line otherwise), unheard lines ride with the
   heard line before. Measured on the owner's tracks (`tools/lyrics_whisper_test.py`): LRCLIB
@@ -1199,9 +1199,29 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   timings and other cuts are re-placed (the one-offset slide put Proper Education's club mix
   ~95 s early); under 40% of lines heard keeps only the heard ones; no lyrics at all makes
   lines from confident heard words (Whisper hears "thank you" in silence: dropped). The
-  setting shows only when the helper script is found. Not shippable as is.
-  The editor draws the helper's own progress (`PROGRESS x` lines on stdout: tqdm swapped for a
-  counter; separation 0-40%) on the lyric strip, and the AI builder's Build waits for it.
+  editor draws the listen's progress (separation 0-40%) on the lyric strip, and the AI
+  builder's Build waits for it. `TRIPPIN_WHISPER_SCRIPT=tools/lyrics_whisper.py` runs the old
+  Python helper instead (to compare). `--ear <audio> [out.json]` listens from the CLI;
+  `--ear-vocals` writes the separated vocal; `TRIPPIN_EAR_DEBUG`/`_TOKENS`/`_VOCAL` in `ear.rs`.
+  - **Demucs** (`tools/demucs_onnx.py`): the graph leaves the STFT out (no complex numbers in
+    ONNX); `separate.rs` does `_spec`/`_ispec` and `apply_model`'s split (overlap 0.25, triangle
+    weights, no random shift). It matched demucs at 48.5 dB SNR on a whole song. Run it on a
+    rten pool of its own: the app's shared pool is capped at 2 threads and took 231 s, not 88 s,
+    for a 7-minute track. The model lives on the `ear-models-v1` release: publish model
+    releases with `--latest=false` (the website's download buttons and `update.rs` follow
+    GitHub's "latest").
+  - **whisper.cpp's `t_dtw` is where a token *ends*.** As word starts they landed 0.33 s after
+    the vocal rose (openai-whisper's sit 0.18 s before it); the previous token's `t_dtw` put
+    them 0.0 s from openai-whisper's and +0.08 s from the rise.
+  - **Only the sung stretches go to Whisper** (`sung_spans`, `pack`/`unpack`): its CPU cost is
+    per 30 s window (~35 s each on the 265K), and a club track is mostly instrumental; it also
+    stopped the "thank you"s.
+  - **Build:** whisper-rs-sys's bundled bindings are Linux ones and fail on Windows (`FILE`
+    layout asserts), so bindgen needs libclang (CI runners have it; locally set
+    `LIBCLANG_PATH`, e.g. to the DLL in the `libclang` PyPI wheel) and CMake (Visual Studio's,
+    under `Common7/IDE/CommonExtensions/Microsoft/CMake`). Under MSVC `GGML_NATIVE` detects
+    nothing and builds plain SSE2 (~15x slower): `.cargo/config.toml` pins an AVX2/FMA/F16C
+    baseline, which also keeps CI from building for its own CPU.
 - **Lyrics saved into the song** (`lyrics::save_to_song`, editor lyric menu, `TRIPPIN_LYRICS_SAVE=1`
   with `--lyrics`): enhanced LRC led by `[re:Trippin]` (`SAVED_MARK`), read back as placed with no
   alignment or listening. MP3 is edited by hand (`id3_set_lyrics`: frames copied byte for byte):

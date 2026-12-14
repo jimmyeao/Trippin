@@ -35,6 +35,8 @@ beat-this = "1.0.0"
 # Person segmentation for the camera (segment.rs): the same rten beat-this uses.
 rten = "0.24"
 rten-tensor = "0.24"
+# Lyrics by ear (ear.rs): whisper.cpp for the words; Demucs runs on rten.
+whisper-rs = "0.16"
 memmap2 = "0.9.11"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 tungstenite = "0.30.0"
@@ -74,6 +76,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
 # Webcam capture (camera.rs), AVFoundation.
 nokhwa = { version = "0.10.11", features = ["input-avfoundation"] }
 block2 = "0.6"

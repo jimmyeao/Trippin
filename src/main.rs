@@ -45,6 +45,8 @@ mod link;
 mod looks;
 mod lyrics;
 mod whisper;
+mod ear;
+mod separate;
 mod teach;
 mod config;
 mod dancer;
@@ -4391,6 +4393,36 @@ fn main() -> Result<()> {
     // `--seg-test <image> <out.png>`: the camera cut-out on a still: prints
     // the model's input/output and the time per frame, writes the mask
     // beside the image (person white).
+    // `--ear <audio> [out.json]`: listen to a song in-process (Demucs +
+    // Whisper), as lyrics by ear does. `--ear-vocals <audio> <out.f32>`
+    // writes the separated mono vocal (raw f32 LE at 44.1 kHz) to check it
+    // against demucs.
+    if let Some(i) = args.iter().position(|a| a == "--ear") {
+        let inp = std::path::PathBuf::from(anyhow::Context::context(args.get(i + 1), "--ear <audio> [out.json]")?);
+        let (demucs, model) = ear::ensure_models(|p| eprint!("\rdownloading {:5.1}%", p * 100.0))?;
+        let ear = ear::listen(&inp, &demucs, &model, |p| eprint!("\r{:5.1}%", p * 100.0))?;
+        eprintln!();
+        for w in &ear.words {
+            println!("{:8.2} {:8.2} {:.2} {}", w.t0, w.t1, w.p, w.text);
+        }
+        if let Some(out) = args.get(i + 2) {
+            std::fs::write(out, serde_json::to_vec(&ear)?)?;
+        }
+        return Ok(());
+    }
+    if let Some(i) = args.iter().position(|a| a == "--ear-vocals") {
+        let usage = "--ear-vocals <audio> <out.f32>";
+        let (inp, out) = (anyhow::Context::context(args.get(i + 1), usage)?, anyhow::Context::context(args.get(i + 2), usage)?);
+        let (x, sr) = song::decode_stereo(std::path::Path::new(inp))?;
+        let x = [ear::resample(&x[0], sr, separate::SR), ear::resample(&x[1], sr, separate::SR)];
+        let model = anyhow::Context::context(separate::model_path(), "no vocal model (TRIPPIN_DEMUCS)")?;
+        let t = std::time::Instant::now();
+        let v = separate::Separator::load(&model)?.vocals(&x, |p| eprint!("\r{:5.1}%", p * 100.0))?;
+        eprintln!("\nseparated in {:.1} s", t.elapsed().as_secs_f64());
+        let bytes: Vec<u8> = (0..v[0].len()).flat_map(|i| (0.5 * (v[0][i] + v[1][i])).to_le_bytes()).collect();
+        std::fs::write(out, bytes)?;
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--seg-test") {
         let (inp, out) = (anyhow::Context::context(args.get(i + 1), "--seg-test <image> <out.png>")?, anyhow::Context::context(args.get(i + 2), "--seg-test <image> <out.png>")?);
         // `--seg-selfie` checks the bundled fallback model instead of MODNet.
