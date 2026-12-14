@@ -82,8 +82,16 @@ jobs:
           install_runtime: false
           cache: true
 
+      # From a drive letter: whisper.cpp's Vulkan shader generator is a nested
+      # MSBuild project deep in target\, and from D:\a\Trippin\Trippin its
+      # tracker logs hit 262 characters (MAX_PATH is 260: FTK1011, "No
+      # CMAKE_C_COMPILER could be found"). T:\ is the same folder, 18 shorter.
       - name: Build (release, no console window)
-        run: cargo build --release --locked --features gui
+        shell: pwsh
+        run: |
+          subst T: "$env:GITHUB_WORKSPACE"
+          Set-Location T:\
+          cargo build --release --locked --features gui
 
       # whisper.cpp's C++ needs MSVCP140 / VCRUNTIME140_1, which a clean
       # Windows lacks: ship the runtime app-local (installer/trippin.iss).
