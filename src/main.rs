@@ -30,6 +30,7 @@
 mod accent;
 mod livelyrics;
 mod albumart;
+mod update;
 mod artfind;
 mod camera;
 mod segment;
@@ -4700,6 +4701,9 @@ fn main() -> Result<()> {
     let env = audio::EnvLog::new();
 
     let mut settings = Settings::load();
+    if settings.update_check {
+        update::check();
+    }
     // Effects packs: the scene list is fixed for the run, so which packs
     // load is decided here, before anything lists scenes.
     packs::init(&settings.disabled_packs, &settings.packs_dir);

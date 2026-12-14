@@ -714,6 +714,10 @@ pub struct Settings {
     /// Place lyrics where they're heard sung (whisper.rs): a development
     /// bridge to a Python helper (Demucs + Whisper) on this machine.
     pub lyrics_by_ear: bool,
+    /// Look for a newer Trippin release at startup (`update.rs`).
+    pub update_check: bool,
+    /// The release the user said "not now" to: no banner until a newer one.
+    pub update_skip: String,
     /// Lyrics on screen in live shows (no timeline): off, choruses, or
     /// every line (`livelyrics.rs`).
     pub live_lyrics: crate::livelyrics::LiveLyricsMode,
@@ -923,6 +927,8 @@ impl Default for Settings {
             ai_web_search: true,
             lyrics_online: true,
             lyrics_by_ear: false,
+            update_check: true,
+            update_skip: String::new(),
             live_lyrics: Default::default(),
             beat_model: true,
             unity_link: false,

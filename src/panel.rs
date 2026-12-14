@@ -536,6 +536,31 @@ fn build_ui(
                 .stroke(egui::Stroke::new(1.0, crate::ui_theme::BORDER)),
         )
         .show(ui, |ui| topbar(ui, tab, s, st));
+    // A newer release (update.rs): one line under the tabs until it's
+    // downloaded or put off.
+    if let Some((ver, url)) = crate::update::available().filter(|(v, _)| s.update_skip != *v) {
+        egui::Panel::top("update")
+            .frame(
+                egui::Frame::NONE
+                    .fill(crate::ui_theme::ACCENT_SEL)
+                    .inner_margin(egui::Margin::symmetric(12, 5))
+                    .stroke(egui::Stroke::new(1.0, crate::ui_theme::BORDER)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("Trippin {ver} is out (you have {}).", env!("CARGO_PKG_VERSION")))
+                            .color(crate::ui_theme::TEXT),
+                    );
+                    if ui.button("Download").on_hover_text("opens the release page; run the installer from there").clicked() {
+                        crate::update::open(&url);
+                    }
+                    if ui.button("Not now").on_hover_text("no reminder until a newer version than this one").clicked() {
+                        s.update_skip = ver.clone();
+                    }
+                });
+            });
+    }
 
     // One outer margin for every page (review rule): nothing may touch the
     // window edge, so nothing can clip against it either.
@@ -4866,6 +4891,9 @@ fn settings_tab(
             }
             ui.checkbox(&mut s.random_order, "Random order")
                 .on_hover_text("Shuffle the rotation instead of playing it in order");
+            ui.checkbox(&mut s.update_check, "Check for updates at startup").on_hover_text(
+                "Asks GitHub whether a newer Trippin is out and shows a download link at the top                  if so. Nothing installs by itself, and nothing about you is sent.",
+            );
             // External engine (the Unity shows in unity/): its unity_* scenes
             // join the rotation while its frames are arriving.
             ui.checkbox(&mut s.unity_link, "Unity engine link")

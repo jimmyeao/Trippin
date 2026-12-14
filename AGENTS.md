@@ -910,6 +910,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   handshake; stop it when done (also in `exiting`). Non-Hue bulbs can't
   stream: they're plain light commands at <= 8/s total (`slow_worker`), a
   bar at a time, with each light's state saved and restored.
+- **Update check** (`update.rs`, `Settings::update_check`/`update_skip`):
+  one GET of the repo's release list at startup, generic user agent;
+  only `vX.Y.Z` tags count (packs and Unity engines are releases too, so
+  "latest" isn't the app), drafts and prereleases skipped. The panel's
+  banner opens the release page; "Not now" skips that version.
+  `TRIPPIN_UPDATE_AS=0.30.0` pretends to be an older build to see it.
 - **HTTP clients use the OS trust store** (`config::tls()`, ureq's
   `platform-verifier` feature). ureq's default bundled roots failed with
   `invalid certificate: UnknownIssuer` on the owner's M2, whose network

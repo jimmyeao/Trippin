@@ -48,6 +48,10 @@ CI also builds `Trippin.app` as a universal binary (Intel + Apple Silicon).
 Install it with **`Trippin-macOS-<version>.pkg`** from releases or workflow
 artifacts: it installs to `/Applications`, and running a newer package
 upgrades in place. It quits a running Trippin, then replaces the old app.
+Trippin checks GitHub for a newer release when it starts (Settings >
+"Check for updates at startup", on by default) and shows a **Download**
+link at the top of the control panel when there is one; it never installs
+anything by itself.
 Settings, timelines and the downloaded Unity engine in `~/Library/Application
 Support/Trippin` are kept. `Trippin-macOS-<version>.zip` (the bare app, drag
 to Applications) is still published.
