@@ -734,22 +734,28 @@ fn find_boundaries(
     }
     votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
     let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    // A settled grid (its phase at least twice any other's vote) takes even
+    // changes half a phrase off onto its next line: drums cutting out two
+    // bars ahead of a pre-drop break (Silence, bar 99 before the 105 drop)
+    // made 2-bar blocks and every cut after them off the phrase (owner:
+    // "it loses its phrasing around 3 mins in"). Unsettled, a strong one
+    // stands as heard.
+    let settled = (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
     for b in cand.iter_mut() {
         let off = (*b + 4 - phase) % 4;
         if off == 1 {
             *b -= 1;
         } else if off == 3 && *b + 1 < bars {
             *b += 1;
+        } else if off == 2 && settled && *b + 2 < bars {
+            *b += 2;
         }
     }
     cand.retain(|&b| (b + 4 - phase) % 4 == 0 || score[b] > m + 1.0 * sd);
     cand.sort_unstable();
     if std::env::var("TRIPPIN_AI_DEBUG").is_ok() {
-        eprintln!("phrase phase {phase} (music from bar {start}) votes {votes:?} candidates {cand:?}");
+        eprintln!("phrase phase {phase} (music from bar {start}) votes {votes:?} settled {settled} candidates {cand:?}");
     }
-    // A settled grid (its phase at least twice any other's vote) takes even
-    // the fills half a phrase off onto its next line.
-    let settled = (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
     cand.dedup();
     // At least 4 bars apart: keep the stronger of two close boundaries.
     let mut out: Vec<usize> = vec![0];
