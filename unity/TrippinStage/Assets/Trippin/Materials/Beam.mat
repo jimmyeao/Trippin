@@ -30,9 +30,12 @@ Material:
     - _Hot: 0.6
     - _Intensity: 4
     - _Smoke: 0.7
+    - _SmokeScale: 0.22
+    - _SmokeVol: 0
     - _Spread: 0.002
     - _Width: 0.03
     m_Colors:
     - _Color: {r: 1, g: 0, b: 0, a: 1}
+    - _SmokeEdge: {r: 0.25, g: 0.85, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
