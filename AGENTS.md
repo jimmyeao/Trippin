@@ -1323,6 +1323,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
   shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
   -wordsPos -1` on the player shows words without a feed for a recording.
+  It renders on Unity layer 29, which the main camera culls: on 30 it hid
+  unity_kaleido's full-screen pass (kaleido uses 30 to keep the pass out of
+  its chamber camera), and engine v24 drew kaleido black. A show that needs
+  a private layer must not share one, so grep for `layer =` first.
   Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
   `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
 - **Whisper word starts run early after a pause** (`lyrics::refine_starts`,

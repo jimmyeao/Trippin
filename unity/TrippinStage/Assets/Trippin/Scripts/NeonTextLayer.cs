@@ -30,7 +30,9 @@ namespace TrippinStage
         public Camera mainCam;
         public RenderTexture output;
 
-        public const int Layer = 30;
+        // Not 30: unity_kaleido hides its full-screen pass from its chamber
+        // camera on 30, and the main camera culling this layer drew it black.
+        public const int Layer = 29;
         static readonly Vector3 Origin = new Vector3(0f, -2000f, 0f);
         const float H = 0.85f, Adv = NeonFont.Width * H + 0.2f, Space = 0.45f, LineGap = 1.35f;
         const float Dist = 12f, Fov = 30f;
