@@ -591,13 +591,18 @@ impl Editor {
                 .take()
             {
                 match res {
-                    Ok(crate::ai::ShowBuild { cues, grids, note }) => {
+                    Ok(crate::ai::ShowBuild { cues, grids, phrases, note }) => {
                         if let Some(doc) = doc_opt.as_mut() {
                             for (i, bpm, first_beat, times) in grids {
                                 if let Some(c) = doc.clips.get_mut(i) {
                                     c.bpm = bpm;
                                     c.first_beat = first_beat;
                                     c.beat_times = times;
+                                }
+                            }
+                            for (i, marks) in phrases {
+                                if let Some(c) = doc.clips.get_mut(i) {
+                                    c.phrases = marks;
                                 }
                             }
                             if *ai_replace {
@@ -1877,6 +1882,25 @@ fn canvas(
             }
             b += 1;
         }
+        // Phrase starts over the bar lines: the grid the AI builder cut on,
+        // which right-click shifts (an edit that drops a bar).
+        let end = c.beat_at(c.duration_s).max(0.0);
+        for (k, pb) in c.phrase_lines(end).into_iter().enumerate() {
+            let x = x_at(c.offset_s + c.time_at(pb));
+            if x < r_left || x > r_right {
+                continue;
+            }
+            painter.vline(x, egui::Rangef::new(grid_top, grid_bot), Stroke::new(1.5, t::ACCENT.gamma_multiply(0.55)));
+            if spb * 16.0 * pps_v > 28.0 {
+                painter.text(
+                    pos2(x + 3.0, ruler.top() + 1.0),
+                    Align2::LEFT_TOP,
+                    format!("P{}", k + 1),
+                    FontId::proportional(10.0),
+                    t::ACCENT,
+                );
+            }
+        }
     }
 
     // --- Clip interactions ----------------------------------------------------
@@ -2550,6 +2574,43 @@ so they're looked up and placed again")
             }
             ui.separator();
         }
+        // The phrase nearest the click: start it a bar earlier or later,
+        // moving every later phrase and cue with it.
+        if (clip_lane.contains(p) || cue_lane.contains(p))
+            && let Some(i) = clip_hit(&doc.clips, pos2(p.x, clip_lane.center().y))
+        {
+            let c = &doc.clips[i];
+            let end = c.beat_at(c.duration_s).max(0.0);
+            let at = c.beat_at(t_at(p.x) - c.offset_s);
+            let edited = !c.phrases.is_empty();
+            if let Some(line) = c.phrase_lines(end).into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())) {
+                let bar = (line / 4.0).round() as i64 + 1;
+                let hint = "moves this phrase's start and everything after it (later phrases, scenes, effects, text) by a bar;
+the AI builder keeps this phrasing when it rebuilds the show";
+                if ui.button(format!("phrase at bar {bar}: start it a bar earlier")).on_hover_text(hint).clicked() {
+                    doc.shift_phrase(i, line, -4.0);
+                    *dirty = true;
+                    ui.close();
+                }
+                if ui.button(format!("phrase at bar {bar}: start it a bar later")).on_hover_text(hint).clicked() {
+                    doc.shift_phrase(i, line, 4.0);
+                    *dirty = true;
+                    ui.close();
+                }
+                if edited
+                    && ui
+                        .button("forget the phrasing")
+                        .on_hover_text("back to phrases every 4 bars from the first beat, and the AI builder finds its own;
+the cues stay where they are")
+                        .clicked()
+                {
+                    doc.clips[i].phrases.clear();
+                    *dirty = true;
+                    ui.close();
+                }
+                ui.separator();
+            }
+        }
         if clip_lane.contains(p)
             && let Some(i) = clip_hit(&doc.clips, p)
             && ui.button("remove clip").clicked()
@@ -2942,6 +3003,7 @@ mod tests {
             overview: vec![],
             lyrics_shift_s: 1.0,
             beat_times: Vec::new(),
+            phrases: Vec::new(),
         };
         let mut doc = Timeline::default();
         doc.clips.push(clip);

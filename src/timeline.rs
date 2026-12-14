@@ -44,6 +44,13 @@ pub struct Clip {
     /// whose tempo moves (`beats::tempo_map`); empty: one tempo, `bpm`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beat_times: Vec<f64>,
+    /// The phrase grid, as beats where a run of 4-bar phrases starts (each
+    /// runs to the next mark): the AI builder's, or the user's after a
+    /// shift in the editor (an edit that drops a bar moves every phrase
+    /// after it). Empty: phrases every 4 bars from beat 0. The AI builder
+    /// phrases on these when they're set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phrases: Vec<f64>,
 }
 
 /// Beat -> song seconds on a grid: the beat map when there is one (beat k
@@ -98,7 +105,23 @@ impl Clip {
             overview: song.overview.clone(),
             lyrics_shift_s: 0.0,
             beat_times: song.beat_times.clone(),
+            phrases: Vec::new(),
         }
+    }
+
+    /// Beats where each phrase starts, up to `end` beats (see `phrases`).
+    pub fn phrase_lines(&self, end: f64) -> Vec<f64> {
+        let marks: Vec<f64> = if self.phrases.is_empty() { vec![0.0] } else { self.phrases.clone() };
+        let mut out = Vec::new();
+        for (k, &m) in marks.iter().enumerate() {
+            let stop = marks.get(k + 1).copied().unwrap_or(end).min(end);
+            let mut b = m;
+            while b < stop - 1e-6 {
+                out.push(b);
+                b += 16.0;
+            }
+        }
+        out
     }
 
     /// Clip-local seconds → beat position (beat 0 = first_beat).
@@ -549,6 +572,65 @@ impl Timeline {
         self.clips.get(cue.clip).map(|c| c.cue_time(cue.beat))
     }
 
+    /// Starts the clip's phrase at `line` (a phrase start, in beats) `delta`
+    /// beats later (negative: earlier), and moves every later phrase and
+    /// every cue of the clip from `line` on with it: scenes, effects and text
+    /// keep their place in the music. Moving earlier, the cues it runs over
+    /// that the moved ones replace (the same kind, from the first moved one
+    /// on) go. Cues that ran to the song's end still do.
+    pub fn shift_phrase(&mut self, clip: usize, line: f64, delta: f64) {
+        let Some(c) = self.clips.get_mut(clip) else { return };
+        let end = c.beat_at(c.duration_s).max(0.0);
+        if c.phrases.is_empty() {
+            c.phrases.push(0.0);
+        }
+        let mut marks: Vec<f64> = c.phrases.iter().copied().filter(|&m| m < line - 1e-6).collect();
+        marks.push(line + delta);
+        marks.extend(c.phrases.iter().filter(|&&m| m > line + 1e-6).map(|&m| m + delta));
+        marks.retain(|&m| m >= -1e-6 && m < end);
+        marks.sort_by(f64::total_cmp);
+        marks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        c.phrases = marks;
+        let moved: Vec<bool> = self.cues.iter().map(|q| q.clip == clip && q.beat >= line - 1e-6).collect();
+        if delta < 0.0 {
+            // The first moved cue of each kind takes over from there.
+            let mut first: Vec<(std::mem::Discriminant<CueKind>, usize, f64)> = Vec::new();
+            for (q, &m) in self.cues.iter().zip(&moved) {
+                if m {
+                    let key = (std::mem::discriminant(&q.kind), q.kind.track());
+                    let nb = q.beat + delta;
+                    match first.iter_mut().find(|f| (f.0, f.1) == key) {
+                        Some(f) => f.2 = f.2.min(nb),
+                        None => first.push((key.0, key.1, nb)),
+                    }
+                }
+            }
+            let mut i = 0;
+            self.cues.retain(|q| {
+                let keep = moved[i]
+                    || q.clip != clip
+                    || !first.iter().any(|f| {
+                        (f.0, f.1) == (std::mem::discriminant(&q.kind), q.kind.track())
+                            && q.beat >= f.2 - 1e-6
+                            && q.beat < line - 1e-6
+                    });
+                i += 1;
+                keep
+            });
+        }
+        for q in self.cues.iter_mut().filter(|q| q.clip == clip && q.beat >= line - 1e-6) {
+            let to_end = q.beat + q.beats >= end - 1e-3;
+            q.beat = (q.beat + delta).max(0.0);
+            if to_end {
+                q.beats = (end - q.beat).max(0.0);
+            } else {
+                q.beats = q.beats.min((end - q.beat).max(0.0));
+            }
+        }
+        self.cues.retain(|q| q.clip != clip || q.beat < end);
+        self.sort_cues();
+    }
+
     /// Keep cues ordered by global position; call after any edit or load.
     pub fn sort_cues(&mut self) {
         // Global time needs clip offsets — copy them out so the sort
@@ -787,7 +869,8 @@ impl Timeline {
                     onset_fps: doc.onset_fps.take().unwrap_or(0.0),
                     overview: doc.overview.take().unwrap_or_default(),
                     lyrics_shift_s: 0.0,
-            beat_times: Vec::new(),
+                    beat_times: Vec::new(),
+                    phrases: Vec::new(),
                 });
             }
         }
@@ -1284,6 +1367,7 @@ mod tests {
             overview: vec![],
             lyrics_shift_s: 0.0,
             beat_times: Vec::new(),
+            phrases: Vec::new(),
         });
         let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
         tl.cues = vec![
@@ -1308,6 +1392,35 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_phrase_shift_moves_everything_after_it() {
+        // 120 BPM, first beat 0, 120 s: 240 beats.
+        let mut tl = Timeline::default();
+        tl.clips.push(Clip { first_beat: 0.0, ..clip(0.0) });
+        let cue = |beat: f64, beats: f64, kind: CueKind| Cue { clip: 0, beat, beats, kind };
+        let text = |t: &str| CueKind::Text(crate::text::TextSpec { text: t.into(), ..Default::default() });
+        tl.cues = vec![
+            cue(0.0, 240.0, CueKind::Scene("a".into())),
+            cue(60.0, 180.0, CueKind::Scene("b".into())),
+            cue(64.0, 176.0, CueKind::Scene("c".into())),
+            cue(66.0, 4.0, text("HI")),
+        ];
+        // Phrase 5 (beat 64) starts a bar earlier: c and the text come with
+        // it, and b, which c now takes over from, goes.
+        tl.shift_phrase(0, 64.0, -4.0);
+        let at: Vec<(f64, f64)> = tl.cues.iter().map(|c| (c.beat, c.beats)).collect();
+        assert_eq!(at, vec![(0.0, 240.0), (60.0, 180.0), (62.0, 4.0)], "{:?}", tl.cues);
+        assert!(matches!(&tl.cues[1].kind, CueKind::Scene(s) if s == "c"));
+        assert_eq!(tl.clips[0].phrases, vec![0.0, 60.0]);
+        let lines = tl.clips[0].phrase_lines(240.0);
+        assert_eq!(&lines[..6], &[0.0, 16.0, 32.0, 48.0, 60.0, 76.0]);
+        // And back a bar later: the same show again, the earlier cut gone.
+        tl.shift_phrase(0, 60.0, 4.0);
+        let at: Vec<(f64, f64)> = tl.cues.iter().map(|c| (c.beat, c.beats)).collect();
+        assert_eq!(at, vec![(0.0, 240.0), (64.0, 176.0), (66.0, 4.0)]);
+        assert_eq!(tl.clips[0].phrases, vec![0.0, 64.0]);
+    }
 
     #[test]
     fn the_sign_spells_the_whole_line_and_holds_it() {
@@ -1352,6 +1465,7 @@ mod tests {
             overview: Vec::new(),
             lyrics_shift_s: 0.0,
             beat_times: Vec::new(),
+            phrases: Vec::new(),
         }
     }
 

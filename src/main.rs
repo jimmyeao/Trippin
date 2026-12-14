@@ -4332,7 +4332,7 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
         song.bpm,
         timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
     );
-    let ai::ShowBuild { cues, note, grids } = ai::build_show(&[clip.clone()], &scenes, &routines, &conf)?;
+    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&[clip.clone()], &scenes, &routines, &conf)?;
     println!("{note}");
     for cue in &cues {
         println!("  {:>6.1} bt  clip {}  {:?}", cue.beat, cue.clip, cue.kind);
@@ -4345,6 +4345,9 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
             clip.bpm = bpm;
             clip.first_beat = fb;
             clip.beat_times = map;
+        }
+        if let Some((_, marks)) = phrases.into_iter().find(|p| p.0 == 0) {
+            clip.phrases = marks;
         }
         let mut doc = timeline::Timeline::default();
         doc.name = song.name.clone();

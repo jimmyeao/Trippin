@@ -210,6 +210,9 @@ pub struct ClipAnalysis {
     pub lyric_words: Vec<String>,
     /// Stutters (`stutter_spans`): (first beat, beats, slices per beat).
     pub stutters: Vec<(f64, f64, u32)>,
+    /// The phrase grid the sections were cut on: the bar each run of 4-bar
+    /// phrases starts on (`Clip::phrases`, in bars).
+    pub phrase_marks: Vec<usize>,
 }
 
 /// One placed lyric line in beats: from its first word to where the singing
@@ -240,6 +243,7 @@ pub fn analyze_song(
     bpm: f64,
     first_beat: f64,
     times: &[f64],
+    phrases: &[f64],
 ) -> ClipAnalysis {
     let (rms, mid_share, air_share, mid_flat, low) = band_frames(&song.mono, song.sr);
     let vocal = vocal_envelope(&rms, &mid_share, &mid_flat);
@@ -275,7 +279,8 @@ pub fn analyze_song(
     norm_inplace(&mut onsets);
     norm_inplace(&mut voc);
     let anchors = drop_anchors(&rms, &mid_share, &air_share, &low, song.sr as f64 / HOP as f64, &time_of, beats);
-    let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids, &anchors);
+    let marks = phrase_bars(phrases);
+    let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids, &anchors, &marks);
     a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
     a.stutters = stutter_spans(&stutter_curve(song, &time_of, beats));
     a.first_beat = first_beat;
@@ -320,10 +325,18 @@ pub fn analyze_cached(clip: usize, c: &Clip) -> ClipAnalysis {
         vec![0.0; bars],
         vec![0.0; bars],
         &[],
+        &phrase_bars(&c.phrases),
     );
     a.first_beat = c.first_beat;
     a.beat_times = c.beat_times.clone();
     a
+}
+
+/// `Clip::phrases` (beats) as bars.
+fn phrase_bars(phrases: &[f64]) -> Vec<usize> {
+    let mut v: Vec<usize> = phrases.iter().map(|&b| (b / 4.0).round().max(0.0) as usize).collect();
+    v.dedup();
+    v
 }
 
 /// A drop that may re-anchor the phrase grid (`drop_anchors`).
@@ -614,10 +627,11 @@ fn finish_analysis(
     air: Vec<f32>,
     mid: Vec<f32>,
     anchors: &[Anchor],
+    marks: &[usize],
 ) -> ClipAnalysis {
     let bars = energy.len();
     let fills = find_fills(&energy, &onsets);
-    let bounds = find_boundaries(&energy, &onsets, &vocal, &air, &mid, &fills, anchors);
+    let (bounds, phrase_marks) = find_boundaries(&energy, &onsets, &vocal, &air, &mid, &fills, anchors, marks);
 
     // Sections between boundaries, labelled against the track's own level.
     let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -751,6 +765,7 @@ fn finish_analysis(
         lines: Vec::new(),
         lyric_words: Vec::new(),
         stutters: Vec::new(),
+        phrase_marks,
     }
 }
 
@@ -780,10 +795,11 @@ fn find_boundaries(
     mid: &[f32],
     fills: &[usize],
     anchors: &[Anchor],
-) -> Vec<usize> {
+    marks: &[usize],
+) -> (Vec<usize>, Vec<usize>) {
     let bars = energy.len();
     if bars < 8 {
-        return vec![0];
+        return (vec![0], marks.to_vec());
     }
     let z = |v: &[f32]| -> Vec<f32> {
         let m = mean(v);
@@ -879,19 +895,28 @@ fn find_boundaries(
         votes[b % 4] += score[b];
     }
     votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
-    let phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    let mut phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
     // (bar after which, new phase) for each drop that moves the grid.
     let mut shifts: Vec<(usize, usize)> = Vec::new();
-    for a in anchors {
-        let (cur, q) = (shifts.last().map_or(phase, |s| s.1), a.drop % 4);
-        if q != cur && a.by_phase[q] >= 1.25 * a.by_phase[cur] {
-            shifts.push((a.from, q));
+    if marks.is_empty() {
+        for a in anchors {
+            let (cur, q) = (shifts.last().map_or(phase, |s| s.1), a.drop % 4);
+            if q != cur && a.by_phase[q] >= 1.25 * a.by_phase[cur] {
+                shifts.push((a.from, q));
+            }
+        }
+    } else {
+        // The phrasing the user set in the editor (or kept from the last
+        // build) wins over all of it.
+        phase = marks[0] % 4;
+        for &m in &marks[1..] {
+            shifts.push((m.saturating_sub(1), m % 4));
         }
     }
     let anchor_at = |b: usize| shifts.iter().filter(|&&(from, _)| b > from).last().map(|&(_, q)| q);
     // The drop that moved the grid is a section start of its own (Silence's
     // kick lands on 108, after a riser from 104).
-    for a in anchors.iter().filter(|a| shifts.iter().any(|&(from, _)| from == a.from)) {
+    for a in anchors.iter().filter(|a| marks.is_empty() && shifts.iter().any(|&(from, _)| from == a.from)) {
         if a.drop + 1 < bars && !cand.contains(&a.drop) {
             cand.push(a.drop);
         }
@@ -902,7 +927,7 @@ fn find_boundaries(
     // made 2-bar blocks and every cut after them off the phrase (owner:
     // "it loses its phrasing around 3 mins in"). Unsettled, a strong one
     // stands as heard.
-    let settled = (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
+    let settled = !marks.is_empty() || (0..4).filter(|&p| p != phase).all(|p| votes[phase] >= 2.0 * votes[p]);
     // A drop's grid is as settled as a grid gets.
     let phase_at = |b: usize| anchor_at(b).map_or((phase, settled), |p| (p, true));
     let mut on_line = Vec::new();
@@ -967,7 +992,11 @@ fn find_boundaries(
         }
     }
     out.sort_unstable();
-    out
+    // The grid it phrased on, as the bars each run of phrases starts on.
+    let used: Vec<usize> = std::iter::once(phase)
+        .chain(shifts.iter().map(|&(from, q)| (from + 1..).find(|b| b % 4 == q).unwrap_or(from + 1)))
+        .collect();
+    (out, used)
 }
 
 /// The bar the music starts on after a lead-in (0 without one): up to 3
@@ -1169,7 +1198,7 @@ pub fn build_show(
                     c.first_beat = song.first_beat;
                     c.beat_times = song.beat_times.clone();
                 }
-                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat, &c.beat_times));
+                analyses.push(analyze_song(i, &song, c.bpm, c.first_beat, &c.beat_times, &c.phrases));
                 let (env, fps) = vocal_curve(&song);
                 let found = crate::lyrics::for_song(&c.song, &env, fps, conf.lyrics_online)
                     .map(|l| l.map(|l| crate::lyrics::shifted(l, c.lyrics_shift_s)));
@@ -1285,7 +1314,8 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     } else {
         format!("{} cues — {}", cues.len(), notes.join("; "))
     };
-    Ok(ShowBuild { cues, grids, note })
+    let phrases = analyses.iter().map(|a| (a.clip, a.phrase_marks.iter().map(|&b| b as f64 * 4.0).collect())).collect();
+    Ok(ShowBuild { cues, grids, phrases, note })
 }
 
 /// A finished AI build.
@@ -1295,6 +1325,9 @@ pub struct ShowBuild {
     /// Apply before adding `cues` — they're placed on the new grids.
     /// The beat map rides along (empty: one tempo).
     pub grids: Vec<(usize, f64, f64, Vec<f64>)>,
+    /// The phrase grid each clip was cut on (`Clip::phrases`): set it, so the
+    /// editor shows it and a shift there moves the show with it.
+    pub phrases: Vec<(usize, Vec<f64>)>,
     /// Human-readable summary + warnings.
     pub note: String,
 }
@@ -1490,7 +1523,7 @@ peak, sung breakdown, instrumental breakdown):\n\
 /// model would see — the prompt-tuning / sanity-check path.
 pub fn analyze_file(path: &std::path::Path) -> Result<String> {
     let song = crate::song::load(path)?;
-    let a = analyze_song(0, &song, song.bpm, song.first_beat, &song.beat_times);
+    let a = analyze_song(0, &song, song.bpm, song.first_beat, &song.beat_times, &[]);
     let payload = serde_json::to_string_pretty(&json!({
         "name": a.name, "bpm": (a.bpm * 10.0).round() / 10.0,
         "bars": a.bars, "beats": a.beats.round() as i64,
@@ -4906,6 +4939,7 @@ mod tests {
             overview: vec![],
             lyrics_shift_s: 0.0,
             beat_times: Vec::new(),
+            phrases: Vec::new(),
         }
     }
 
@@ -5243,12 +5277,12 @@ mod tests {
         }
         let z = vec![0.0; 80];
         let on_its_lines = Anchor { from: 43, drop: 56, by_phase: [30.0, 10.0, 5.0, 5.0] };
-        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[on_its_lines]);
+        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[on_its_lines], &[]).0;
         assert!(b.contains(&52) && b.contains(&60), "{b:?}");
         assert!(b.contains(&9) && b.contains(&41), "{b:?}");
         // A drop the music after it doesn't follow leaves the grid alone.
         let not = Anchor { by_phase: [10.0, 30.0, 5.0, 5.0], ..on_its_lines };
-        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[not]);
+        let b = find_boundaries(&energy, &vec![0.5; 80], &z, &z, &z, &[], &[not], &[]).0;
         assert!(!b.contains(&52) && !b.contains(&60), "{b:?}");
     }
 
@@ -5449,6 +5483,7 @@ mod tests {
             lines: vec![],
             lyric_words: vec![],
             stutters: vec![],
+            phrase_marks: vec![],
         }
     }
 
@@ -5750,7 +5785,7 @@ mod tests {
         for e in energy.iter_mut().skip(17) {
             *e = 0.9;
         }
-        let a = finish_analysis(0, "x", 120.0, 160.0, energy, vec![0.5; 40], vec![0.0; 40], vec![0.0; 40], vec![0.0; 40], &[]);
+        let a = finish_analysis(0, "x", 120.0, 160.0, energy, vec![0.5; 40], vec![0.0; 40], vec![0.0; 40], vec![0.0; 40], &[], &[]);
         assert!(a.drops.contains(&17), "drops {:?}", a.drops);
         assert!(a.blocks.iter().any(|(_, s, _)| *s == 17), "blocks {:?}", a.blocks);
         // No block shorter than 2 bars.
