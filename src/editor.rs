@@ -38,6 +38,8 @@ pub struct Editor {
     clip_drag: Option<(usize, f64)>,
     /// Lyrics being slid on a clip's lyric strip: (clip, grab x, shift at grab).
     lyric_drag: Option<(usize, f32, f64, bool)>,
+    /// A phrase marker being dragged on the ruler: (clip, its beat).
+    phrase_drag: Option<(usize, f64)>,
     /// Pan by grabbing empty lane space: (grab x in px, scroll at grab).
     pan: Option<(f32, f64)>,
     /// Copied cue block, pasted at the playhead with Ctrl+V.
@@ -132,6 +134,7 @@ impl Editor {
             cue_drag: None,
             clip_drag: None,
             lyric_drag: None,
+            phrase_drag: None,
             pan: None,
             clipboard: None,
             pending_edit: None,
@@ -268,6 +271,7 @@ impl Editor {
         );
         let (pan, clipboard) = (&mut self.pan, &mut self.clipboard);
         let lyric_drag = &mut self.lyric_drag;
+        let phrase_drag = &mut self.phrase_drag;
         let (pending_edit, menu_at) = (&mut self.pending_edit, &mut self.menu_at);
         let hover_cue = &mut self.hover_cue;
         let hover_lib = &mut self.hover_lib;
@@ -1127,6 +1131,7 @@ impl Editor {
                     want_thumbs,
                     &mut cmd,
                     lyric_drag,
+                    phrase_drag,
                     lyrics_online,
                 );
             });
@@ -1455,6 +1460,7 @@ fn canvas(
     want_thumbs: &mut HashSet<String>,
     cmd: &mut Vec<UiCommand>,
     lyric_drag: &mut Option<(usize, f32, f64, bool)>,
+    phrase_drag: &mut Option<(usize, f64)>,
     lyrics_online: bool,
 ) {
     use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, pos2, vec2};
@@ -1848,6 +1854,10 @@ fn canvas(
         if r_right <= r_left {
             continue;
         }
+        // Bars count from the phrase marks, so a phrase moved by a beat
+        // moves every bar line after it too.
+        let marks: Vec<f64> = if c.phrases.is_empty() { vec![0.0] } else { c.phrases.clone() };
+        let mut bar_no = 0u32;
         let mut b = 0u32;
         loop {
             let lt = c.time_at(b as f64);
@@ -1858,8 +1868,12 @@ fn canvas(
             if x > r_right {
                 break;
             }
+            let m = marks.iter().rev().find(|&&m| m <= b as f64 + 1e-6).copied().unwrap_or(marks[0]);
+            let bar = ((b as f64 - m).rem_euclid(4.0)) < 1e-6;
+            if bar {
+                bar_no += 1;
+            }
             if x >= r_left {
-                let bar = b % 4 == 0;
                 painter.vline(
                     x,
                     egui::Rangef::new(grid_top, grid_bot),
@@ -1874,7 +1888,7 @@ fn canvas(
                     painter.text(
                         pos2(x + 3.0, ruler.bottom() - 13.0),
                         Align2::LEFT_TOP,
-                        format!("{}", b / 4 + 1),
+                        format!("{bar_no}"),
                         FontId::proportional(10.0),
                         faint,
                     );
@@ -2597,6 +2611,17 @@ the AI builder keeps this phrasing when it rebuilds the show";
                     *dirty = true;
                     ui.close();
                 }
+                let hint_b = "an edit that drops or adds a beat: moves this phrase's start and everything after it by a beat";
+                if ui.button(format!("phrase at bar {bar}: start it a beat earlier")).on_hover_text(hint_b).clicked() {
+                    doc.shift_phrase(i, line, -1.0);
+                    *dirty = true;
+                    ui.close();
+                }
+                if ui.button(format!("phrase at bar {bar}: start it a beat later")).on_hover_text(hint_b).clicked() {
+                    doc.shift_phrase(i, line, 1.0);
+                    *dirty = true;
+                    ui.close();
+                }
                 if edited
                     && ui
                         .button("forget the phrasing")
@@ -2628,6 +2653,69 @@ the cues stay where they are")
         }
     });
 
+    // --- Phrase markers --------------------------------------------------------
+    // A phrase line grabbed on the ruler drags along it, snapped to the beat;
+    // let go, and that phrase and everything after it (later phrases, bar
+    // lines, scenes, effects, text) moves by as much (`shift_phrase`).
+    let phrase_near = |doc: &Timeline, p: egui::Pos2| -> Option<(usize, f64)> {
+        if !ruler.contains(p) || p.x < lane_x {
+            return None;
+        }
+        let i = doc.clips.iter().position(|c| c.contains_s(t_at(p.x)))?;
+        let c = &doc.clips[i];
+        let end = c.beat_at(c.duration_s).max(0.0);
+        c.phrase_lines(end)
+            .into_iter()
+            .map(|b| (b, (x_at(c.offset_s + c.time_at(b)) - p.x).abs()))
+            .filter(|&(_, d)| d <= 6.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(b, _)| (i, b))
+    };
+    if phrase_drag.is_none() && pointer().is_some_and(|p| phrase_near(doc, p).is_some()) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if resp.drag_started_by(egui::PointerButton::Primary)
+        && clip_drag.is_none()
+        && cue_drag.is_none()
+        && let Some(hit) = ui.ctx().input(|i| i.pointer.press_origin()).and_then(|p| phrase_near(doc, p))
+    {
+        *phrase_drag = Some(hit);
+        *pan = None;
+    }
+    if let Some((i, line)) = *phrase_drag {
+        let to = |p: egui::Pos2| -> Option<f64> {
+            let c = doc.clips.get(i)?;
+            Some(c.beat_at(t_at(p.x) - c.offset_s).round())
+        };
+        if ui.ctx().input(|i| i.pointer.any_down()) {
+            if let (Some(p), Some(c)) = (pointer(), doc.clips.get(i)) {
+                let nb = to(p).unwrap_or(line);
+                let x = x_at(c.offset_s + c.time_at(nb));
+                let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("phrase_drag")));
+                fg.vline(x, egui::Rangef::new(ruler.top(), cue_lane.bottom()), Stroke::new(2.0, t::ACCENT));
+                let d = nb - line;
+                let label = match d as i64 {
+                    0 => "phrase start".to_string(),
+                    n if n % 4 == 0 => format!("{:+} bar{}", n / 4, if n.abs() == 4 { "" } else { "s" }),
+                    n => format!("{n:+} beat{}", if n.abs() == 1 { "" } else { "s" }),
+                };
+                let g = fg.layout_no_wrap(label, FontId::proportional(12.0), Color32::WHITE);
+                let at = pos2(x + 6.0, ruler.bottom() + 4.0);
+                fg.rect_filled(Rect::from_min_size(at - vec2(4.0, 2.0), g.size() + vec2(8.0, 4.0)), 3.0, Color32::from_black_alpha(200));
+                fg.galley(at, g, Color32::WHITE);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+        } else {
+            if let Some(nb) = pointer().and_then(to)
+                && (nb - line).abs() > 0.5
+            {
+                doc.shift_phrase(i, line, nb - line);
+                *dirty = true;
+            }
+            *phrase_drag = None;
+        }
+    }
+
     // --- Scrub, cursor, playhead ----------------------------------------------
     // Drag starting on the ruler scrubs the playhead; a click anywhere on
     // empty strip space moves it (Seek works stopped or playing).
@@ -2635,6 +2723,7 @@ the cues stay where they are")
         && clip_drag.is_none()
         && cue_drag.is_none()
         && pan.is_none()
+        && phrase_drag.is_none()
     {
         if ui
             .ctx()

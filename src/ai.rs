@@ -1314,7 +1314,31 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     } else {
         format!("{} cues — {}", cues.len(), notes.join("; "))
     };
-    let phrases = analyses.iter().map(|a| (a.clip, a.phrase_marks.iter().map(|&b| b as f64 * 4.0).collect())).collect();
+    // Phrases the user moved off the bar by a beat or two (an edit that
+    // drops a beat): the show is planned on whole bars, then everything
+    // from each such phrase on slides by its offset, as the editor's shift
+    // does.
+    let mut cues = cues;
+    for (i, c) in clips.iter().enumerate() {
+        let offs: Vec<(f64, f64)> = c.phrases.iter().map(|&m| ((m / 4.0).round() * 4.0, m - (m / 4.0).round() * 4.0)).collect();
+        if offs.iter().all(|o| o.1.abs() < 1e-6) {
+            continue;
+        }
+        for q in cues.iter_mut().filter(|q| q.clip == i) {
+            if let Some(&(_, o)) = offs.iter().rev().find(|&&(b, _)| q.beat >= b - 1e-6) {
+                q.beat = (q.beat + o).max(0.0);
+            }
+        }
+    }
+    let phrases = analyses
+        .iter()
+        .map(|a| {
+            let c = &clips[a.clip];
+            // Kept as set (beat offsets and all) when the user set them.
+            let marks = if c.phrases.is_empty() { a.phrase_marks.iter().map(|&b| b as f64 * 4.0).collect() } else { c.phrases.clone() };
+            (a.clip, marks)
+        })
+        .collect();
     Ok(ShowBuild { cues, grids, phrases, note })
 }
 

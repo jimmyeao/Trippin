@@ -242,12 +242,16 @@ overlays.
 - **Phrase grid** (`Clip::phrases`, beats where a run of 4-bar phrases
   starts; empty = every 4 bars from beat 0): the AI build sets it from
   `ClipAnalysis::phrase_marks` (`ShowBuild::phrases`), the editor draws it
-  (P1, P2… on the ruler) and right-click shifts a phrase a bar
+  (P1, P2… on the ruler; bar lines and numbers count from the marks) and
+  a drag of a marker on the ruler (snapped to the beat: Silence's edit
+  drops a *beat*) or right-click shifts a phrase
   (`Timeline::shift_phrase`: later marks and every cue from that line move
   with it; moving earlier drops the same-track cues the moved ones take
   over from; cues that ran to the song end still do). `analyze_song`
   takes the marks and `find_boundaries` phrases on them instead of voting
-  and drop anchors, so a rebuild keeps the owner's fix. The owner asked
+  and drop anchors, so a rebuild keeps the owner's fix; a mark off the
+  bar by a beat is planned on the nearest bar and `build_show` slides the
+  cues from it by the offset. The owner asked
   for this after detection kept missing Silence's dropped bar ("if we
   cant do this in code with detection rules…").
 - **If your change is a durable rule or gotcha, add it here** in the same
