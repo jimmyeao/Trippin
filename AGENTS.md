@@ -721,18 +721,25 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Camera scenes that draw only the person (`camera::needs_cutout`:
   camera_particles, camera_flame) also switch it on while on air, and
   snaps of them run MODNet on the stand-in clip.
-  **Camera Particles:** each particle chases a target point on the body
-  (spring k 70, ~0.25 s catch-up), swirled round it by the flow. A target
-  the person moves off is re-picked at a random body point *near the
-  particle* (within 0.12, then 0.3), so a moving limb pulls a trail that
-  catches up; 15%/s re-appear anywhere on the body, which fills a newly
-  raised arm at once. Owner on earlier tries: fixed screen spots lit by the
-  mask read as "a mask over some particles"; free particles pulled back by
-  the mask's slope piled onto the trailing edge, so moving limbs vanished;
-  targets drifting on the flow piled up along the flow's outflow edges.
-  Palette colours only (no camera picture). Snaps can't judge tracking:
-  MODNet lags the stand-in clip badly there. Check the fill with
-  `--snap-camera-image` on a still.
+  **Camera Particles** move with the camera's *optical flow*
+  (`camflow.rs`: pyramidal Lucas-Kanade on the 160x90 last mip, every camera
+  frame, written into that mip's RGB as 0.5 + v/4 sRGB-encoded; the alpha
+  stays the mask; `camera::needs_flow`/`WANT_FLOW` gate it). The cut-out
+  alone (~17 masks/s, no direction) could only make particles jump to where
+  the mask reappeared (owner: "not giving me the effect"). Flow reads ~0 in
+  plain areas (a smooth shirt), so it's spread over the person by a
+  confidence x mask weighted blur; without that the interior stayed behind.
+  Each particle chases a target that rides the flow; quick particles also
+  take the flow as velocity (a spring alone lags by speed), slow ones don't
+  and form the trail. Off-body targets re-pick near the *target* (near the
+  lagging particle kept them behind). Earlier dead ends: fixed screen spots
+  lit by the mask ("a mask over some particles"); a pull back along the
+  mask's slope (piled on the trailing edge, limbs vanished); targets drifting
+  on curl flow (piled on outflow edges); MODNet at 256x160 (lost the owner's
+  arms at his desk: check a real room with `TRIPPIN_SEG_DUMP`). Check motion
+  with `TRIPPIN_SNAP_CAM_SWAY=250,2` + `--snap-camera-image` (a known sway;
+  `TRIPPIN_FLOW_DEBUG=1` prints the measured flow; the stand-in clip's mask
+  is too patchy to judge).
   **Camera Flame** is stateless: the blurred mask looked for below each
   pixel along a wavering path (blue-noise-jittered steps, or the steps
   show as stacked silhouettes), carved by rising noise. A feedback fire

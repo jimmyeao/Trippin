@@ -4,10 +4,10 @@
 // Camera Particles: the DJ on the webcam (Settings > Camera) as a living
 // cloud of 120,000 glowing particles in the show's colours, mirrored like a
 // selfie; none of the camera picture is shown. Every particle chases a point
-// on the body, swirling round it on a flow (faster with the mids); when the
-// person moves off a point, the particle picks a new one on the body near
-// where it is and flies there, so a moving arm pulls a streaming trail of
-// particles after it. Each kick blows the cloud out from the body and it
+// on the body, and the points ride the camera's own motion (optical flow,
+// camflow.rs), so the shape tracks every move; each particle catches up at
+// its own pace, so a moving arm pulls a streaming trail of particles after
+// it. The points swirl on a flow (faster with the mids). Each kick blows the cloud out from the body and it
 // flows back (shape), and particles break off as dust that drifts up and
 // away, more on kicks and in breakdowns. Only in rotation while a camera is
 // sending frames.
@@ -24,6 +24,14 @@ struct POut {
     @location(0) q: vec2<f32>,
     @location(1) col: vec3<f32>,
 };
+
+// The camera's motion at a screen uv, uv per second (camflow.rs writes it
+// into the last mip's colour as 0.5 + v / 4, in camera space, so x flips).
+fn cam_flow(uv: vec2<f32>) -> vec2<f32> {
+    let q = clamp(vec2<f32>(1.0 - uv.x, uv.y), vec2<f32>(0.0), vec2<f32>(1.0));
+    let f = (textureSampleLevel(cam_tex, samp, q, 3.0).rg - vec2<f32>(0.5)) * 4.0;
+    return vec2<f32>(-f.x, f.y);
+}
 
 // How much of the person is at a screen uv (the camera mirrored), from the
 // cut-out at mip `lod`.
@@ -83,18 +91,24 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
     var dust = p.vel.z;
     var vis = p.vel.w;
     var has = true;
+    var tv = vec2<f32>(0.0);
 
     // The flow, aspect-true; the mids speed it.
     let fl = sim_curl2(vec2<f32>(tgt.x * asp, tgt.y) * 3.0, u.clock4.z * 0.04 + f32(i & 1u) * 0.5);
     let flow = vec2<f32>(fl.x / asp, fl.y) * u.roto4.z * (0.04 + 0.1 * u.lvl4.y + 0.03 * u.pres4.x);
 
     if dust <= 0.0 {
-        // The target is re-picked near the particle when the person moves
-        // off it, and now and then anyway, so the cloud keeps streaming.
-        // (Drifting targets on the flow piled particles up along the edges
-        // the flow ran out of.)
-        if body(tgt, 0.0) < 0.2 || sim_rand_f(i, 3u) < 0.8 * dt {
-            let s = spot_near(i, pos);
+        // The target moves with the person: the camera's motion where it is.
+        tv = cam_flow(tgt);
+        tgt += tv * dt;
+        // Re-picked near the particle when it's off the person anyway (the
+        // flow missed, or the mask disagrees: the blurred mask and a low bar,
+        // since the mask runs ~0.1 s behind the camera), and now and then
+        // (that keeps the density even).
+        if body(tgt, 1.5) < 0.15 || sim_rand_f(i, 3u) < 0.25 * dt {
+            // Near the old target, not the particle: a lagging particle
+            // re-picking near itself stayed behind the person.
+            let s = spot_near(i, tgt);
             has = s.z > 0.0;
             if has {
                 tgt = s.xy;
@@ -102,7 +116,7 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         }
         // A few re-appear somewhere else on the body (a lost particle, or
         // the global balance: a newly raised arm gets its share at once).
-        if sim_rand_f(i, 9u) < 0.4 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
+        if sim_rand_f(i, 9u) < 0.15 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
             let s = spot_near(i, vec2<f32>(-9.0));
             if s.z > 0.0 {
                 p.pos = vec4<f32>(s.xy, s.xy);
@@ -131,12 +145,19 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
             return p;
         }
     } else {
-        // Chasing its point: a quick, well-damped spring, so a moving limb
-        // pulls a trail that catches up in about a tenth of a second.
-        let k = 220.0;
+        // Chasing its point on a well-damped spring, each particle at its
+        // own pace (from ~0.08 s to ~0.3 s behind), so a moving limb pulls a
+        // trail that strings out behind it and catches up.
+        let slow = pow(sim_rand(i, 11u), 1.6);
+        let k = mix(300.0, 30.0, slow);
         // The flow swirls it round its point (no drift: see above).
         let goal = tgt + flow * 0.3;
-        v += ((goal - pos) * k - v * 1.6 * sqrt(k)) * dt;
+        // The quick ones also take on the person's own velocity, so the
+        // figure sits on the person while moving (a spring alone lags in
+        // proportion to speed); the slow ones don't, and string out into the
+        // trail that catches up when the move stops or turns.
+        let ff = tv * (1.0 - slow);
+        v += ((goal - pos) * k + (ff - v) * 1.6 * sqrt(k)) * dt;
         // Each kick blows the cloud out of the body (away from the nearest
         // edge, plus a scatter) and the spring brings it back: an impulse,
         // so the push lands on the beat.

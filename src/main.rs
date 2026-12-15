@@ -33,6 +33,7 @@ mod albumart;
 mod update;
 mod artfind;
 mod camera;
+mod camflow;
 mod segment;
 mod ai;
 mod echo;
@@ -2027,6 +2028,7 @@ fn render_loop(
                     || (camera_scene && camera::needs_cutout(r.scene_name(dir.scene)))),
             Ordering::Relaxed,
         );
+        camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,

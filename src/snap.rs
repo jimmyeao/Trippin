@@ -899,8 +899,26 @@ pub fn run(args: &[String]) -> Result<()> {
         } else {
             None
         };
+        // The camera's motion for scenes that read it (camflow): measured
+        // between the stand-in clip's frames; a still has none.
+        let want_flow = crate::camera::needs_flow(&name);
+        let flow = std::cell::RefCell::new(crate::camflow::Flow::new());
+        let last_cam_f = std::cell::Cell::new(usize::MAX);
+        let upload_cam = |px: &[u8], dt: f32| {
+            if want_flow && px.len() == (crate::gfx::VID_W * crate::gfx::VID_H * 4) as usize {
+                let mut chain = crate::gfx::cam_mips(px);
+                flow.borrow_mut().apply(&mut chain, dt);
+                statics.upload_cam(&queue, &chain);
+            } else {
+                statics.upload_cam(&queue, px);
+            }
+        };
+        let cam_sway: Option<(f32, f32)> = std::env::var("TRIPPIN_SNAP_CAM_SWAY").ok().and_then(|s| {
+            let (a, p) = s.split_once(',')?;
+            Some((a.trim().parse().ok()?, p.trim().parse::<f32>().ok()?.max(0.1)))
+        });
         if let (true, Some(img)) = (feed_cam, &snap_cam_image) {
-            statics.upload_cam(&queue, img);
+            upload_cam(img, 0.0);
         }
         if name.starts_with("video_") && vclip.is_none() {
             eprintln!("{name}: no clip on disk (videos/ or TRIPPIN_VIDEOS) — it renders black");
@@ -943,11 +961,33 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
                 u.misc4[1] = fpos.fract() as f32;
             }
+            // `TRIPPIN_SNAP_CAM_SWAY=<px>,<period s>` swings a still camera
+            // image side to side (a known motion, to check camflow scenes).
+            if let (true, Some(img), Some((amp, per))) = (feed_cam, &snap_cam_image, cam_sway) {
+                let off = (amp * (t * std::f32::consts::TAU / per).sin()).round() as i64;
+                let (w, h) = (crate::gfx::VID_W as i64, crate::gfx::VID_H as i64);
+                let mut px = vec![0u8; img.len()];
+                for y in 0..h {
+                    for x in 0..w {
+                        let sx = x - off;
+                        if (0..w).contains(&sx) {
+                            let (d, s) = (((y * w + x) * 4) as usize, ((y * w + sx) * 4) as usize);
+                            px[d..d + 4].copy_from_slice(&img[s..s + 4]);
+                        }
+                    }
+                }
+                upload_cam(&px, 1.0 / 60.0);
+            }
             if let Some(c) = &cam_clip {
                 let f = (t as f64 * c.fps as f64) as usize % c.frames().max(1);
-                if let Ok(mut px) = c.decode(f) {
-                    cut(&mut px);
-                    statics.upload_cam(&queue, &px);
+                // Only a new clip frame (the flow is between frames).
+                if f != last_cam_f.get() {
+                    let first = last_cam_f.get() == usize::MAX;
+                    last_cam_f.set(f);
+                    if let Ok(mut px) = c.decode(f) {
+                        cut(&mut px);
+                        upload_cam(&px, if first { 0.0 } else { 1.0 / c.fps.max(1.0) });
+                    }
                 }
             }
             // Camera scenes' own controls at their defaults (or --snap-roto).

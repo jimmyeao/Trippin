@@ -205,6 +205,15 @@ pub fn needs_cutout(scene: &str) -> bool {
     matches!(scene, "camera_particles" | "camera_flame")
 }
 
+/// Camera scenes that read the camera's motion (`camflow`, in the last mip's
+/// colour): the camera thread measures it while one is on air.
+pub fn needs_flow(scene: &str) -> bool {
+    scene == "camera_particles"
+}
+
+/// Set by the render loop while a `needs_flow` scene is on air.
+pub static WANT_FLOW: AtomicBool = AtomicBool::new(false);
+
 /// The Now Playing scene's controls (not a camera scene, but it rides the
 /// same per-scene slots: the camera layer's rotoscope stands down while a
 /// scene with its own controls is on air). `np_text` also picks the line
@@ -358,6 +367,9 @@ fn run(want: Arc<Mutex<String>>, frame: Arc<Mutex<Frame>>) {
         let mut last_ok = Instant::now();
         // The cut-out worker, started the first time the cut-out is wanted.
         let mut seg: Option<crate::segment::Cutter> = None;
+        // The camera's motion (camflow), while a scene wants it.
+        let mut flow: Option<crate::camflow::Flow> = None;
+        let mut last_frame: Option<Instant> = None;
         loop {
             if *want.lock().unwrap_or_else(|e| e.into_inner()) != name {
                 break;
@@ -379,7 +391,17 @@ fn run(want: Arc<Mutex<String>>, frame: Arc<Mutex<Frame>>) {
                             VID_H as usize,
                         );
                     }
-                    let chain = crate::gfx::cam_mips(&level0);
+                    let mut chain = crate::gfx::cam_mips(&level0);
+                    if WANT_FLOW.load(Ordering::Relaxed) {
+                        let now = Instant::now();
+                        let dt = last_frame.map_or(0.0, |t: Instant| (now - t).as_secs_f32());
+                        last_frame = Some(now);
+                        flow.get_or_insert_with(crate::camflow::Flow::new).apply(&mut chain, dt);
+                    } else {
+                        // Start afresh next time: an old frame isn't "the last".
+                        flow = None;
+                        last_frame = None;
+                    }
                     *frame.lock().unwrap_or_else(|e| e.into_inner()) = Some((serial, Arc::new(chain)));
                     last_ok = Instant::now();
                     LIVE.store(true, Ordering::Relaxed);
