@@ -185,9 +185,9 @@ const SLITSCAN: [SceneParam; 4] = [
 const PARTICLES: [SceneParam; 6] = [
     p("cam_dissolve", "Dissolve", "How much of you breaks off as dust that drifts away and re-forms (more on kicks and in breakdowns)", 0.0, 1.0, 0.35),
     p("cam_burst", "Burst", "How hard each kick knocks the particles off your body", 0.0, 2.0, 1.0),
-    p("cam_swirl", "Swirl", "How much the mids swirl the cloud", 0.0, 2.0, 1.0),
+    p("cam_flow", "Flow", "How fast the cloud streams through your shape (the mids stir it more)", 0.0, 2.0, 1.0),
     p("cam_size", "Size", "How big each particle is", 0.5, 2.0, 1.0),
-    p("cam_palette", "Palette", "0: the camera's own colours. 1: the show's palette", 0.0, 1.0, 0.2),
+    p("cam_colour", "Colour", "0: icy white light. 1: the show's palette", 0.0, 1.0, 0.75),
     p("cam_trails", "Trails", "How long the particles' trails last", 0.0, 0.95, 0.55),
 ];
 

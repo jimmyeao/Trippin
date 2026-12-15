@@ -801,11 +801,11 @@ rotation, all mirrored like a selfie:
 - **Camera Rotoscope**: you as a living cartoon: flat cel-shaded bands in
   the palette's colours and bold ink outlines that boil gently like
   hand-traced frames. The ink thickens with the bass and on the kick.
-- **Camera Particles**: you, cut out of the room and rebuilt from 120,000
-  glowing particles in your own colours. Each kick knocks the cloud off
-  your body and it snaps back, the mids swirl it, and pieces of you break
-  off as dust that drifts up and re-forms (more on kicks and in
-  breakdowns).
+- **Camera Particles**: your shape as a living cloud of 120,000 glowing
+  particles in the show's colours (none of the camera picture shows). The
+  cloud streams through your outline and pours after you as you move; each
+  kick blows it out from your body and it flows back, and pieces of you
+  break off as dust that drifts up (more on kicks and in breakdowns).
 - **Camera Flame**: you, cut out of the room and on fire: flames lick up
   off your outline, white-hot at the body to red at the tips. The bass
   makes them taller, each kick throws them higher, and the mids churn them.
@@ -839,7 +839,8 @@ the scene name while it's on air (kept per scene, with Reset):
 - **Camera Kaleidoscope**: Segments (3-12), Zoom, Spin, Palette.
 - **Camera Slit-Scan**: Speed, Wave, Fade, Palette.
 - **Camera Particles**: Dissolve (how much of you breaks off as dust),
-  Burst (how hard the kick knocks the particles), Swirl, Size, Palette,
+  Burst (how hard the kick blows the cloud out), Flow (how fast it streams
+  through you), Size, Colour (icy white to the show's palette),
   Trails.
 - **Camera Flame**: Height, Heat, Turbulence, Body (a dark silhouette to
   you as the camera sees you), Palette (real fire colours to the show's).

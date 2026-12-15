@@ -15,7 +15,7 @@
   "camera_outline": {"see": "the DJ on the webcam traced in glowing lines", "mood": "personal, cool, neon", "colour": "palette", "energy": 3},
   "camera_roto": {"see": "the DJ on the webcam as a living cartoon", "mood": "playful, personal, comic", "colour": "palette", "energy": 3},
   "camera_slitscan": {"see": "the DJ on the webcam smeared into time ribbons", "mood": "experimental, trippy, personal", "colour": "palette", "energy": 3},
-  "camera_particles": {"see": "the DJ on the webcam rebuilt from glowing particles that blow away as dust and re-form", "mood": "magical, personal, dramatic", "colour": "the camera's own colours", "energy": 4},
+  "camera_particles": {"see": "the DJ's shape on the webcam as a flowing cloud of glowing particles that blows out on kicks and drifts away as dust", "mood": "magical, personal, dramatic", "colour": "palette, icy white by default", "energy": 4},
   "camera_flame": {"see": "the DJ on the webcam on fire, flames rising off their outline", "mood": "fierce, hot, personal", "colour": "fire orange and red", "energy": 4},
   "canyon_run": {"see": "slot canyon, rock walls, dusk sky, first stars, racing through", "mood": "adventurous, warm, rushing, escape", "colour": "warm sandstone, dusk sky, palette glow strips"},
   "cathedral": {"see": "cathedral, stained glass, sun shafts, organ, church, incense", "mood": "sacred, spiritual, majestic, solemn", "colour": "coloured stained-glass light in warm haze"},

@@ -721,13 +721,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Camera scenes that draw only the person (`camera::needs_cutout`:
   camera_particles, camera_flame) also switch it on while on air, and
   snaps of them run MODNet on the stand-in clip.
-  **Camera Particles:** each particle's home is the first of its own 24
-  fixed screen spots that's on the person (the drone-text trick), so the
-  body is evenly covered however it moves, and a hop to another spot is a
-  jump, not a flight: re-picking homes near the old one left new limbs
-  empty, and flights across the body smeared the figure into fuzz. Take
-  the camera's *hue* at a lifted level: a DJ under club light is near
-  black, and the raw colour showed only the lit patches, as blobs.
+  **Camera Particles** are free particles held in the shape, not homes on
+  it: fixed per-particle spots that light up when the body covers them read
+  as "a mask over some particles" (owner), and camera colours as the camera
+  image. They ride a curl flow inside, are pulled back along the blurred
+  cut-out's slope only where the *sharp* mask says they're outside (pulling
+  by the blurred mask everywhere squeezed thin limbs into bright lines),
+  renew at a random body spot every 1.2-3 s (keeps the density even) or when
+  lost, and are coloured from the palette only. The snap stand-in's cut-out
+  is patchy around t = 6; judge the figure at 6.2.
   **Camera Flame** is stateless: the blurred mask looked for below each
   pixel along a wavering path (blue-noise-jittered steps, or the steps
   show as stacked silhouettes), carved by rising noise. A feedback fire
