@@ -718,6 +718,33 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Person key, or `Settings::dancer_camera`), smooths the mask over frames
   and writes it into the frame's **alpha**, so `cam_tex.a` is the person
   (`cam_person()`; 1 everywhere when off) and the mips blur it for free.
+  Camera scenes that draw only the person (`camera::needs_cutout`:
+  camera_particles, camera_flame) also switch it on while on air, and
+  snaps of them run MODNet on the stand-in clip.
+  **Camera Particles** move with the camera's *optical flow*
+  (`camflow.rs`: pyramidal Lucas-Kanade on the 160x90 last mip, every camera
+  frame, written into that mip's RGB as 0.5 + v/4 sRGB-encoded; the alpha
+  stays the mask; `camera::needs_flow`/`WANT_FLOW` gate it). The cut-out
+  alone (~17 masks/s, no direction) could only make particles jump to where
+  the mask reappeared (owner: "not giving me the effect"). Flow reads ~0 in
+  plain areas (a smooth shirt), so it's spread over the person by a
+  confidence x mask weighted blur; without that the interior stayed behind.
+  Each particle chases a target that rides the flow; quick particles also
+  take the flow as velocity (a spring alone lags by speed), slow ones don't
+  and form the trail. Off-body targets re-pick near the *target* (near the
+  lagging particle kept them behind). Earlier dead ends: fixed screen spots
+  lit by the mask ("a mask over some particles"); a pull back along the
+  mask's slope (piled on the trailing edge, limbs vanished); targets drifting
+  on curl flow (piled on outflow edges); MODNet at 256x160 (lost the owner's
+  arms at his desk: check a real room with `TRIPPIN_SEG_DUMP`). Check motion
+  with `TRIPPIN_SNAP_CAM_SWAY=250,2` + `--snap-camera-image` (a known sway;
+  `TRIPPIN_FLOW_DEBUG=1` prints the measured flow; the stand-in clip's mask
+  is too patchy to judge).
+  **Camera Flame** is stateless: the blurred mask looked for below each
+  pixel along a wavering path (blue-noise-jittered steps, or the steps
+  show as stacked silhouettes), carved by rising noise. A feedback fire
+  striped (one stamp a frame) and a constant added into the feedback built
+  up into an orange wash.
   The dancer as you: slot 0's `SlotUniforms::camera` makes dancer.wgsl's
   `sample_layer`/`mask_size` read the cut-out (mirrored) instead of a
   routine's masks, so every dancer look, trail and burst applies.

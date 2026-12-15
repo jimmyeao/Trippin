@@ -33,6 +33,7 @@ mod albumart;
 mod update;
 mod artfind;
 mod camera;
+mod camflow;
 mod segment;
 mod ai;
 mod echo;
@@ -2021,9 +2022,13 @@ fn render_loop(
         // person cut-out instead of a routine; no canon companions.
         let dancer_cam = cam_live && s.dancer_camera && !camera_scene;
         camera::WANT_CUTOUT.store(
-            !s.camera.is_empty() && ((cam_layer && s.camera_key == config::CamKey::Person) || dancer_cam),
+            !s.camera.is_empty()
+                && ((cam_layer && s.camera_key == config::CamKey::Person)
+                    || dancer_cam
+                    || (camera_scene && camera::needs_cutout(r.scene_name(dir.scene)))),
             Ordering::Relaxed,
         );
+        camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,

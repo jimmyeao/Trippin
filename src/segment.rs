@@ -306,10 +306,45 @@ fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>)
             seg = s;
         }
         let (w, h) = seg.size();
+        dump::maybe(&seg, &px, iw, ih);
         if let Ok(m) = seg.run(&downscale_rgb(&px, iw, ih, w, h)) {
             if mtx.send(m).is_err() {
                 return;
             }
+        }
+    }
+}
+
+/// `TRIPPIN_SEG_DUMP=<dir>`: while the cut-out runs, save a camera frame and
+/// MODNet's raw mask every 0.7 s (up to 40), to see what the model makes of
+/// a real room (a smaller 256x160 input looked fine on stock footage and lost
+/// the owner's arms and body at his desk). Nothing is saved without it.
+mod dump {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    static STATE: std::sync::Mutex<Option<(Instant, u32)>> = std::sync::Mutex::new(None);
+
+    pub fn maybe(seg: &Segmenter, px: &[u8], iw: usize, ih: usize) {
+        let Some(dir) = std::env::var_os("TRIPPIN_SEG_DUMP").map(PathBuf::from) else { return };
+        if !seg.is_modnet() {
+            return;
+        }
+        let mut st = STATE.lock().unwrap();
+        let (last, n) = st.get_or_insert((Instant::now() - Duration::from_secs(9), 0));
+        if *n >= 40 || last.elapsed() < Duration::from_millis(700) {
+            return;
+        }
+        *last = Instant::now();
+        let k = *n;
+        *n += 1;
+        let _ = std::fs::create_dir_all(&dir);
+        let rgb: Vec<u8> = px.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let _ = image::save_buffer(dir.join(format!("{k:02}_frame.png")), &rgb, iw as u32, ih as u32, image::ColorType::Rgb8);
+        let (w, h) = seg.size();
+        if let Ok(m) = seg.run_raw(&downscale_rgb(px, iw, ih, w, h)) {
+            let g: Vec<u8> = m.v.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8).collect();
+            let _ = image::save_buffer(dir.join(format!("{k:02}_mask.png")), &g, w as u32, h as u32, image::ColorType::L8);
         }
     }
 }
