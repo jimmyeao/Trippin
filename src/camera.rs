@@ -35,6 +35,12 @@ pub fn refused() -> bool {
 /// each frame's alpha (segment.rs). Set by the render loop each frame.
 pub static WANT_CUTOUT: AtomicBool = AtomicBool::new(false);
 
+/// Run the cut-out at its fast size (MODNet at 256x160, ~34 ms a frame
+/// against ~57 ms at 384x224, with lighter smoothing over frames): set by
+/// the render loop while a camera scene that draws only the person is on
+/// air (Camera Particles chased a cut-out ~0.1 s behind the owner's arms).
+pub static CUTOUT_FAST: AtomicBool = AtomicBool::new(false);
+
 /// The cameras found by the last `refresh_names` (human names).
 static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LISTING: AtomicBool = AtomicBool::new(false);

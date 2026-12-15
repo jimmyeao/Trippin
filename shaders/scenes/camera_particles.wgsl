@@ -52,13 +52,13 @@ fn spot_near(i: u32, at: vec2<f32>) -> vec3<f32> {
         let a = sim_rand_f(i, 20u + 2u * k) * 6.2831853;
         let rr = select(0.3, 0.12, k < 5u) * sqrt(sim_rand_f(i, 21u + 2u * k));
         let h = at + vec2<f32>(cos(a) / asp, sin(a)) * rr;
-        if body(h, 0.0) > 0.45 {
+        if body(h, 0.0) > 0.3 {
             return vec3<f32>(h, 1.0);
         }
     }
     for (var k = 0u; k < 8u; k++) {
         let h = vec2<f32>(sim_rand_f(i, 50u + 2u * k), sim_rand_f(i, 51u + 2u * k));
-        if body(h, 0.0) > 0.45 {
+        if body(h, 0.0) > 0.3 {
             return vec3<f32>(h, 1.0);
         }
     }
@@ -93,7 +93,7 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         // off it, and now and then anyway, so the cloud keeps streaming.
         // (Drifting targets on the flow piled particles up along the edges
         // the flow ran out of.)
-        if body(tgt, 0.0) < 0.35 || sim_rand_f(i, 3u) < 0.8 * dt {
+        if body(tgt, 0.0) < 0.2 || sim_rand_f(i, 3u) < 0.8 * dt {
             let s = spot_near(i, pos);
             has = s.z > 0.0;
             if has {
@@ -102,7 +102,7 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         }
         // A few re-appear somewhere else on the body (a lost particle, or
         // the global balance: a newly raised arm gets its share at once).
-        if sim_rand_f(i, 9u) < 0.15 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.35) {
+        if sim_rand_f(i, 9u) < 0.4 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
             let s = spot_near(i, vec2<f32>(-9.0));
             if s.z > 0.0 {
                 p.pos = vec4<f32>(s.xy, s.xy);
@@ -132,8 +132,8 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         }
     } else {
         // Chasing its point: a quick, well-damped spring, so a moving limb
-        // pulls a trail that catches up in about a quarter second.
-        let k = 70.0;
+        // pulls a trail that catches up in about a tenth of a second.
+        let k = 220.0;
         // The flow swirls it round its point (no drift: see above).
         let goal = tgt + flow * 0.3;
         v += ((goal - pos) * k - v * 1.6 * sqrt(k)) * dt;

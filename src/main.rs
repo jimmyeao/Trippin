@@ -2027,6 +2027,12 @@ fn render_loop(
                     || (camera_scene && camera::needs_cutout(r.scene_name(dir.scene)))),
             Ordering::Relaxed,
         );
+        // A camera scene drawing only the person (particles, flame) takes the
+        // fast, coarser cut-out: motion matters there more than a crisp edge.
+        camera::CUTOUT_FAST.store(
+            camera_scene && camera::needs_cutout(r.scene_name(dir.scene)),
+            Ordering::Relaxed,
+        );
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,

@@ -51,6 +51,10 @@ const MODNET_SHA: &str = "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15
 /// picked up bits of the shelf; 384 is clean.
 const MODNET_W: usize = 384;
 const MODNET_H: usize = 224;
+/// MODNet's fast size (camera::CUTOUT_FAST): ~34 ms a frame, nearly as good
+/// a silhouette (fully convolutional, so any multiple of 32 works).
+const MODNET_FAST_W: usize = 256;
+const MODNET_FAST_H: usize = 160;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -59,7 +63,10 @@ enum Kind {
 }
 
 impl Kind {
-    fn size(self) -> (usize, usize) {
+    fn size(self, fast: bool) -> (usize, usize) {
+        if fast && self == Kind::Modnet {
+            return (MODNET_FAST_W, MODNET_FAST_H);
+        }
         match self {
             Kind::Selfie => (SELFIE_W, SELFIE_H),
             Kind::Modnet => (MODNET_W, MODNET_H),
@@ -81,6 +88,8 @@ pub struct Segmenter {
     kind: Kind,
     /// Last mask, for smoothing over frames (less flicker at the edges).
     prev: Vec<f32>,
+    /// Run at the fast size, with lighter smoothing.
+    pub fast: bool,
 }
 
 /// Where MODNet is: the download dir, then `models/` in the working dir or
@@ -157,7 +166,7 @@ impl Segmenter {
         let model = Model::load(bytes).context("loading the segmentation model")?;
         let input = *model.input_ids().first().ok_or_else(|| anyhow!("model has no input"))?;
         let output = *model.output_ids().first().ok_or_else(|| anyhow!("model has no output"))?;
-        Ok(Segmenter { model, input, output, kind, prev: Vec::new() })
+        Ok(Segmenter { model, input, output, kind, prev: Vec::new(), fast: std::env::var_os("TRIPPIN_SEG_FAST").is_some() })
     }
 
     pub fn is_modnet(&self) -> bool {
@@ -166,18 +175,18 @@ impl Segmenter {
 
     /// Describe the model (for `--seg-test`).
     pub fn describe(&self) -> String {
-        let (w, h) = self.kind.size();
+        let (w, h) = self.kind.size(self.fast);
         format!("{:?} at {w}x{h}", self.kind)
     }
 
     /// The model's input size.
     pub fn size(&self) -> (usize, usize) {
-        self.kind.size()
+        self.kind.size(self.fast)
     }
 
     /// The raw person mask for an RGB image at `size()`.
     pub fn run_raw(&self, rgb: &[u8]) -> Result<Mask> {
-        let (w, h) = self.kind.size();
+        let (w, h) = self.kind.size(self.fast);
         if rgb.len() != w * h * 3 {
             return Err(anyhow!("expected {w}x{h} RGB"));
         }
@@ -225,7 +234,7 @@ impl Segmenter {
         let m = self.run_raw(rgb)?;
         if self.prev.len() == m.v.len() {
             for (p, &v) in self.prev.iter_mut().zip(&m.v) {
-                *p += (v - *p) * 0.6;
+                *p += (v - *p) * if self.fast { 0.8 } else { 0.6 };
             }
         } else {
             self.prev = m.v.clone();
@@ -236,7 +245,7 @@ impl Segmenter {
     /// Cut the person out of an RGBA image in place (blocking): the mask
     /// goes into the alpha.
     pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize) -> Result<()> {
-        let (w, h) = self.kind.size();
+        let (w, h) = self.kind.size(self.fast);
         let m = self.run(&downscale_rgb(rgba, iw, ih, w, h))?;
         mask_into_alpha(&m, rgba, iw, ih);
         Ok(())
@@ -305,6 +314,7 @@ fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>)
         if let Ok(s) = brx.try_recv() {
             seg = s;
         }
+        seg.fast = crate::camera::CUTOUT_FAST.load(std::sync::atomic::Ordering::Relaxed);
         let (w, h) = seg.size();
         if let Ok(m) = seg.run(&downscale_rgb(&px, iw, ih, w, h)) {
             if mtx.send(m).is_err() {
