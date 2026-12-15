@@ -182,6 +182,29 @@ const SLITSCAN: [SceneParam; 4] = [
     p("cam_palette", "Palette", "How much ageing ribbons take the show's palette", 0.0, 1.0, 0.4),
 ];
 
+const PARTICLES: [SceneParam; 6] = [
+    p("cam_dissolve", "Dissolve", "How much of you breaks off as dust that drifts away and re-forms (more on kicks and in breakdowns)", 0.0, 1.0, 0.35),
+    p("cam_burst", "Burst", "How hard each kick knocks the particles off your body", 0.0, 2.0, 1.0),
+    p("cam_swirl", "Swirl", "How much the mids swirl the cloud", 0.0, 2.0, 1.0),
+    p("cam_size", "Size", "How big each particle is", 0.5, 2.0, 1.0),
+    p("cam_palette", "Palette", "0: the camera's own colours. 1: the show's palette", 0.0, 1.0, 0.2),
+    p("cam_trails", "Trails", "How long the particles' trails last", 0.0, 0.95, 0.55),
+];
+
+const FLAME: [SceneParam; 5] = [
+    p("cam_height", "Height", "How tall the flames climb", 0.3, 2.0, 1.0),
+    p("cam_heat", "Heat", "How fiercely the flames burn off your outline", 0.0, 2.0, 1.0),
+    p("cam_turbulence", "Turbulence", "How much the mids churn the flames sideways", 0.0, 2.0, 1.0),
+    p("cam_body", "Body", "0: a dark silhouette in the fire. 1: you, as the camera sees you", 0.0, 1.0, 0.5),
+    p("cam_palette", "Palette", "0: real fire colours. 1: the show's palette", 0.0, 1.0, 0.0),
+];
+
+/// Camera scenes that draw only the person: they need the cut-out (MODNet)
+/// running while they're on air.
+pub fn needs_cutout(scene: &str) -> bool {
+    matches!(scene, "camera_particles" | "camera_flame")
+}
+
 /// The Now Playing scene's controls (not a camera scene, but it rides the
 /// same per-scene slots: the camera layer's rotoscope stands down while a
 /// scene with its own controls is on air). `np_text` also picks the line
@@ -208,6 +231,8 @@ pub fn scene_params(scene: &str) -> &'static [SceneParam] {
         "camera_outline" => &OUTLINE,
         "camera_kaleido" => &KALEIDO,
         "camera_slitscan" => &SLITSCAN,
+        "camera_particles" => &PARTICLES,
+        "camera_flame" => &FLAME,
         NOW_PLAYING_SCENE => &NOW_PLAYING,
         _ => &[],
     }

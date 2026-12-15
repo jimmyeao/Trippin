@@ -92,6 +92,8 @@
   "camera_outline": ["neon", "abstract", "dark"],
   "camera_roto": ["bright", "retro", "abstract"],
   "camera_slitscan": ["abstract", "retro"],
+  "camera_particles": ["abstract", "organic", "dark"],
+  "camera_flame": ["warm", "dark", "organic"],
   "particle_flow": ["abstract", "organic", "neon"],
   "particle_nebula": ["space", "abstract", "slow"],
   "particle_orbits": ["space", "geometric", "neon"],

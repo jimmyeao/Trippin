@@ -718,6 +718,21 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Person key, or `Settings::dancer_camera`), smooths the mask over frames
   and writes it into the frame's **alpha**, so `cam_tex.a` is the person
   (`cam_person()`; 1 everywhere when off) and the mips blur it for free.
+  Camera scenes that draw only the person (`camera::needs_cutout`:
+  camera_particles, camera_flame) also switch it on while on air, and
+  snaps of them run MODNet on the stand-in clip.
+  **Camera Particles:** each particle's home is the first of its own 24
+  fixed screen spots that's on the person (the drone-text trick), so the
+  body is evenly covered however it moves, and a hop to another spot is a
+  jump, not a flight: re-picking homes near the old one left new limbs
+  empty, and flights across the body smeared the figure into fuzz. Take
+  the camera's *hue* at a lifted level: a DJ under club light is near
+  black, and the raw colour showed only the lit patches, as blobs.
+  **Camera Flame** is stateless: the blurred mask looked for below each
+  pixel along a wavering path (blue-noise-jittered steps, or the steps
+  show as stacked silhouettes), carved by rising noise. A feedback fire
+  striped (one stamp a frame) and a constant added into the feedback built
+  up into an orange wash.
   The dancer as you: slot 0's `SlotUniforms::camera` makes dancer.wgsl's
   `sample_layer`/`mask_size` read the cut-out (mirrored) instead of a
   routine's masks, so every dancer look, trail and burst applies.

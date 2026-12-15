@@ -788,7 +788,7 @@ test groove on one strip.
 
 ### Camera scenes
 
-Pick a webcam under **Settings > Camera** and three scenes join the
+Pick a webcam under **Settings > Camera** and these scenes join the
 rotation, all mirrored like a selfie:
 
 - **Camera Outline**: you, traced in lines of light with trails streaming
@@ -801,6 +801,17 @@ rotation, all mirrored like a selfie:
 - **Camera Rotoscope**: you as a living cartoon: flat cel-shaded bands in
   the palette's colours and bold ink outlines that boil gently like
   hand-traced frames. The ink thickens with the bass and on the kick.
+- **Camera Particles**: you, cut out of the room and rebuilt from 120,000
+  glowing particles in your own colours. Each kick knocks the cloud off
+  your body and it snaps back, the mids swirl it, and pieces of you break
+  off as dust that drifts up and re-forms (more on kicks and in
+  breakdowns).
+- **Camera Flame**: you, cut out of the room and on fire: flames lick up
+  off your outline, white-hot at the body to red at the tips. The bass
+  makes them taller, each kick throws them higher, and the mids churn them.
+
+Particles and Flame use the Person cut-out (below), which downloads its
+model (26 MB) the first time.
 
 **Camera layer** (FX page) puts the camera into *every*
 scene:
@@ -827,6 +838,11 @@ the scene name while it's on air (kept per scene, with Reset):
   Trails, Ripple, Stream.
 - **Camera Kaleidoscope**: Segments (3-12), Zoom, Spin, Palette.
 - **Camera Slit-Scan**: Speed, Wave, Fade, Palette.
+- **Camera Particles**: Dissolve (how much of you breaks off as dust),
+  Burst (how hard the kick knocks the particles), Swirl, Size, Palette,
+  Trails.
+- **Camera Flame**: Height, Heat, Turbulence, Body (a dark silhouette to
+  you as the camera sees you), Palette (real fire colours to the show's).
 - **Camera Rotoscope** (also while the camera layer is rotoscoped):
   Amount (how much cartoon over the plain camera), Detail (low: only the
   big outlines and flat shapes), Ink, Bands (2-8 flat shades) and Palette

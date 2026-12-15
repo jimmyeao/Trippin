@@ -364,7 +364,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let snap_dancer_cam = args.iter().any(|a| a == "--snap-dancer-camera");
     // The person cut-out for the stand-in, as the camera thread makes it
     // (for the Person key, 4, or the dancer as you).
-    let want_seg = snap_dancer_cam || arg(args, "--snap-cam-key").is_some_and(|k| k.trim() == "4");
+    let want_seg = snap_dancer_cam
+        || arg(args, "--snap-cam-key").is_some_and(|k| k.trim() == "4")
+        || which.split(',').any(|n| crate::camera::needs_cutout(n.trim()));
     let seg = std::cell::RefCell::new(if want_seg { Some(crate::segment::Segmenter::modnet()?) } else { None });
     let cut = |px: &mut Vec<u8>| {
         use crate::gfx::{VID_H, VID_W};
