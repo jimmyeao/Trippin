@@ -721,15 +721,18 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Camera scenes that draw only the person (`camera::needs_cutout`:
   camera_particles, camera_flame) also switch it on while on air, and
   snaps of them run MODNet on the stand-in clip.
-  **Camera Particles** are free particles held in the shape, not homes on
-  it: fixed per-particle spots that light up when the body covers them read
-  as "a mask over some particles" (owner), and camera colours as the camera
-  image. They ride a curl flow inside, are pulled back along the blurred
-  cut-out's slope only where the *sharp* mask says they're outside (pulling
-  by the blurred mask everywhere squeezed thin limbs into bright lines),
-  renew at a random body spot every 1.2-3 s (keeps the density even) or when
-  lost, and are coloured from the palette only. The snap stand-in's cut-out
-  is patchy around t = 6; judge the figure at 6.2.
+  **Camera Particles:** each particle chases a target point on the body
+  (spring k 70, ~0.25 s catch-up), swirled round it by the flow. A target
+  the person moves off is re-picked at a random body point *near the
+  particle* (within 0.12, then 0.3), so a moving limb pulls a trail that
+  catches up; 15%/s re-appear anywhere on the body, which fills a newly
+  raised arm at once. Owner on earlier tries: fixed screen spots lit by the
+  mask read as "a mask over some particles"; free particles pulled back by
+  the mask's slope piled onto the trailing edge, so moving limbs vanished;
+  targets drifting on the flow piled up along the flow's outflow edges.
+  Palette colours only (no camera picture). Snaps can't judge tracking:
+  MODNet lags the stand-in clip badly there. Check the fill with
+  `--snap-camera-image` on a still.
   **Camera Flame** is stateless: the blurred mask looked for below each
   pixel along a wavering path (blue-noise-jittered steps, or the steps
   show as stacked silhouettes), carved by rising noise. A feedback fire
