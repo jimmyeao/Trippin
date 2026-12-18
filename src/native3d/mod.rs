@@ -3,4 +3,10 @@
 //! docs/design/native-3d-spike.md.
 
 pub mod mesh;
+pub mod neon_hall;
+pub mod pass;
 pub mod rx;
+pub mod show;
+
+pub use pass::{Native, header_native};
+pub use show::Pal;

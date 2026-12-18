@@ -198,6 +198,7 @@
   "unity_movingheads": {"see": "moving-head stage lights, beams in haze", "mood": "club, stage, driving", "colour": "palette", "energy": 4},
   "unity_murmuration": {"see": "starling flock of light wheeling", "mood": "graceful, together, free", "colour": "palette", "energy": 3},
   "unity_nebula": {"see": "deep-space nebula drifting", "mood": "cosmic, dreamy, slow", "colour": "palette", "energy": 2},
+  "neon_hall_3d": {"see": "travelling through a steel hall of neon tube portals over wet concrete", "mood": "neon, retro-futuristic, driving", "colour": "palette"},
   "unity_neon_hall": {"see": "travelling through a steel hall of neon tube portals over wet concrete", "mood": "neon, retro-futuristic, driving", "colour": "palette", "energy": 4},
   "unity_neon_portals": {"see": "corridor of neon archways over a wet floor", "mood": "futuristic, journey", "colour": "palette", "energy": 3},
   "unity_neon_wall": {"see": "a neon sign spelling the track's artist and title among hanging cables", "mood": "neon, club, nightlife", "colour": "palette", "energy": 3},

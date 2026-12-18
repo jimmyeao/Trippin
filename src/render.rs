@@ -245,6 +245,9 @@ struct Scene {
     /// `// @sim <count>`: stateful particles (sim.rs): the scene's
     /// `cs_sim` step, its `vs_particles` draw, and the count.
     sim: Option<(wgpu::ComputePipeline, wgpu::RenderPipeline, u32)>,
+    /// `// @native <show>`: a native 3D show (native3d), drawn into the
+    /// scene target before the scene pass; its `fs_main` isn't drawn.
+    native: Option<String>,
 }
 
 /// `// @particles <count>` in the header: how many particles the scene's
@@ -641,6 +644,10 @@ pub struct Renderer {
     sim_kit: crate::sim::SimKit,
     sim: Option<(usize, crate::sim::SimBuf)>,
     sim_at: u32,
+    /// The native 3D show on air (or last on air), and the palette it reads.
+    native: Option<crate::native3d::Native>,
+    native_failed: Option<String>,
+    native_pal: crate::native3d::Pal,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1248,6 +1255,9 @@ impl Renderer {
             sim_kit,
             sim: None,
             sim_at: 0,
+            native: None,
+            native_failed: None,
+            native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
             out_conf: None,
             out: None,
             out_err: None,
@@ -1491,6 +1501,7 @@ impl Renderer {
             },
         );
         self.pal_name = name.to_string();
+        self.native_pal = crate::native3d::Pal(crate::link::palette_colours(name));
     }
 
     /// The palette on screen (a name, or the `ART` fade's key).
@@ -1531,6 +1542,14 @@ impl Renderer {
             },
         );
         self.pal_name = id.to_string();
+        self.native_pal = crate::native3d::Pal(
+            (0..8)
+                .map(|i| {
+                    let p = &lut[(i * (palettes::LUT_SIZE - 1) / 7) * 4..];
+                    [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]
+                })
+                .collect(),
+        );
     }
 
     /// The size the surface was last configured with.
@@ -1823,6 +1842,12 @@ impl Renderer {
                 s.title = header_title(&body);
                 s.no_dancer = header_no_dancer(&body);
                 s.feedback = body.contains("prev(");
+                s.native = crate::native3d::header_native(&body);
+                if s.native.is_some() {
+                    // Rebuild the show (and its shader) on a reload.
+                    self.native = None;
+                    self.native_failed = None;
+                }
                 npart = header_particles(&body);
                 nsim = crate::sim::header_sim(&body);
             }
@@ -2416,6 +2441,25 @@ impl Renderer {
             }
             _ => None,
         };
+        // Native 3D shows: drawn into the target the scene pass then loads.
+        let native_name = self.scenes.get(scene).and_then(|s| s.native.clone()).filter(|_| !self.transparent);
+        if let Some(name) = &native_name {
+            if self.native.as_ref().is_none_or(|n| &n.name != name) && self.native_failed.as_ref() != Some(name) {
+                self.native = None;
+                match crate::native3d::Native::new(&self.device, &self.shader_dir, name) {
+                    Ok(n) => self.native = Some(n),
+                    Err(e) => {
+                        eprintln!("native show {name} failed:\n{e}");
+                        self.native_failed = Some(name.clone());
+                    }
+                }
+            }
+            if let Some(n) = self.native.as_mut().filter(|n| &n.name == name) {
+                let t = &self.targets[next];
+                let view = t.create_view(&Default::default());
+                n.encode(&self.device, &self.queue, &mut enc, &view, (t.width(), t.height()), &uu, &self.native_pal, self.frame as u64);
+            }
+        }
         let scene_pipe = self.scenes.get(scene).and_then(|s| s.pipeline.as_ref());
         // Dancer slots whose Disintegrate particles are out (main, or all
         // three in the canon).
@@ -2445,8 +2489,10 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.bind_groups[prev], &[]);
             if let (Some(pipeline), false) = (scene_pipe, self.transparent) {
-                pass.set_pipeline(pipeline);
-                pass.draw(0..3, 0..1);
+                if native_name.is_none() {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..3, 0..1);
+                }
                 // Particle scenes: their dots over their own background.
                 if let Some((pp, n)) = self.scenes.get(scene).and_then(|s| s.parts.as_ref()) {
                     pass.set_pipeline(pp);

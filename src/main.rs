@@ -4289,10 +4289,17 @@ fn check_shaders() -> Result<()> {
     paths.push(dir.join("trans.wgsl"));
     paths.push(dir.join("lens.wgsl"));
     paths.extend(render::accent_files(&dir));
+    // Native 3D show shaders stand alone (no common.wgsl).
+    let mut native: Vec<_> = std::fs::read_dir(dir.join("native3d"))
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wgsl")).collect())
+        .unwrap_or_default();
+    native.sort();
+    let n_scenes = paths.len();
+    paths.extend(native);
     let mut bad = 0;
-    for p in &paths {
+    for (i, p) in paths.iter().enumerate() {
         let body = std::fs::read_to_string(p)?;
-        let src = sim::scene_src(&common, &body);
+        let src = if i < n_scenes { sim::scene_src(&common, &body) } else { body };
         let name = p.file_name().unwrap().to_string_lossy();
         let valid = wgpu::naga::front::wgsl::parse_str(&src)
             .map_err(|e| e.emit_to_string(&src))

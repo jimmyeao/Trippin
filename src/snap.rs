@@ -859,6 +859,19 @@ pub fn run(args: &[String]) -> Result<()> {
         };
         let sim_buf = std::cell::RefCell::new(sim_pipes.as_ref().map(|_| crate::sim::SimBuf::new(&device, &sim_kit, nsim)));
         let sim_fresh = std::cell::Cell::new(true);
+        // Native 3D shows (`// @native <show>`): drawn into the target
+        // before the scene pass, which then skips the scene's fs_main.
+        let native = match crate::native3d::header_native(&body) {
+            Some(show) => match crate::native3d::Native::new(&device, &dir, &show) {
+                Ok(n) => Some(std::cell::RefCell::new(n)),
+                Err(e) => {
+                    eprintln!("FAIL {name} (native {show}):\n{e}");
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let native_pal = crate::native3d::Pal(crate::link::palette_colours(pal_name));
         // Clear both feedback targets so scenes start from black.
         {
             let mut enc = device.create_command_encoder(&Default::default());
@@ -1041,6 +1054,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 acc_cur.set(an);
             }
             let view = targets[next].create_view(&Default::default());
+            if let Some(n) = &native {
+                n.borrow_mut().encode(&device, &queue, &mut enc, &view, (w, h), &u, &native_pal, frame as u64);
+            }
             {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("scene"),
@@ -1055,9 +1071,11 @@ pub fn run(args: &[String]) -> Result<()> {
                     })],
                     ..Default::default()
                 });
-                pass.set_pipeline(&pipe);
                 pass.set_bind_group(0, &bgs[*cur], &[]);
-                pass.draw(0..3, 0..1);
+                if native.is_none() {
+                    pass.set_pipeline(&pipe);
+                    pass.draw(0..3, 0..1);
+                }
                 if let Some(pp) = &parts {
                     pass.set_pipeline(pp);
                     pass.draw(0..3, 0..npart);

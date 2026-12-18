@@ -81,6 +81,7 @@
   "moire": ["abstract", "geometric", "retro"],
   "morph_sculpture": ["abstract", "slow", "dark"],
   "nebula": ["space", "abstract", "slow"],
+  "neon_hall_3d": ["neon", "geometric", "dark"],
   "neon_alley": ["urban", "neon", "dark", "flight"],
   "neon_coaster": ["urban", "neon", "flight", "driving"],
   "neon_portals": ["geometric", "neon", "flight", "driving"],

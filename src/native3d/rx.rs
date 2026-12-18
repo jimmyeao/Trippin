@@ -141,6 +141,7 @@ impl Drops {
     }
 }
 
+#[allow(dead_code)] // for shows with a Spin/Speed control (spectrum, helix)
 /// A show's own clock run at a control's rate (`ClkAcc`): steps with the
 /// clock it follows, so a slider move changes speed and never jumps.
 /// Wrap-safe (clocks wrap at 4096); a jump is no travel.
