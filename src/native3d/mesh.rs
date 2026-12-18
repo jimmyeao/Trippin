@@ -89,6 +89,17 @@ impl MeshData {
     }
 }
 
+/// A `w` x `h` quad in the xy plane facing -z (Unity's Quad), uv 0..1 with
+/// +x and +y. For additive layers, drawn from both sides.
+pub fn plane(w: f32, h: f32) -> MeshData {
+    let c = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+    let verts = c
+        .iter()
+        .map(|&(x, y)| Vertex { pos: [x * w, y * h, 0.0], n: [0.0, 0.0, -1.0], uv: [x + 0.5, y + 0.5] })
+        .collect();
+    MeshData { verts, idx: vec![0, 3, 2, 0, 2, 1] }
+}
+
 /// A box `size` centred on the origin with edges rounded by `r` (smooth
 /// normals); uv planar over the top (x, z), 0..1 across the box.
 pub fn rounded_box(size: V3, r: f32, seg: usize) -> MeshData {

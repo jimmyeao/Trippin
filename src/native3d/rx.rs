@@ -20,6 +20,9 @@ pub struct Feed {
     pub build: f32,
     pub calm: f32,
     pub intensity: f32,
+    /// Overall loudness (`u.energy`) and the smooth beat clock (`u.flow`).
+    pub energy: f32,
+    pub flow: f32,
     /// Drums playing (link.rs sends `calm < 0.5`).
     pub drums: bool,
     pub lvl4: [f32; 4],
@@ -45,6 +48,8 @@ impl Feed {
             build: u.build,
             calm: u.calm,
             intensity: u.intensity,
+            energy: u.energy,
+            flow: u.flow,
             drums: u.calm < 0.5,
             lvl4: u.lvl4,
             hits4: u.hits4,
@@ -216,6 +221,9 @@ pub struct Rx {
     pub tension: f32,
     pub impact: f32,
     pub intensity: f32,
+    /// Raw, as the engine's shader globals `_TEnergy` and `_TFlow`.
+    pub energy: f32,
+    pub flow: f32,
     pub dropped: bool,
     /// Eased, auto-gained spectrum, 0..1 per bin.
     pub spec: [f32; 32],
@@ -248,6 +256,8 @@ impl Default for Rx {
             tension: 0.0,
             impact: 0.0,
             intensity: 0.0,
+            energy: 0.0,
+            flow: 0.0,
             dropped: false,
             spec: [0.0; 32],
             cam_prev: None,
@@ -294,6 +304,8 @@ impl Rx {
         self.clk_high = s.clock4[3];
         self.phrase = s.beat / 64.0 * std::f32::consts::TAU;
         self.intensity = s.intensity;
+        self.energy = s.energy;
+        self.flow = s.flow;
 
         let k = 1.0 - (-dt * 1.2).exp();
         self.bass_slow += (s.pres4[0] - self.bass_slow) * k;
@@ -393,6 +405,8 @@ mod tests {
             build: 0.0,
             calm: 0.0,
             intensity: 0.5,
+            energy: 0.5,
+            flow: beat,
             drums: true,
             lvl4: [0.6, 0.4, 0.3, 0.2],
             hits4: [(-7.0 * ph).exp(), 0.0, 0.0, 0.0],

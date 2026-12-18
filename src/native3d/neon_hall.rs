@@ -40,6 +40,11 @@ const M_RIB_SIDE: usize = 4;
 const M_RIB_TOP: usize = 5;
 const M_LOOP: usize = 6;
 const M_CHAN: usize = 7;
+const M_HAZE: usize = 8;
+/// KitShow.Env(90, 0.035): two layers of drifting haze, 120 x 36 m, at
+/// z +14 and -14 (palette offsets 0.15 and 0.4, the second at 0.7 density).
+const HAZE_BASE: f32 = 0.035;
+const HAZE: [(f32, f32, f32); 2] = [(14.0, 0.15, 1.0), (-14.0, 0.4, 0.7)];
 
 // Shader modes (neon_hall.wgsl).
 const FLOOR: f32 = 0.0;
@@ -47,6 +52,7 @@ const WALL: f32 = 1.0;
 const CEIL: f32 = 2.0;
 const CHAN: f32 = 3.0;
 const TUBE: f32 = 4.0;
+const HAZE_MODE: f32 = 5.0;
 
 /// The show's controls, at the Unity defaults.
 #[derive(Clone, Debug)]
@@ -56,11 +62,12 @@ pub struct Knobs {
     pub cast: f32,
     pub speed: f32,
     pub use_palette: f32,
+    pub haze: f32,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { glow: 1.0, sway: 1.0, cast: 0.12, speed: 1.0, use_palette: 1.0 }
+        Self { glow: 1.0, sway: 1.0, cast: 0.12, speed: 1.0, use_palette: 1.0, haze: 1.0 }
     }
 }
 
@@ -153,6 +160,7 @@ impl Show for NeonHall {
             mesh::rounded_box([W, 0.3, 0.5], 0.02, 2),
             mesh::tube(&lp, &vec![TUBE_R; lp.len()], 10),
             mesh::tube(&ch, &vec![0.06; ch.len()], 8),
+            mesh::plane(120.0, 36.0),
         ]
     }
 
@@ -209,7 +217,15 @@ impl Show for NeonHall {
         out.g[0] = [HW, Y0, Y1, Z0];
         out.g[1] = [STEP, TUBE_R, NP as f32, 38.0];
         out.g[2] = [0.002, 0.002, 0.0025, k.cast];
-        out.g[3] = [self.travel, 0.0, 0.0, 0.0];
+        // Haze density: KitShow.Frame's (1 + 0.8 tension + 0.8 impact) x the
+        // Haze control, and the shader's (0.4 + 0.6 energy).
+        let haze = HAZE_BASE * (1.0 + 0.8 * rx.tension + 0.8 * rx.impact) * k.haze * (0.4 + 0.6 * rx.energy);
+        out.g[3] = [self.travel, rx.flow, haze, 0.0];
+        // 24..31: the palette, for the haze (Unity's TPalette).
+        for i in 0..8 {
+            let c = pal.0.get(i).copied().unwrap_or([1.0; 3]);
+            out.g[24 + i] = [c[0], c[1], c[2], 1.0];
+        }
 
         // Colour: the palette's two ends, eased so a change glows across.
         let want_a = mix3(AMBER, pal.hue(0.15), k.use_palette);
@@ -225,7 +241,7 @@ impl Show for NeonHall {
         // The hall: fixed (architecture never changes shape).
         let d = &mut out.draws;
         d.clear();
-        let mut put = |mesh: usize, at: V3, mode: f32, idx: f32| d.push(Draw { mesh, at, p: [mode, idx, 0.0, 0.0] });
+        let mut put = |mesh: usize, at: V3, mode: f32, idx: f32| d.push(Draw { mesh, at, p: [mode, idx, 0.0, 0.0], add: false });
         put(M_FLOOR, [0.0, -0.1, LEN / 2.0 - 2.0], FLOOR, 0.0);
         put(M_CEIL, [0.0, HGT + 0.1, LEN / 2.0 - 2.0], CEIL, 0.0);
         put(M_WALL, [-W / 2.0 - 0.1, HGT / 2.0, LEN / 2.0 - 2.0], WALL, 0.0);
@@ -237,6 +253,9 @@ impl Show for NeonHall {
             put(M_RIB_TOP, [0.0, HGT - 0.15, zi + 0.3], CHAN, 0.0);
             put(M_CHAN, [0.0, 0.0, zi], CHAN, 0.0);
             put(M_LOOP, [0.0, 0.0, zi], TUBE, i as f32);
+        }
+        for (z, hue, dens) in HAZE {
+            d.push(Draw { mesh: M_HAZE, at: [0.0, 10.0, z], p: [HAZE_MODE, hue, dens, 0.0], add: true });
         }
 
         // Shots: one composition per 8 bars, swaying with the phrase.

@@ -13,6 +13,8 @@
 //  2 ceiling: rougher, darker steel.
 //  3 channel / ribs: near-black satin metal.
 //  4 neon tube: the gas glows where the loop is lit, white-hot in the core.
+//  5 haze (additive): a big soft sheet of drifting smoke in the palette's
+//    colours (Unity's Haze.shader; draw p.y palette offset, p.z density).
 // Output is linear HDR: Trippin's present does the bloom and tone mapping.
 
 const NP: i32 = 10;
@@ -23,9 +25,11 @@ struct Frame {
     // 0 hall: half width, bottom y, top y, first portal z
     // 1 step: portal spacing z, tube radius, count, fog distance
     // 2 amb: rgb ambient fill, w how much light the tubes cast
-    // 3 x: how far the hall has travelled (textures scroll with it)
+    // 3 x: how far the hall has travelled (textures scroll with it),
+    //   y the flow clock, z haze density
     // 4..13 per portal: x level (HDR), y lit share 0..1, z the portal's z
     // 14..23 per portal: rgb colour of its gas
+    // 24..31 the palette (8 stops)
     g: array<vec4<f32>, 64>,
 };
 
@@ -160,6 +164,43 @@ fn lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f3
 
 const ACES_MATCH: f32 = 0.6;
 
+fn pal(t: f32) -> vec3<f32> {
+    let s = fract(t) * 7.0;
+    let k = min(i32(s), 6);
+    return mix(f.g[24 + k].rgb, f.g[25 + k].rgb, s - f32(k));
+}
+
+// Unity's TNoise3: two offset 2D layers blended along z.
+fn n3(p: vec3<f32>) -> f32 {
+    let z = floor(p.z);
+    var t = fract(p.z);
+    t = t * t * (3.0 - 2.0 * t);
+    let o = vec2<f32>(17.1, 31.7);
+    return mix(n2(p.xy + z * o), n2(p.xy + (z + 1.0) * o), t);
+}
+
+fn f3(q: vec3<f32>) -> f32 {
+    var p = q;
+    var s = 0.0;
+    var a = 0.5;
+    for (var k = 0; k < 4; k++) {
+        s += a * n3(p);
+        p = p * 2.03 + 11.7;
+        a *= 0.5;
+    }
+    return s;
+}
+
+fn haze(i: VOut) -> vec3<f32> {
+    let flow = f.g[3].y;
+    let q = i.wp * 0.05 + vec3<f32>(flow * 0.03, flow * 0.015, 0.0);
+    let n = smoothstep(0.3, 0.9, f3(q));
+    let e = min(i.uv, 1.0 - i.uv);
+    let edge = smoothstep(0.0, 0.25, min(e.x, e.y));
+    let lift = smoothstep(0.0, 1.0, i.uv.y) * 0.6 + 0.4;
+    return pal(d.p.y + i.uv.x * 0.3) * n * edge * lift * d.p.z * f.g[3].z;
+}
+
 @fragment
 fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     var n = normalize(i.wn);
@@ -168,6 +209,9 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     let p = i.wp;
     let scroll = f.g[3].x;
     var col: vec3<f32>;
+    if (mode == 5) {
+        return vec4<f32>(haze(i) * ACES_MATCH, 0.0);
+    }
     if (mode == 4) {
         let k = clamp(i32(round(d.p.y)), 0, NP - 1);
         let lv4 = f.g[4 + k];

@@ -50,6 +50,9 @@ pub struct Draw {
     pub at: V3,
     /// Per-draw parameters for the shader (neon hall: mode, portal index).
     pub p: [f32; 4],
+    /// Added onto what's drawn (haze, glows): after the opaque draws, no
+    /// depth write, both faces, kept out of the depth pre-pass.
+    pub add: bool,
 }
 
 pub struct Frame {

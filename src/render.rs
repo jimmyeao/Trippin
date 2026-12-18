@@ -2955,6 +2955,26 @@ impl Renderer {
             }
             b
         });
+        // A native 3D show: its own instance (not the one on air), run for a
+        // second of the canned frame so its easing settles, drawn into the
+        // scene target in place of the scene's stub.
+        let native = self.scenes.get(scene).and_then(|s| s.native.clone()).is_some_and(|name| {
+            match crate::native3d::Native::new(&self.device, &self.shader_dir, &name) {
+                Ok(mut n) => {
+                    let view = targets[1].create_view(&Default::default());
+                    for i in 0..60u64 {
+                        let mut e = self.device.create_command_encoder(&Default::default());
+                        n.encode(&self.device, &self.queue, &mut e, &view, (w, h), &u, &self.native_pal, i);
+                        self.queue.submit([e.finish()]);
+                    }
+                    true
+                }
+                Err(e) => {
+                    eprintln!("thumbnail: native show {name} failed:\n{e}");
+                    false
+                }
+            }
+        });
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let view = targets[1].create_view(&Default::default());
@@ -2965,15 +2985,17 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: if native { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bgs[0], &[]);
-            pass.draw(0..3, 0..1);
+            if !native {
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bgs[0], &[]);
+                pass.draw(0..3, 0..1);
+            }
             if let Some((pp, n)) = &parts {
                 pass.set_pipeline(pp);
                 pass.draw(0..3, 0..*n);

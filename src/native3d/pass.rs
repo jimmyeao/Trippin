@@ -74,6 +74,7 @@ pub struct Native {
     frame: Frame,
     pre: wgpu::RenderPipeline,
     pipe: wgpu::RenderPipeline,
+    add: wgpu::RenderPipeline,
     frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
     stride: u64,
@@ -196,6 +197,44 @@ impl Native {
             multiview_mask: None,
             cache: None,
         });
+        let add = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("native3d add"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &sm,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &vb_layout,
+            },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..prim },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &sm,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: SCENE_FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::REPLACE,
+                    }),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("native3d"),
             layout: Some(&pl),
@@ -256,6 +295,7 @@ impl Native {
             frame: Frame::default(),
             pre,
             pipe,
+            add,
             frame_buf,
             draw_buf,
             stride,
@@ -338,7 +378,7 @@ impl Native {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pre);
-            self.draw_all(&mut pass, draws);
+            self.draw_all(&mut pass, draws, false);
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native3d"),
@@ -356,11 +396,19 @@ impl Native {
             ..Default::default()
         });
         pass.set_pipeline(&self.pipe);
-        self.draw_all(&mut pass, draws);
+        self.draw_all(&mut pass, draws, false);
+        if draws.iter().any(|d| d.add) {
+            pass.set_pipeline(&self.add);
+            self.draw_all(&mut pass, draws, true);
+        }
     }
 
-    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
+    /// The draws whose `add` is `add`, each with its own uniform slot.
+    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw], add: bool) {
         for (i, d) in draws.iter().enumerate() {
+            if d.add != add {
+                continue;
+            }
             let Some(m) = self.meshes.get(d.mesh) else { continue };
             pass.set_bind_group(0, &self.bg, &[(i as u64 * self.stride) as u32]);
             pass.set_vertex_buffer(0, m.vb.slice(..));

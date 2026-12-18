@@ -478,6 +478,29 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   120k additive dots need ~0.1 per-dot brightness, and thin shells read as
   solid neon hoops: spread them. Every built-in particle scene is now a
   sim scene (below); `@particles` remains for stateless ones.
+- **Native 3D scenes** (`// @native <show>` in a scene header,
+  `src/native3d/`, `shaders/native3d/<show>.wgsl`; spike and results in
+  `docs/design/native-3d-spike.md`): real meshes and a depth buffer drawn
+  by Trippin's own wgpu, no Unity. A show implements `native3d::Show`
+  (`build` its meshes once, `frame` fills a `Frame`: camera, 64 vec4
+  globals, draws), reading `native3d::Rx`, the Rust port of the Unity
+  kit's `Rx`/`DropDirector`/`Eased` (same vocabulary: `beat_s`, `clk`,
+  `kick`, `spec_at`, `gain`, `tension`, `impact`). `pass.rs` renders HDR
+  into the scene target before the scene pass (whose `fs_main` stub is
+  skipped), so bloom, tone mapping, the finish and the dancer apply as for
+  any scene; the app, snaps and panel thumbnails all draw it, and
+  `--check-shaders` validates `shaders/native3d/*.wgsl` stand-alone (no
+  common.wgsl). Coordinates are Unity's (y up, +z forward, left-handed;
+  outward faces clockwise, culled back faces), so a Kit show ports line
+  for line. Gotchas from the neon hall port: multiply the shader's output
+  by `ACES_MATCH` (0.6): Unity's ACES is the full RRT+ODT, Trippin's the
+  Narkowicz fit, and without it midtones came out 1.7x Unity's; a depth
+  pre-pass runs before the lit pass (1.35 -> 1.03 ms), so draws must be
+  opaque unless `Draw::add` (additive, after the opaque, both faces, e.g.
+  `Env` haze); compare with the Unity show on one track's feed
+  (`--dump-feed`, `-replayFeed -record` vs `--snap-track
+  --palette sunset`: the feed's default palette is sunset, the snap's
+  rainbow).
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle
