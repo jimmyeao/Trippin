@@ -158,6 +158,8 @@ fn lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f3
     return acc;
 }
 
+const ACES_MATCH: f32 = 0.6;
+
 @fragment
 fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     var n = normalize(i.wn);
@@ -220,5 +222,9 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     // The far end falls into the dark.
     let dist = length(f.cam.xyz - p);
     col *= exp(-dist / max(f.g[1].w, 1.0));
-    return vec4<f32>(col, 1.0);
+    // Unity's ACES is the full RRT+ODT; Trippin's is Narkowicz's fit, which
+    // matches it only with a 0.6 exposure in front. Without it the hall's
+    // midtones came out 1.7x brighter than the Unity show's (highlights
+    // clip alike either way), measured on a real track's feed.
+    return vec4<f32>(col * ACES_MATCH, 1.0);
 }

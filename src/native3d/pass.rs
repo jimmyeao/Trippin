@@ -9,7 +9,7 @@ use anyhow::{Result, anyhow};
 
 use super::mesh::{V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
-use super::show::{Frame, GLOBALS, MAX_DRAWS, Pal, Show};
+use super::show::{Draw, Frame, GLOBALS, MAX_DRAWS, Pal, Show};
 use crate::render::{SCENE_FORMAT, Uniforms};
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -72,6 +72,7 @@ pub struct Native {
     drops: Drops,
     peak: SpecPeak,
     frame: Frame,
+    pre: wgpu::RenderPipeline,
     pipe: wgpu::RenderPipeline,
     frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
@@ -159,6 +160,42 @@ impl Native {
             label: path.to_str(),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
+        // A depth-only pre-pass, then the lit pass shading only what's
+        // visible: the floor, walls and portal frames overlap, and every
+        // hidden fragment ran the whole line-light loop.
+        let vb_layout = [Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+        })];
+        let prim = wgpu::PrimitiveState {
+            // Outward faces are clockwise through the left-handed camera.
+            front_face: wgpu::FrontFace::Cw,
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        };
+        let pre = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("native3d depth"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &sm,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &vb_layout,
+            },
+            primitive: prim,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
         let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("native3d"),
             layout: Some(&pl),
@@ -166,22 +203,13 @@ impl Native {
                 module: &sm,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
-                })],
+                buffers: &vb_layout,
             },
-            primitive: wgpu::PrimitiveState {
-                // Outward faces are clockwise through the left-handed camera.
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
+            primitive: prim,
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -226,6 +254,7 @@ impl Native {
             drops: Drops::default(),
             peak: SpecPeak::default(),
             frame: Frame::default(),
+            pre,
             pipe,
             frame_buf,
             draw_buf,
@@ -297,6 +326,20 @@ impl Native {
         }
 
         let Some((dv, _, _)) = self.depth.as_ref() else { return };
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("native3d depth"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: dv,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pre);
+            self.draw_all(&mut pass, draws);
+        }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native3d"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -307,12 +350,16 @@ impl Native {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: dv,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             ..Default::default()
         });
         pass.set_pipeline(&self.pipe);
+        self.draw_all(&mut pass, draws);
+    }
+
+    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw]) {
         for (i, d) in draws.iter().enumerate() {
             let Some(m) = self.meshes.get(d.mesh) else { continue };
             pass.set_bind_group(0, &self.bg, &[(i as u64 * self.stride) as u32]);

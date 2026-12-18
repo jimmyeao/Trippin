@@ -94,6 +94,32 @@ Same track for both: `trippin --dump-feed track.flac feed.jsonl`, then
 - **Workflow:** an agent in the cloud container can build, render and look
   at it with no Unity.
 
+### Results (2026-12-18, 5070 Ti)
+
+Silence (Tiësto edit), feed from `--dump-feed` (palette `sunset`), Unity
+replayed from 60 s with `-record`, native with `--snap-track-from 60
+--palette sunset` (the snap's default `rainbow` made the first sheet amber
+against Unity's magenta: same code, different palette).
+
+- **Look:** frame-for-frame the same shot, travel, loop lengths and
+  colours. Unity's tubes carry a softer, wider bloom halo, and its puddles
+  read a little more vivid; native has no haze yet.
+- **Brightness:** first native pass had midtones 1.7x Unity's (p50 0.124
+  vs 0.072) with highlights equal: Unity's ACES is the full RRT+ODT,
+  Trippin's the Narkowicz fit, which matches it only with ~0.6 exposure in
+  front. `ACES_MATCH` (0.6) in the show's shader brings mean, p50 and walls
+  within 2-6% over 39 frames (r 0.98 per frame); p99 is 9% under (Unity's
+  bloom is stronger).
+- **Cost at 1080p:** Unity's player alone 1.40-1.45 ms/frame (`-uncapped`
+  log; Trippin's copy and present come on top in the app). Native 1.35 ms
+  total, then **1.03 ms** with a depth pre-pass (void 0.08): the floor,
+  walls and frames overlapped, and hidden fragments ran the whole
+  line-light loop.
+- **Reactivity:** the same measure on 20 s of both recordings (30 fps
+  frame difference vs the feed): Unity motion 0.037, kick r -0.06, loud r
+  +0.40; native 0.036, -0.07, +0.34. The port reacts like the original;
+  its low kick r is the show's own (travel and loudness, not kicks).
+
 ## What happens next, by result
 
 - **Passes:** port `LitKit`'s other shows (neon_wall, bulb_grid,
