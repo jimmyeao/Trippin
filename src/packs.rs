@@ -331,10 +331,16 @@ fn stem(p: &Path) -> String {
 }
 
 /// The scenes the app shows: `scene_files_all` less `unity_*` shows the
-/// pinned engine can't draw yet (engine::scene_supported).
+/// pinned engine can't draw yet (engine::scene_supported) and `video_*`
+/// scenes whose clip isn't on disk. A dev build lists the repo's packs,
+/// which carry no clips, so every footage scene of a pack that isn't
+/// installed was a black tile (owner: Trippin must not depend on packs).
 pub fn scene_files(shader_dir: &Path) -> Vec<PathBuf> {
     let mut v = scene_files_all(shader_dir);
-    v.retain(|p| crate::engine::scene_supported(&stem(p)));
+    v.retain(|p| {
+        let n = stem(p);
+        crate::engine::scene_supported(&n) && n.strip_prefix("video_").is_none_or(|c| crate::video::clip_path(c).is_some())
+    });
     v
 }
 
