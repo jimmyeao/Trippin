@@ -482,8 +482,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `src/native3d/`, `shaders/native3d/<show>.wgsl`; spike and results in
   `docs/design/native-3d-spike.md`): real meshes and a depth buffer drawn
   by Trippin's own wgpu, no Unity. A show implements `native3d::Show`
-  (`build` its meshes once, `frame` fills a `Frame`: camera, 64 vec4
-  globals, draws), reading `native3d::Rx`, the Rust port of the Unity
+  (`build` its meshes once, `frame` fills a `Frame`: camera, 128 vec4
+  globals, up to 1024 draws, each with a full `Xf` transform), reading `native3d::Rx`, the Rust port of the Unity
   kit's `Rx`/`DropDirector`/`Eased` (same vocabulary: `beat_s`, `clk`,
   `kick`, `spec_at`, `gain`, `tension`, `impact`). `pass.rs` renders HDR
   into the scene target before the scene pass (whose `fs_main` stub is
@@ -500,7 +500,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `Env` haze); compare with the Unity show on one track's feed
   (`--dump-feed`, `-replayFeed -record` vs `--snap-track
   --palette sunset`: the feed's default palette is sunset, the snap's
-  rainbow).
+  rainbow). The LitKit shows (bulb_grid, chrome_helix, gimbal_rings,
+  light_forest, gallery_cube, chains, neon_wall: `<x>_3d`) share
+  `lit.rs` (`LitShow`/`LineLights`/`CamRig`/`Env` haze) and `lit.wgsl`
+  (`HqLit.shader`, modes 0-9, haze 10). Unity rotations port through
+  `xf.rs`: `Euler(x,y,z)` is `Ry*Rx*Rz`, `q1*q2` is `m3_mul(q1, q2)`,
+  `LookRotation`/`FromToRotation`/`AngleAxis` have twins; its tests pin
+  them. A show whose meshes change (the neon wall's letters) returns them
+  from `new_meshes`; a sign show gets its line from `set_text` (main.rs
+  spells it for `neon_wall_3d` as for unity_neon_wall, Unity link or not;
+  snaps use `--snap-title`). Unity's depth of field (`HqPost.Focus`) is
+  not ported.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle

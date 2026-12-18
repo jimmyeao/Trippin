@@ -863,7 +863,11 @@ pub fn run(args: &[String]) -> Result<()> {
         // before the scene pass, which then skips the scene's fs_main.
         let native = match crate::native3d::header_native(&body) {
             Some(show) => match crate::native3d::Native::new(&device, &dir, &show) {
-                Ok(n) => Some(std::cell::RefCell::new(n)),
+                Ok(mut n) => {
+                    // A sign show spells the sample now-playing line.
+                    n.set_text(&snap_line);
+                    Some(std::cell::RefCell::new(n))
+                }
                 Err(e) => {
                     eprintln!("FAIL {name} (native {show}):\n{e}");
                     continue;

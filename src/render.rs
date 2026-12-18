@@ -650,6 +650,8 @@ pub struct Renderer {
     native_pal: crate::native3d::Pal,
     /// The on-air native show's controls (main.rs, each frame).
     native_tweak: crate::showparams::Tweak,
+    /// The sign line for a native sign show (main.rs, each frame).
+    native_text: String,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1261,6 +1263,7 @@ impl Renderer {
             native_failed: None,
             native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
             native_tweak: Default::default(),
+            native_text: String::new(),
             out_conf: None,
             out: None,
             out_err: None,
@@ -1483,6 +1486,13 @@ impl Renderer {
     /// The on-air native 3D show's controls (`showparams::tweak`).
     pub fn set_native_tweak(&mut self, t: crate::showparams::Tweak) {
         self.native_tweak = t;
+    }
+
+    /// The line a native sign show spells (neon_wall_3d).
+    pub fn set_native_text(&mut self, t: &str) {
+        if self.native_text != t {
+            self.native_text = t.to_string();
+        }
     }
 
     pub fn set_palette(&mut self, name: &str) {
@@ -2465,6 +2475,7 @@ impl Renderer {
             }
             if let Some(n) = self.native.as_mut().filter(|n| &n.name == name) {
                 n.set_tweak(&self.native_tweak);
+                n.set_text(&self.native_text);
                 let t = &self.targets[next];
                 let view = t.create_view(&Default::default());
                 n.encode(&self.device, &self.queue, &mut enc, &view, (t.width(), t.height()), &uu, &self.native_pal, self.frame as u64);

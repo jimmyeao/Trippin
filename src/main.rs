@@ -1564,7 +1564,9 @@ fn render_loop(
                     show_song = song;
                 }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
-                show_sign = pos_t.and_then(|_| doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE));
+                show_sign = pos_t.and_then(|_| {
+                    doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE).or_else(|| doc.sign_text_at(tl.pos_s, NATIVE_SIGN_SCENE))
+                });
                 fade_p = doc
                     .cues
                     .iter()
@@ -2237,6 +2239,49 @@ fn render_loop(
         // enough; the flat overlay is the fallback (owner: the shader's
         // imitation of the sign wasn't wanted).
         let neon_words = s.unity_link && EXT_LIVE.load(Ordering::Relaxed) && engine::words_layer();
+        // A neon sign (unity_neon_wall, or neon_wall_3d drawn here) spells
+        // the timeline's text instead of the overlay drawing it (no clash:
+        // the overlay is held off below while it's on air). The words
+        // outlive their cue by `SIGN_GRACE_S` only, enough to bridge sung
+        // words without the sign flicking to the title between them; held
+        // until the next text, "BUY TIME" stayed lit through a whole 8-bar
+        // sign block where nothing was sung (owner). Then, and on a scene
+        // change, it's the title line again.
+        let sign_on = {
+            let scene = r.scene_name(dir.scene);
+            (s.unity_link && scene == NEON_SIGN_SCENE) || scene == NATIVE_SIGN_SCENE
+        };
+        if sign_on {
+            if dir.scene != sign_scene {
+                sign_scene = dir.scene;
+                sign_text = None;
+            }
+            for (k, t) in text_slots.iter().enumerate() {
+                if let Some(t) = t {
+                    sign_born[k] = t.born;
+                }
+            }
+            let live: Vec<&str> = text_slots
+                .iter()
+                .flatten()
+                .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
+                .map(|t| t.spec.text.as_str())
+                .collect();
+            if let Some(line) = &show_sign {
+                // A show's sign block: its whole sung line, held.
+                sign_text = line.clone();
+            } else if !live.is_empty() {
+                sign_text = Some(live.join(" "));
+                sign_seen = u.time;
+            } else if u.time - sign_seen > SIGN_GRACE_S {
+                sign_text = None;
+            }
+        } else {
+            sign_scene = usize::MAX;
+            sign_text = None;
+        }
+        let sign_want = sign_text.clone().unwrap_or_else(|| title_line.clone());
+        r.set_native_text(&sign_want);
         if s.unity_link {
             if link_out.is_none() {
                 link_out = link::Link::new(s.link_port).ok();
@@ -2265,46 +2310,8 @@ fn render_loop(
                 }
                 l.words = words;
                 l.words_pos = words_pos;
-                // unity_neon_wall spells the timeline's text on its sign
-                // instead of the overlay drawing it (no clash: the overlay
-                // is held off below while it's on air). The words outlive
-                // their cue by `SIGN_GRACE_S` only, enough to bridge sung
-                // words without the sign flicking to the title between them;
-                // held until the next text, "BUY TIME" stayed lit through
-                // a whole 8-bar sign block where nothing was sung (owner).
-                // Then, and on a scene change, it's the title line again.
-                if scene == NEON_SIGN_SCENE {
-                    if dir.scene != sign_scene {
-                        sign_scene = dir.scene;
-                        sign_text = None;
-                    }
-                    for (k, t) in text_slots.iter().enumerate() {
-                        if let Some(t) = t {
-                            sign_born[k] = t.born;
-                        }
-                    }
-                    let live: Vec<&str> = text_slots
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
-                        .map(|t| t.spec.text.as_str())
-                        .collect();
-                    if let Some(line) = &show_sign {
-                        // A show's sign block: its whole sung line, held.
-                        sign_text = line.clone();
-                    } else if !live.is_empty() {
-                        sign_text = Some(live.join(" "));
-                        sign_seen = u.time;
-                    } else if u.time - sign_seen > SIGN_GRACE_S {
-                        sign_text = None;
-                    }
-                } else {
-                    sign_scene = usize::MAX;
-                    sign_text = None;
-                }
-                let want = sign_text.as_deref().unwrap_or(&title_line);
-                if l.text != want {
-                    l.text = want.to_string();
+                if l.text != sign_want {
+                    l.text = sign_want.clone();
                 }
                 l.send(&u, scene, pal, f.calm < 0.5, &showparams::tweak(&s.show_params, scene));
             }
@@ -2416,7 +2423,7 @@ fn render_loop(
         let mut text_u = text::TextUniforms::default();
         let mut any_text = false;
         // On the neon sign the words are the scene: no overlay on top.
-        let on_sign = s.unity_link && r.scene_name(dir.scene) == NEON_SIGN_SCENE;
+        let on_sign = sign_on;
         for (slot, st) in text_slots.iter_mut().enumerate() {
             let Some(ts) = st else { continue };
             if !on_sign && ts.born == sign_born[slot] {
@@ -4381,6 +4388,8 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
 const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
 /// Seconds the sign keeps words after their cue ends (gaps between sung words).
 const SIGN_GRACE_S: f32 = 1.5;
+/// The native neon sign (src/native3d/neon_wall.rs): spells like unity_neon_wall.
+const NATIVE_SIGN_SCENE: &str = "neon_wall_3d";
 
 fn main() -> Result<()> {
     // Panics on the render thread must be visible — a silent death leaves the
