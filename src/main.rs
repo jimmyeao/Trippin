@@ -71,6 +71,7 @@ mod panel;
 mod perf;
 mod render;
 mod sim;
+mod native3d;
 mod snap;
 mod song;
 mod styles;
@@ -435,7 +436,7 @@ fn fire_cue(
     let mut s = lock(&shared.settings);
     match kind {
         CueKind::Scene(name) => {
-            if let Some(i) = r.scene_names().iter().position(|n| n == name) {
+            if let Some(i) = config::scene_pos(&r.scene_names(), name) {
                 dir.cut_to(i);
             }
         }
@@ -589,7 +590,7 @@ fn apply_playhead(
     // is `void` (black) so a song starts with scenes "off". Net next/prev
     // steps then apply relative to whatever that leaves showing.
     let want = st.scene.as_deref().unwrap_or("void");
-    if let Some(i) = r.scene_names().iter().position(|n| n == want) {
+    if let Some(i) = config::scene_pos(&r.scene_names(), want) {
         if i != dir.scene {
             dir.cut_to(i);
         }
@@ -820,7 +821,7 @@ fn render_loop(
     // Type scenes: the now-playing line in the title texture, and the share
     // of its width the text covers (u.look4.w).
     let mut title_line = String::new();
-    // unity_neon_wall spells timeline text on its sign (see the link below).
+    // neon_wall_3d spells timeline text on its sign (see below).
     let mut sign_text: Option<String> = None;
     let mut sign_scene = usize::MAX;
     let mut sign_seen = 0.0f32;
@@ -1563,7 +1564,9 @@ fn render_loop(
                     show_song = song;
                 }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
-                show_sign = pos_t.and_then(|_| doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE));
+                show_sign = pos_t.and_then(|_| {
+                    doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE)
+                });
                 fade_p = doc
                     .cues
                     .iter()
@@ -2236,6 +2239,49 @@ fn render_loop(
         // enough; the flat overlay is the fallback (owner: the shader's
         // imitation of the sign wasn't wanted).
         let neon_words = s.unity_link && EXT_LIVE.load(Ordering::Relaxed) && engine::words_layer();
+        // The neon sign (neon_wall_3d, src/native3d/neon_wall.rs) spells
+        // the timeline's text instead of the overlay drawing it (no clash:
+        // the overlay is held off below while it's on air). The words
+        // outlive their cue by `SIGN_GRACE_S` only, enough to bridge sung
+        // words without the sign flicking to the title between them; held
+        // until the next text, "BUY TIME" stayed lit through a whole 8-bar
+        // sign block where nothing was sung (owner). Then, and on a scene
+        // change, it's the title line again.
+        let sign_on = {
+            let scene = r.scene_name(dir.scene);
+            scene == NEON_SIGN_SCENE
+        };
+        if sign_on {
+            if dir.scene != sign_scene {
+                sign_scene = dir.scene;
+                sign_text = None;
+            }
+            for (k, t) in text_slots.iter().enumerate() {
+                if let Some(t) = t {
+                    sign_born[k] = t.born;
+                }
+            }
+            let live: Vec<&str> = text_slots
+                .iter()
+                .flatten()
+                .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
+                .map(|t| t.spec.text.as_str())
+                .collect();
+            if let Some(line) = &show_sign {
+                // A show's sign block: its whole sung line, held.
+                sign_text = line.clone();
+            } else if !live.is_empty() {
+                sign_text = Some(live.join(" "));
+                sign_seen = u.time;
+            } else if u.time - sign_seen > SIGN_GRACE_S {
+                sign_text = None;
+            }
+        } else {
+            sign_scene = usize::MAX;
+            sign_text = None;
+        }
+        let sign_want = sign_text.clone().unwrap_or_else(|| title_line.clone());
+        r.set_native_text(&sign_want);
         if s.unity_link {
             if link_out.is_none() {
                 link_out = link::Link::new(s.link_port).ok();
@@ -2264,46 +2310,8 @@ fn render_loop(
                 }
                 l.words = words;
                 l.words_pos = words_pos;
-                // unity_neon_wall spells the timeline's text on its sign
-                // instead of the overlay drawing it (no clash: the overlay
-                // is held off below while it's on air). The words outlive
-                // their cue by `SIGN_GRACE_S` only, enough to bridge sung
-                // words without the sign flicking to the title between them;
-                // held until the next text, "BUY TIME" stayed lit through
-                // a whole 8-bar sign block where nothing was sung (owner).
-                // Then, and on a scene change, it's the title line again.
-                if scene == NEON_SIGN_SCENE {
-                    if dir.scene != sign_scene {
-                        sign_scene = dir.scene;
-                        sign_text = None;
-                    }
-                    for (k, t) in text_slots.iter().enumerate() {
-                        if let Some(t) = t {
-                            sign_born[k] = t.born;
-                        }
-                    }
-                    let live: Vec<&str> = text_slots
-                        .iter()
-                        .flatten()
-                        .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
-                        .map(|t| t.spec.text.as_str())
-                        .collect();
-                    if let Some(line) = &show_sign {
-                        // A show's sign block: its whole sung line, held.
-                        sign_text = line.clone();
-                    } else if !live.is_empty() {
-                        sign_text = Some(live.join(" "));
-                        sign_seen = u.time;
-                    } else if u.time - sign_seen > SIGN_GRACE_S {
-                        sign_text = None;
-                    }
-                } else {
-                    sign_scene = usize::MAX;
-                    sign_text = None;
-                }
-                let want = sign_text.as_deref().unwrap_or(&title_line);
-                if l.text != want {
-                    l.text = want.to_string();
+                if l.text != sign_want {
+                    l.text = sign_want.clone();
                 }
                 l.send(&u, scene, pal, f.calm < 0.5, &showparams::tweak(&s.show_params, scene));
             }
@@ -2415,7 +2423,7 @@ fn render_loop(
         let mut text_u = text::TextUniforms::default();
         let mut any_text = false;
         // On the neon sign the words are the scene: no overlay on top.
-        let on_sign = s.unity_link && r.scene_name(dir.scene) == NEON_SIGN_SCENE;
+        let on_sign = sign_on;
         for (slot, st) in text_slots.iter_mut().enumerate() {
             let Some(ts) = st else { continue };
             if !on_sign && ts.born == sign_born[slot] {
@@ -2485,6 +2493,9 @@ fn render_loop(
         if let (Some(o), true) = (ov_u.as_mut(), s.logo_burst) {
             o.burst = [dancer.burst.level(), dancer.burst.seed, 0.0, 0.0];
         }
+        // A native 3D show's controls (Speed, Reactivity, its own knobs).
+        let nt = showparams::tweak(&s.show_params, r.scene_name(dir.scene));
+        r.set_native_tweak(nt);
         if let Err(e) = r.render(dir.scene, &u, dancer_u.as_ref(), text_arg, ov_u.as_ref()) {
             eprintln!("render error: {e}");
         }
@@ -2970,7 +2981,7 @@ impl App {
             self.record_cue(CueKind::FxAuto(auto));
         }
         if let Some(name) = applied.scene {
-            if let Some(i) = sh.scene_names.iter().position(|n| *n == name) {
+            if let Some(i) = config::scene_pos(&sh.scene_names, &name) {
                 self.record_cue(CueKind::Scene(name));
                 self.send(Msg::GoToScene(i));
             }
@@ -3238,7 +3249,7 @@ impl App {
                         SetKey::TickerSpeed(v) => s.ticker_speed = v,
                         SetKey::TickerText(t) => s.ticker_text = t,
                         SetKey::ShowParam(id, v) => {
-                            let defs = showparams::builtin().into_iter().chain(showparams::show_defs(&on_air));
+                            let defs = showparams::defs(&on_air);
                             let Some(d) = defs.into_iter().find(|d| d.id == id) else { return };
                             if !showparams::has_controls(&on_air) {
                                 return;
@@ -3278,7 +3289,7 @@ impl App {
                                     _ => return,
                                 }
                             } else if showparams::has_controls(&on_air) {
-                                let defs: Vec<_> = showparams::builtin().into_iter().chain(showparams::show_defs(&on_air)).collect();
+                                let defs = showparams::defs(&on_air);
                                 let Some(d) = defs.get(k) else { return };
                                 let x = d.min + (d.max - d.min) * v;
                                 s.show_params.entry(on_air).or_default().insert(d.id.clone(), x);
@@ -3355,9 +3366,8 @@ impl App {
                 // The on-air Unity show's controls (showparams.rs).
                 let on_air = state_sh.scene_names.get(st.scene).map(String::as_str).unwrap_or("");
                 let show_controls: Vec<serde_json::Value> = if showparams::has_controls(on_air) {
-                    showparams::builtin()
+                    showparams::defs(on_air)
                         .into_iter()
-                        .chain(showparams::show_defs(on_air))
                         .map(|d| {
                             let v = showparams::value(&s.show_params, on_air, &d);
                             serde_json::json!({ "id": d.id, "label": d.label, "min": d.min, "max": d.max, "value": v })
@@ -3721,7 +3731,7 @@ impl ApplicationHandler<AppEvent> for App {
         };
         println!("Scenes: {}", r.scene_names().join(", "));
         if let Some(name) = &self.start_scene {
-            match r.scene_names().iter().position(|n| n == name) {
+            match config::scene_pos(&r.scene_names(), name) {
                 Some(i) => {
                     self.director.as_mut().unwrap().cut_to(i);
                     self.settings.mode = Mode::Manual;
@@ -4288,10 +4298,17 @@ fn check_shaders() -> Result<()> {
     paths.push(dir.join("trans.wgsl"));
     paths.push(dir.join("lens.wgsl"));
     paths.extend(render::accent_files(&dir));
+    // Native 3D show shaders stand alone (no common.wgsl).
+    let mut native: Vec<_> = std::fs::read_dir(dir.join("native3d"))
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wgsl")).collect())
+        .unwrap_or_default();
+    native.sort();
+    let n_scenes = paths.len();
+    paths.extend(native);
     let mut bad = 0;
-    for p in &paths {
+    for (i, p) in paths.iter().enumerate() {
         let body = std::fs::read_to_string(p)?;
-        let src = sim::scene_src(&common, &body);
+        let src = if i < n_scenes { sim::scene_src(&common, &body) } else { body };
         let name = p.file_name().unwrap().to_string_lossy();
         let valid = wgpu::naga::front::wgsl::parse_str(&src)
             .map_err(|e| e.emit_to_string(&src))
@@ -4889,9 +4906,8 @@ fn remote_scene_controls(s: &config::Settings, on_air: &str) -> (String, Vec<ser
         return ("Rotoscope".to_string(), rows);
     }
     if showparams::has_controls(on_air) {
-        let rows = showparams::builtin()
+        let rows = showparams::defs(on_air)
             .into_iter()
-            .chain(showparams::show_defs(on_air))
             .map(|d| row(&d.label, d.min, d.max, showparams::value(&s.show_params, on_air, &d), false))
             .collect();
         return (config::titleize(on_air), rows);

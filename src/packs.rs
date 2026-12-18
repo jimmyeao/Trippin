@@ -94,14 +94,9 @@ pub const CATALOG: &[CatalogEntry] = &[
         size_mb: 207,
         asset: ("dance-floor-1.2.trippinpack", "8862b4598a6d4191b9a2ce66bdfef1ce91ca4c57d8903653c989511140669468"),
     },
-    CatalogEntry {
-        id: "studio",
-        name: "Studio",
-        about: "Path-traced footage rendered for Trippin, locked to the bar. First up: a neon hall \
-                of tube portals over wet concrete, a wave of light running through on every beat.",
-        size_mb: 12,
-        asset: ("studio-1.trippinpack", "98f037cd35da9dd1a52e0db0149a9b3f31513a753bacddedf0ebc8b1245a36d9"),
-    },
+    // Studio (one path-traced neon hall clip) was retired: neon_hall_3d
+    // draws that hall live, with no download (owner: no dependency on
+    // external assets). Its release asset stays for older builds.
 ];
 
 #[derive(Clone, Debug)]
@@ -331,10 +326,16 @@ fn stem(p: &Path) -> String {
 }
 
 /// The scenes the app shows: `scene_files_all` less `unity_*` shows the
-/// pinned engine can't draw yet (engine::scene_supported).
+/// pinned engine can't draw yet (engine::scene_supported) and `video_*`
+/// scenes whose clip isn't on disk. A dev build lists the repo's packs,
+/// which carry no clips, so every footage scene of a pack that isn't
+/// installed was a black tile (owner: Trippin must not depend on packs).
 pub fn scene_files(shader_dir: &Path) -> Vec<PathBuf> {
     let mut v = scene_files_all(shader_dir);
-    v.retain(|p| crate::engine::scene_supported(&stem(p)));
+    v.retain(|p| {
+        let n = stem(p);
+        crate::engine::scene_supported(&n) && n.strip_prefix("video_").is_none_or(|c| crate::video::clip_path(c).is_some())
+    });
     v
 }
 

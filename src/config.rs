@@ -1074,6 +1074,33 @@ pub fn data_dir() -> PathBuf {
 /// override this; it's the fallback so ids stay stable while the UI
 /// reads like English. Acronyms get a fixed spelling rather than
 /// naive capitalisation.
+/// Scenes that were replaced, with the scene that took over. Saved shows,
+/// Looks, favourites and remote commands name scenes by id, so a removed
+/// id resolves to its successor (`scene_pos`). The native 3D ports replaced
+/// their Unity shows (owner: "as we replace the unity scenes, we should be
+/// removing them").
+pub const REPLACED_SCENES: &[(&str, &str)] = &[
+    ("unity_neon_hall", "neon_hall_3d"),
+    ("unity_neon_wall", "neon_wall_3d"),
+    ("unity_bulb_grid", "bulb_grid_3d"),
+    ("unity_chrome_helix", "chrome_helix_3d"),
+    ("unity_gimbal_rings", "gimbal_rings_3d"),
+    ("unity_light_forest", "light_forest_3d"),
+    ("unity_gallery_cube", "gallery_cube_3d"),
+    ("unity_chains", "chains_3d"),
+];
+
+/// The scene that now stands for `name` (itself unless it was replaced).
+pub fn scene_successor(name: &str) -> &str {
+    REPLACED_SCENES.iter().find(|(old, _)| *old == name).map_or(name, |(_, new)| new)
+}
+
+/// The index of scene `name` in `names`, following a replaced id.
+pub fn scene_pos<S: AsRef<str>>(names: &[S], name: &str) -> Option<usize> {
+    let name = scene_successor(name);
+    names.iter().position(|n| n.as_ref() == name)
+}
+
 pub fn titleize(id: &str) -> String {
     const FIXED: [(&str, &str); 19] = [
         ("unity", "Unity"), ("vj", "VJ"), ("led", "LED"), ("rgb", "RGB"),
@@ -1148,6 +1175,23 @@ impl Settings {
         // Retired model ids saved by older builds → back to the default.
         if s.ai_model == "gemini-2.5-flash" || s.ai_model == "claude-sonnet-4-5" {
             s.ai_model.clear();
+        }
+        // Scenes replaced since this file was saved: carry the user's
+        // picks over to the scene that took over.
+        for list in [&mut s.disabled_scenes, &mut s.favourite_scenes] {
+            for n in list.iter_mut() {
+                *n = scene_successor(n).to_string();
+            }
+            let mut seen = std::collections::HashSet::new();
+            list.retain(|n| seen.insert(n.clone()));
+        }
+        for (old, new) in REPLACED_SCENES {
+            if let Some(f) = s.scene_finish.remove(*old) {
+                s.scene_finish.entry(new.to_string()).or_insert(f);
+            }
+            if let Some(p) = s.show_params.remove(*old) {
+                s.show_params.entry(new.to_string()).or_insert(p);
+            }
         }
         // A blanked PIN must not silently open the remote to anyone.
         if s.remote_on && s.remote_pin.is_empty() {
@@ -1232,6 +1276,19 @@ pub fn key_name(key: &Key) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A replaced scene is gone from the scene list, and its successor is
+    /// there, so old saved shows and Looks still find a scene.
+    #[test]
+    fn replaced_scenes_resolve() {
+        let names = crate::packs::scene_names(std::path::Path::new("shaders"));
+        for (old, new) in REPLACED_SCENES {
+            assert!(!names.iter().any(|n| n == old), "{old} is still listed");
+            assert!(names.iter().any(|n| n == new), "{new} is missing");
+            assert_eq!(scene_pos(&names, old), scene_pos(&names, new));
+        }
+        assert_eq!(scene_successor("aurora"), "aurora");
+    }
 
     /// Each effect has its own shader number (present.wgsl `fx_uv`), and
     /// the AI builder's names (snake case of the variant) map back to it.

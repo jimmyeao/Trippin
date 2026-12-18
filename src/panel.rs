@@ -1934,7 +1934,7 @@ fn inspector_body(
         });
     });
 
-    // Unity show controls (showparams.rs) while a unity_* show is on air.
+    // Show controls (showparams.rs) while a unity_* or native show is on air.
     if let Some(name) = scenes.get(st.scene).filter(|n| crate::showparams::has_controls(n)) {
         let title = st.scene_titles.get(st.scene).map(String::as_str).unwrap_or(name);
         ui.add_space(8.0);
@@ -2674,7 +2674,7 @@ fn show_controls(ui: &mut egui::Ui, s: &mut Settings, scene: &str, title: &str) 
         let slider_w = (ui.available_width() - 60.0 - 70.0).max(60.0);
         let shown = ellipsize(ui.painter(), title, &egui::FontId::proportional(12.0), ui.available_width());
         ui.label(egui::RichText::new(shown).size(12.0).color(MUTED));
-        let defs: Vec<sp::ParamDef> = sp::builtin().into_iter().chain(sp::show_defs(scene)).collect();
+        let defs = sp::defs(scene);
         for d in &defs {
             let mut v = sp::value(&s.show_params, scene, d);
             ctl_row(ui, &d.label, |ui| {

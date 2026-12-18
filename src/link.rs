@@ -20,8 +20,7 @@ pub struct Link {
     last_scene: String,
     /// Speed control: the travel clocks the engine gets are integrated
     /// here at `speed` x Trippin's, so moving the slider never jumps them.
-    clocks_in: Option<[f32; 5]>,
-    clocks_out: [f32; 5],
+    clocks: SpeedClocks,
     /// The words a show may spell (unity_neon_wall): the track playing now
     /// ("Artist - Title"), else the DJ name, else TRIPPIN; set by main.rs.
     pub text: String,
@@ -42,8 +41,7 @@ impl Link {
             palette_name: String::new(),
             palette: Vec::new(),
             last_scene: String::new(),
-            clocks_in: None,
-            clocks_out: [0.0; 5],
+            clocks: SpeedClocks::default(),
             text: String::new(),
             words: String::new(),
             words_pos: 0.0,
@@ -59,17 +57,27 @@ impl Link {
         if cut {
             self.last_scene = scene.to_string();
         }
-        let u = self.apply(u, tweak);
+        let u = self.clocks.apply(u, tweak.speed);
         let mut msg = frame_json(&u, scene, &self.palette, cut, drums, tweak, &self.text);
         msg["words"] = json!(self.words);
         msg["wordsPos"] = json!(self.words_pos);
         let _ = self.sock.send_to(msg.to_string().as_bytes(), self.addr);
     }
 
-    /// The per-show Speed control (`showparams.rs`), applied to a copy of
-    /// the frame: flow and the energy clocks advance at `speed` x (beat and
-    /// bar stay on the music). Reactivity goes to the engine in the feed.
-    fn apply(&mut self, u: &Uniforms, t: &Tweak) -> Uniforms {
+}
+
+/// The per-show Speed control (`showparams.rs`), applied to a copy of the
+/// frame: flow and the energy clocks advance at `speed` x (beat and bar
+/// stay on the music), re-integrated so a slider move never jumps them.
+/// Used by the Unity link and by native 3D shows.
+#[derive(Default)]
+pub struct SpeedClocks {
+    clocks_in: Option<[f32; 5]>,
+    clocks_out: [f32; 5],
+}
+
+impl SpeedClocks {
+    pub fn apply(&mut self, u: &Uniforms, speed: f32) -> Uniforms {
         let mut o = *u;
         let now = [u.flow, u.clock4[0], u.clock4[1], u.clock4[2], u.clock4[3]];
         let Some(last) = self.clocks_in.replace(now) else {
@@ -83,7 +91,7 @@ impl Link {
             if d < -2048.0 {
                 d += 4096.0;
             }
-            let d = if (0.0..64.0).contains(&d) { d * t.speed } else { 0.0 };
+            let d = if (0.0..64.0).contains(&d) { d * speed } else { 0.0 };
             self.clocks_out[i] = (self.clocks_out[i] + d) % 4096.0;
         }
         o.flow = self.clocks_out[0];

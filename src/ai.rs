@@ -1504,7 +1504,7 @@ timed lyrics, use the web lookup's hook if you have it.\n\
 \"size\":0.8, no fx.\n\
   - peaks: \"fx\":\"shatter\" or \"glitch\" style for chaos.\n\
   - text is drawn in neon tube over whatever scene is on air, so it never needs a scene of \
-its own: keep the scene cuts on the phrases. unity_neon_wall is an ordinary scene (a neon \
+its own: keep the scene cuts on the phrases. neon_wall_3d is an ordinary scene (a neon \
 sign wall that spells the words on itself while it's on).\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
 - fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
@@ -4377,7 +4377,7 @@ fn hold_cap(
 
 /// The Unity show that spells timeline text on a neon sign (main.rs sends
 /// the text over the link and holds the overlay off while it's on air).
-pub const NEON_SIGN: &str = "unity_neon_wall";
+pub const NEON_SIGN: &str = "neon_wall_3d";
 /// Beats a sign block holds at least (the words write in).
 const SIGN_MIN: f64 = 8.0;
 

@@ -245,6 +245,9 @@ struct Scene {
     /// `// @sim <count>`: stateful particles (sim.rs): the scene's
     /// `cs_sim` step, its `vs_particles` draw, and the count.
     sim: Option<(wgpu::ComputePipeline, wgpu::RenderPipeline, u32)>,
+    /// `// @native <show>`: a native 3D show (native3d), drawn into the
+    /// scene target before the scene pass; its `fs_main` isn't drawn.
+    native: Option<String>,
 }
 
 /// `// @particles <count>` in the header: how many particles the scene's
@@ -641,6 +644,14 @@ pub struct Renderer {
     sim_kit: crate::sim::SimKit,
     sim: Option<(usize, crate::sim::SimBuf)>,
     sim_at: u32,
+    /// The native 3D show on air (or last on air), and the palette it reads.
+    native: Option<crate::native3d::Native>,
+    native_failed: Option<String>,
+    native_pal: crate::native3d::Pal,
+    /// The on-air native show's controls (main.rs, each frame).
+    native_tweak: crate::showparams::Tweak,
+    /// The sign line for a native sign show (main.rs, each frame).
+    native_text: String,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1248,6 +1259,11 @@ impl Renderer {
             sim_kit,
             sim: None,
             sim_at: 0,
+            native: None,
+            native_failed: None,
+            native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
+            native_tweak: Default::default(),
+            native_text: String::new(),
             out_conf: None,
             out: None,
             out_err: None,
@@ -1467,6 +1483,18 @@ impl Renderer {
 
     /// Swap the global palette — rewrites the LUT in place so every bound
     /// shader sees it next frame; no pipeline or bind-group churn needed.
+    /// The on-air native 3D show's controls (`showparams::tweak`).
+    pub fn set_native_tweak(&mut self, t: crate::showparams::Tweak) {
+        self.native_tweak = t;
+    }
+
+    /// The line a native sign show spells (neon_wall_3d).
+    pub fn set_native_text(&mut self, t: &str) {
+        if self.native_text != t {
+            self.native_text = t.to_string();
+        }
+    }
+
     pub fn set_palette(&mut self, name: &str) {
         if name.is_empty() || name == self.pal_name {
             return;
@@ -1491,6 +1519,7 @@ impl Renderer {
             },
         );
         self.pal_name = name.to_string();
+        self.native_pal = crate::native3d::Pal(crate::link::palette_colours(name));
     }
 
     /// The palette on screen (a name, or the `ART` fade's key).
@@ -1531,6 +1560,14 @@ impl Renderer {
             },
         );
         self.pal_name = id.to_string();
+        self.native_pal = crate::native3d::Pal(
+            (0..8)
+                .map(|i| {
+                    let p = &lut[(i * (palettes::LUT_SIZE - 1) / 7) * 4..];
+                    [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]
+                })
+                .collect(),
+        );
     }
 
     /// The size the surface was last configured with.
@@ -1823,6 +1860,13 @@ impl Renderer {
                 s.title = header_title(&body);
                 s.no_dancer = header_no_dancer(&body);
                 s.feedback = body.contains("prev(");
+                s.native = crate::native3d::header_native(&body);
+                if let Some(show) = &s.native {
+                    crate::showparams::register_native(&s.name, crate::native3d::params_of(show));
+                    // Rebuild the show (and its shader) on a reload.
+                    self.native = None;
+                    self.native_failed = None;
+                }
                 npart = header_particles(&body);
                 nsim = crate::sim::header_sim(&body);
             }
@@ -2416,6 +2460,27 @@ impl Renderer {
             }
             _ => None,
         };
+        // Native 3D shows: drawn into the target the scene pass then loads.
+        let native_name = self.scenes.get(scene).and_then(|s| s.native.clone()).filter(|_| !self.transparent);
+        if let Some(name) = &native_name {
+            if self.native.as_ref().is_none_or(|n| &n.name != name) && self.native_failed.as_ref() != Some(name) {
+                self.native = None;
+                match crate::native3d::Native::new(&self.device, &self.shader_dir, name) {
+                    Ok(n) => self.native = Some(n),
+                    Err(e) => {
+                        eprintln!("native show {name} failed:\n{e}");
+                        self.native_failed = Some(name.clone());
+                    }
+                }
+            }
+            if let Some(n) = self.native.as_mut().filter(|n| &n.name == name) {
+                n.set_tweak(&self.native_tweak);
+                n.set_text(&self.native_text);
+                let t = &self.targets[next];
+                let view = t.create_view(&Default::default());
+                n.encode(&self.device, &self.queue, &mut enc, &view, (t.width(), t.height()), &uu, &self.native_pal, self.frame as u64);
+            }
+        }
         let scene_pipe = self.scenes.get(scene).and_then(|s| s.pipeline.as_ref());
         // Dancer slots whose Disintegrate particles are out (main, or all
         // three in the canon).
@@ -2445,8 +2510,10 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.bind_groups[prev], &[]);
             if let (Some(pipeline), false) = (scene_pipe, self.transparent) {
-                pass.set_pipeline(pipeline);
-                pass.draw(0..3, 0..1);
+                if native_name.is_none() {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..3, 0..1);
+                }
                 // Particle scenes: their dots over their own background.
                 if let Some((pp, n)) = self.scenes.get(scene).and_then(|s| s.parts.as_ref()) {
                     pass.set_pipeline(pp);
@@ -2909,6 +2976,26 @@ impl Renderer {
             }
             b
         });
+        // A native 3D show: its own instance (not the one on air), run for a
+        // second of the canned frame so its easing settles, drawn into the
+        // scene target in place of the scene's stub.
+        let native = self.scenes.get(scene).and_then(|s| s.native.clone()).is_some_and(|name| {
+            match crate::native3d::Native::new(&self.device, &self.shader_dir, &name) {
+                Ok(mut n) => {
+                    let view = targets[1].create_view(&Default::default());
+                    for i in 0..60u64 {
+                        let mut e = self.device.create_command_encoder(&Default::default());
+                        n.encode(&self.device, &self.queue, &mut e, &view, (w, h), &u, &self.native_pal, i);
+                        self.queue.submit([e.finish()]);
+                    }
+                    true
+                }
+                Err(e) => {
+                    eprintln!("thumbnail: native show {name} failed:\n{e}");
+                    false
+                }
+            }
+        });
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let view = targets[1].create_view(&Default::default());
@@ -2919,15 +3006,17 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: if native { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bgs[0], &[]);
-            pass.draw(0..3, 0..1);
+            if !native {
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bgs[0], &[]);
+                pass.draw(0..3, 0..1);
+            }
             if let Some((pp, n)) = &parts {
                 pass.set_pipeline(pp);
                 pass.draw(0..3, 0..*n);

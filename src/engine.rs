@@ -189,8 +189,6 @@ pub fn scene_supported(name: &str) -> bool {
         "unity_fireworks" | "unity_chrome" | "unity_kaleido" | "unity_rain" | "unity_synthwave" | "unity_neon_portals" | "unity_fire" | "unity_ink" | "unity_fireflies" | "unity_winter" | "unity_bubbles" | "unity_halloween" | "unity_meteors" | "unity_lava" | "unity_jellyfish" => 19,
         "unity_decks" | "unity_cdj" | "unity_movingheads" | "unity_groovebox" | "unity_lasers" => 20,
         "unity_kinetic" | "unity_mirrors" | "unity_pixelbars" | "unity_fibres" => 21,
-        "unity_neon_hall" | "unity_neon_wall" | "unity_gimbal_rings" | "unity_bulb_grid" | "unity_chrome_helix"
-        | "unity_light_forest" | "unity_gallery_cube" | "unity_chains" => 23,
         _ => 0,
     };
     needs <= ENGINE_VERSION || std::env::var_os("TRIPPIN_ENGINE").is_some()
