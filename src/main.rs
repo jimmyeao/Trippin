@@ -2486,6 +2486,9 @@ fn render_loop(
         if let (Some(o), true) = (ov_u.as_mut(), s.logo_burst) {
             o.burst = [dancer.burst.level(), dancer.burst.seed, 0.0, 0.0];
         }
+        // A native 3D show's controls (Speed, Reactivity, its own knobs).
+        let nt = showparams::tweak(&s.show_params, r.scene_name(dir.scene));
+        r.set_native_tweak(nt);
         if let Err(e) = r.render(dir.scene, &u, dancer_u.as_ref(), text_arg, ov_u.as_ref()) {
             eprintln!("render error: {e}");
         }
@@ -3239,7 +3242,7 @@ impl App {
                         SetKey::TickerSpeed(v) => s.ticker_speed = v,
                         SetKey::TickerText(t) => s.ticker_text = t,
                         SetKey::ShowParam(id, v) => {
-                            let defs = showparams::builtin().into_iter().chain(showparams::show_defs(&on_air));
+                            let defs = showparams::defs(&on_air);
                             let Some(d) = defs.into_iter().find(|d| d.id == id) else { return };
                             if !showparams::has_controls(&on_air) {
                                 return;
@@ -3279,7 +3282,7 @@ impl App {
                                     _ => return,
                                 }
                             } else if showparams::has_controls(&on_air) {
-                                let defs: Vec<_> = showparams::builtin().into_iter().chain(showparams::show_defs(&on_air)).collect();
+                                let defs = showparams::defs(&on_air);
                                 let Some(d) = defs.get(k) else { return };
                                 let x = d.min + (d.max - d.min) * v;
                                 s.show_params.entry(on_air).or_default().insert(d.id.clone(), x);
@@ -3356,9 +3359,8 @@ impl App {
                 // The on-air Unity show's controls (showparams.rs).
                 let on_air = state_sh.scene_names.get(st.scene).map(String::as_str).unwrap_or("");
                 let show_controls: Vec<serde_json::Value> = if showparams::has_controls(on_air) {
-                    showparams::builtin()
+                    showparams::defs(on_air)
                         .into_iter()
-                        .chain(showparams::show_defs(on_air))
                         .map(|d| {
                             let v = showparams::value(&s.show_params, on_air, &d);
                             serde_json::json!({ "id": d.id, "label": d.label, "min": d.min, "max": d.max, "value": v })
@@ -4897,9 +4899,8 @@ fn remote_scene_controls(s: &config::Settings, on_air: &str) -> (String, Vec<ser
         return ("Rotoscope".to_string(), rows);
     }
     if showparams::has_controls(on_air) {
-        let rows = showparams::builtin()
+        let rows = showparams::defs(on_air)
             .into_iter()
-            .chain(showparams::show_defs(on_air))
             .map(|d| row(&d.label, d.min, d.max, showparams::value(&s.show_params, on_air, &d), false))
             .collect();
         return (config::titleize(on_air), rows);

@@ -79,6 +79,17 @@ pub trait Show: Send {
     /// The show comes on air (`KitShow.OnEnable`): snap the camera.
     fn cut_in(&mut self) {}
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame);
+    /// Its own controls (the sidebar's show controls, after Speed and
+    /// Reactivity), and their values in that order before each frame.
+    fn params(&self) -> Vec<crate::showparams::ParamDef> {
+        Vec::new()
+    }
+    fn set_params(&mut self, _v: &[f32]) {}
+}
+
+/// A show's own controls, by its `// @native` id (none for an unknown one).
+pub fn params_of(name: &str) -> Vec<crate::showparams::ParamDef> {
+    by_name(name).map(|s| s.params()).unwrap_or_default()
 }
 
 /// A show by its `// @native <name>` id.

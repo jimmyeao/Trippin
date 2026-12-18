@@ -10,7 +10,9 @@ use anyhow::{Result, anyhow};
 use super::mesh::{V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
 use super::show::{Draw, Frame, GLOBALS, MAX_DRAWS, Pal, Show};
+use crate::link::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
+use crate::showparams::Tweak;
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const NEAR: f32 = 0.1;
@@ -83,6 +85,9 @@ pub struct Native {
     depth: Option<(wgpu::TextureView, u32, u32)>,
     /// The show was off air last frame: cut in.
     on_air_at: Option<u64>,
+    /// Speed, Reactivity and the show's own knobs (`set_tweak`).
+    tweak: Tweak,
+    clocks: SpeedClocks,
 }
 
 impl Native {
@@ -303,7 +308,16 @@ impl Native {
             meshes,
             depth: None,
             on_air_at: None,
+            tweak: Tweak::default(),
+            clocks: SpeedClocks::default(),
         })
+    }
+
+    /// The show controls for the next frames (`showparams::tweak`).
+    pub fn set_tweak(&mut self, t: &Tweak) {
+        if *t != self.tweak {
+            self.tweak = t.clone();
+        }
     }
 
     /// Steps the show and draws it into `target` (w x h, `SCENE_FORMAT`).
@@ -322,7 +336,13 @@ impl Native {
         frame_no: u64,
     ) {
         let dt = u.dt.clamp(0.0, 0.25);
-        let feed = Feed::from_uniforms(u, 1.0, 1.0);
+        // Speed re-integrates flow and the energy clocks, as the Unity
+        // link does; Reactivity shapes the levels (TrippinLink.ApplyReact).
+        let sped = self.clocks.apply(u, self.tweak.speed);
+        let feed = Feed::from_uniforms(&sped, self.tweak.speed, self.tweak.react);
+        if !self.tweak.knobs.is_empty() {
+            self.show.set_params(&self.tweak.knobs);
+        }
         if self.on_air_at.is_none_or(|f| f.wrapping_add(1) != frame_no) {
             self.rx.reset();
             self.show.cut_in();

@@ -15,6 +15,7 @@ use std::f32::consts::{PI, TAU};
 use super::mesh::{self, MeshData, V3};
 use super::rx::{Rx, follow, repeat};
 use super::show::{CamRig, Draw, Frame, Pal, Show};
+use crate::showparams::ParamDef;
 
 const NP: usize = 10;
 const W: f32 = 6.0;
@@ -162,6 +163,32 @@ impl Show for NeonHall {
             mesh::tube(&ch, &vec![0.06; ch.len()], 8),
             mesh::plane(120.0, 36.0),
         ]
+    }
+
+    fn params(&self) -> Vec<ParamDef> {
+        let p = |id: &str, label: &str, min: f32, max: f32, default: f32| ParamDef {
+            id: id.into(),
+            label: label.into(),
+            min,
+            max,
+            default,
+        };
+        // NeonHallShow's [TrippinParam]s; ids as the engine's (the field
+        // name, lower-cased). Its own Speed is left out: the built-in Speed
+        // re-integrates the clock the hall travels on, and has the same id.
+        vec![
+            p("glow", "Glow", 0.2, 2.0, 1.0),
+            p("hazeamt", "Haze", 0.0, 2.0, 1.0),
+            p("sway", "Sway", 0.0, 2.0, 1.0),
+            p("cast", "Room light", 0.0, 0.5, 0.12),
+            p("usepalette", "Palette", 0.0, 1.0, 1.0),
+        ]
+    }
+
+    fn set_params(&mut self, v: &[f32]) {
+        if let [glow, haze, sway, cast, use_palette] = *v {
+            self.knobs = Knobs { glow, haze, sway, cast, use_palette, speed: 1.0 };
+        }
     }
 
     fn cut_in(&mut self) {

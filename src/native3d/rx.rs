@@ -156,6 +156,7 @@ pub struct ClkAcc {
     prev: Option<f32>,
 }
 
+#[allow(dead_code)]
 impl ClkAcc {
     pub fn step(&mut self, clock: f32, rate: f32) -> f32 {
         let Some(p) = self.prev.replace(clock) else {

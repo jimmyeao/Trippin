@@ -15,6 +15,12 @@
 //!   see `engine.rs`); their values go back in the feed's `knobs` array, in
 //!   manifest order.
 //!
+//! - **Native 3D shows** (`// @native`, `src/native3d`): Speed and
+//!   Reactivity, applied by the renderer as the link does for Unity, plus
+//!   the show's own knobs (`Show::params`), registered by render.rs as each
+//!   scene loads. Brightness/Saturation/Hue are left out: they act on the
+//!   Unity frame (`ext_look`), and the shows have Glow and Palette.
+//!
 //! Values live in `Settings::show_params` (scene → id → value); a missing
 //! value is the default, so "reset" just removes the entry.
 
@@ -66,6 +72,8 @@ struct Manifest {
 
 /// Show-specific params from the engine's manifest, by scene.
 static SHOWS: Mutex<Option<HashMap<String, Vec<ParamDef>>>> = Mutex::new(None);
+/// Native 3D shows' own params, by scene (`register_native`).
+static NATIVE: Mutex<Option<HashMap<String, Vec<ParamDef>>>> = Mutex::new(None);
 /// The manifest file's mtime when it was last read.
 static SEEN: Mutex<Option<SystemTime>> = Mutex::new(None);
 
@@ -112,9 +120,31 @@ pub fn show_defs(scene: &str) -> Vec<ParamDef> {
     lock(&SHOWS).as_ref().and_then(|m| m.get(scene).cloned()).unwrap_or_default()
 }
 
+/// A native 3D scene and its show's own params (render.rs, on load).
+pub fn register_native(scene: &str, params: Vec<ParamDef>) {
+    lock(&NATIVE).get_or_insert_with(HashMap::new).insert(scene.to_string(), params);
+}
+
+fn native_defs(scene: &str) -> Option<Vec<ParamDef>> {
+    lock(&NATIVE).as_ref().and_then(|m| m.get(scene).cloned())
+}
+
+/// Every control of the scene, in the order the panel, the remote and
+/// `SetKey::SceneCtl` index them; empty for scenes without show controls.
+pub fn defs(scene: &str) -> Vec<ParamDef> {
+    if scene.starts_with("unity_") {
+        builtin().into_iter().chain(show_defs(scene)).collect()
+    } else if let Some(own) = native_defs(scene) {
+        let [sp, re, ..] = builtin();
+        [sp, re].into_iter().chain(own).collect()
+    } else {
+        Vec::new()
+    }
+}
+
 /// Does this scene have controls at all?
 pub fn has_controls(scene: &str) -> bool {
-    scene.starts_with("unity_")
+    scene.starts_with("unity_") || native_defs(scene).is_some()
 }
 
 /// A control's current value (its default when unset), clamped to range.
@@ -148,10 +178,11 @@ pub fn tweak(saved: &BTreeMap<String, BTreeMap<String, f32>>, scene: &str) -> Tw
         return Tweak::default();
     }
     let [sp, re, ..] = builtin();
+    let own = native_defs(scene).unwrap_or_else(|| show_defs(scene));
     Tweak {
         speed: value(saved, scene, &sp),
         react: value(saved, scene, &re),
-        knobs: show_defs(scene).iter().map(|d| value(saved, scene, d)).collect(),
+        knobs: own.iter().map(|d| value(saved, scene, d)).collect(),
     }
 }
 
@@ -159,7 +190,7 @@ pub fn tweak(saved: &BTreeMap<String, BTreeMap<String, f32>>, scene: &str) -> Tw
 /// show on air, as `Uniforms::look4` (`ext_look` in common.wgsl); identity
 /// for every other scene.
 pub fn look(saved: &BTreeMap<String, BTreeMap<String, f32>>, scene: &str) -> [f32; 4] {
-    if !has_controls(scene) {
+    if !scene.starts_with("unity_") {
         return [1.0, 1.0, 0.0, 0.0];
     }
     let [_, _, b, s, h] = builtin();
@@ -198,5 +229,14 @@ mod tests {
         assert_eq!(look(&saved, "tunnel"), [1.0, 1.0, 0.0, 0.0]);
         saved.insert("unity_orb".to_string(), BTreeMap::from([(HUE.to_string(), 0.25), (SAT.to_string(), 5.0)]));
         assert_eq!(look(&saved, "unity_orb"), [1.0, 2.0, 0.25, 0.0]);
+        // A native show: Speed, Reactivity and its own knobs, no look.
+        let glow = ParamDef { id: "glow".into(), label: "Glow".into(), min: 0.2, max: 2.0, default: 1.0 };
+        register_native("native_test", vec![glow]);
+        assert!(has_controls("native_test"));
+        let ids: Vec<_> = defs("native_test").into_iter().map(|d| d.id).collect();
+        assert_eq!(ids, ["speed", "react", "glow"]);
+        saved.insert("native_test".to_string(), BTreeMap::from([("glow".to_string(), 1.5), (SPEED.to_string(), 2.0), (BRIGHT.to_string(), 2.0)]));
+        assert_eq!(tweak(&saved, "native_test"), Tweak { speed: 2.0, react: 1.0, knobs: vec![1.5] });
+        assert_eq!(look(&saved, "native_test"), [1.0, 1.0, 0.0, 0.0]);
     }
 }

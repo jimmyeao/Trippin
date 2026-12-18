@@ -648,6 +648,8 @@ pub struct Renderer {
     native: Option<crate::native3d::Native>,
     native_failed: Option<String>,
     native_pal: crate::native3d::Pal,
+    /// The on-air native show's controls (main.rs, each frame).
+    native_tweak: crate::showparams::Tweak,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1258,6 +1260,7 @@ impl Renderer {
             native: None,
             native_failed: None,
             native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
+            native_tweak: Default::default(),
             out_conf: None,
             out: None,
             out_err: None,
@@ -1477,6 +1480,11 @@ impl Renderer {
 
     /// Swap the global palette — rewrites the LUT in place so every bound
     /// shader sees it next frame; no pipeline or bind-group churn needed.
+    /// The on-air native 3D show's controls (`showparams::tweak`).
+    pub fn set_native_tweak(&mut self, t: crate::showparams::Tweak) {
+        self.native_tweak = t;
+    }
+
     pub fn set_palette(&mut self, name: &str) {
         if name.is_empty() || name == self.pal_name {
             return;
@@ -1843,7 +1851,8 @@ impl Renderer {
                 s.no_dancer = header_no_dancer(&body);
                 s.feedback = body.contains("prev(");
                 s.native = crate::native3d::header_native(&body);
-                if s.native.is_some() {
+                if let Some(show) = &s.native {
+                    crate::showparams::register_native(&s.name, crate::native3d::params_of(show));
                     // Rebuild the show (and its shader) on a reload.
                     self.native = None;
                     self.native_failed = None;
@@ -2455,6 +2464,7 @@ impl Renderer {
                 }
             }
             if let Some(n) = self.native.as_mut().filter(|n| &n.name == name) {
+                n.set_tweak(&self.native_tweak);
                 let t = &self.targets[next];
                 let view = t.create_view(&Default::default());
                 n.encode(&self.device, &self.queue, &mut enc, &view, (t.width(), t.height()), &uu, &self.native_pal, self.frame as u64);

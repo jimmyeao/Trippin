@@ -9,4 +9,4 @@ pub mod rx;
 pub mod show;
 
 pub use pass::{Native, header_native};
-pub use show::Pal;
+pub use show::{Pal, params_of};
