@@ -71,6 +71,7 @@ mod panel;
 mod perf;
 mod render;
 mod sim;
+mod native3d;
 mod snap;
 mod song;
 mod styles;
