@@ -366,7 +366,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - When testing the GUI app, run it from a scratch folder with its own
   `trippin.json`. It loads `./trippin.json` first, else
   `%APPDATA%\Trippin\trippin.json`, which is the **owner's real settings,
-  so don't clobber them**.
+  so don't clobber them**. A scratch `./trippin.json` also makes that
+  folder the data dir, so the run sees no installed packs and every video
+  scene logs "video: no clip" (a false repro of black video scenes): set
+  `packs_dir` in the scratch file to the installed packs folder.
 - **Key injection:** `SendKeys` sometimes misses the winit window.
   `PostMessage` WM_KEYDOWN/UP to the hwnd is reliable.
 - The agent Bash tool's heredocs expand `\n` into real newlines, which
