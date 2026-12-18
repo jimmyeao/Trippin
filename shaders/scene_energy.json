@@ -157,5 +157,12 @@
   "particle_polygons": 0.44,
   "xmas_icons": 0.66,
   "xmas_snowflakes": 0.61,
-  "neon_hall_3d": 0.51
+  "neon_hall_3d": 0.51,
+  "bulb_grid_3d": 0.44,
+  "chains_3d": 0.07,
+  "chrome_helix_3d": 0.2,
+  "gallery_cube_3d": 0.21,
+  "gimbal_rings_3d": 0.04,
+  "light_forest_3d": 0.45,
+  "neon_wall_3d": 0.03
 }
