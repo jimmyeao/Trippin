@@ -120,6 +120,9 @@ against Unity's magenta: same code, different palette).
   +0.40; native 0.036, -0.07, +0.34. The port reacts like the original;
   its low kick r is the show's own (travel and loudness, not kicks).
 
+**Verdict (2026-12-18):** built and run on the owner's M2: "looks good".
+The spike passes.
+
 ## What happens next, by result
 
 - **Passes:** port `LitKit`'s other shows (neon_wall, bulb_grid,
