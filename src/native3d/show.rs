@@ -3,11 +3,12 @@
 
 use super::mesh::{MeshData, V3};
 use super::rx::Rx;
+use super::xf::Xf;
 
 /// Up to this many vec4 globals per show (its shader's `f.g`).
-pub const GLOBALS: usize = 64;
+pub const GLOBALS: usize = 128;
 /// Draws per frame (each gets a slot in the per-draw uniform buffer).
-pub const MAX_DRAWS: usize = 256;
+pub const MAX_DRAWS: usize = 1024;
 
 /// Trippin's palette as the 8 colours the engine gets (`link::palette_colours`).
 #[derive(Clone, Debug)]
@@ -46,16 +47,27 @@ pub struct Cam {
 pub struct Draw {
     /// Index into the meshes `build` returned.
     pub mesh: usize,
-    /// Where the mesh sits (the shows only translate their parts).
-    pub at: V3,
+    /// Where the mesh sits, turned and scaled (`Matrix4x4.TRS`).
+    pub xf: Xf,
     /// Per-draw parameters for the shader (neon hall: mode, portal index).
     pub p: [f32; 4],
+    /// The kit shader's `_Emit`: rgb x level, w the lit share.
+    pub e: [f32; 4],
     /// Added onto what's drawn (haze, glows): after the opaque draws, no
     /// depth write, both faces, kept out of the depth pre-pass.
     pub add: bool,
 }
 
+impl Draw {
+    /// An opaque draw translated to `at`.
+    pub fn at(mesh: usize, at: V3, p: [f32; 4]) -> Self {
+        Self { mesh, xf: Xf::t(at), p, e: [0.0; 4], add: false }
+    }
+}
+
 pub struct Frame {
+    /// Width over height of the target (set before `Show::frame`).
+    pub aspect: f32,
     pub cam: Cam,
     pub g: [[f32; 4]; GLOBALS],
     pub draws: Vec<Draw>,
@@ -64,6 +76,7 @@ pub struct Frame {
 impl Default for Frame {
     fn default() -> Self {
         Self {
+            aspect: 16.0 / 9.0,
             cam: Cam { pos: [0.0, 1.0, -5.0], look: [0.0; 3], fov: 60.0 },
             g: [[0.0; 4]; GLOBALS],
             draws: Vec::new(),
@@ -85,6 +98,12 @@ pub trait Show: Send {
         Vec::new()
     }
     fn set_params(&mut self, _v: &[f32]) {}
+    /// The sign line Trippin sends a sign show (the Unity link's `text`).
+    fn set_text(&mut self, _t: &str) {}
+    /// A whole new mesh list after `frame` (the words of a sign changed).
+    fn new_meshes(&mut self) -> Option<Vec<MeshData>> {
+        None
+    }
 }
 
 /// A show's own controls, by its `// @native` id (none for an unknown one).
@@ -96,6 +115,13 @@ pub fn params_of(name: &str) -> Vec<crate::showparams::ParamDef> {
 pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
     match name {
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
+        "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
+        "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),
+        "gimbal_rings" => Some(Box::new(super::gimbal_rings::GimbalRings::default())),
+        "light_forest" => Some(Box::new(super::light_forest::LightForest::default())),
+        "gallery_cube" => Some(Box::new(super::gallery_cube::GalleryCube::default())),
+        "chains" => Some(Box::new(super::chains::Chains::default())),
+        "neon_wall" => Some(Box::new(super::neon_wall::NeonWall::default())),
         _ => None,
     }
 }

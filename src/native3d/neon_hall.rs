@@ -268,7 +268,7 @@ impl Show for NeonHall {
         // The hall: fixed (architecture never changes shape).
         let d = &mut out.draws;
         d.clear();
-        let mut put = |mesh: usize, at: V3, mode: f32, idx: f32| d.push(Draw { mesh, at, p: [mode, idx, 0.0, 0.0], add: false });
+        let mut put = |mesh: usize, at: V3, mode: f32, idx: f32| d.push(Draw::at(mesh, at, [mode, idx, 0.0, 0.0]));
         put(M_FLOOR, [0.0, -0.1, LEN / 2.0 - 2.0], FLOOR, 0.0);
         put(M_CEIL, [0.0, HGT + 0.1, LEN / 2.0 - 2.0], CEIL, 0.0);
         put(M_WALL, [-W / 2.0 - 0.1, HGT / 2.0, LEN / 2.0 - 2.0], WALL, 0.0);
@@ -282,7 +282,7 @@ impl Show for NeonHall {
             put(M_LOOP, [0.0, 0.0, zi], TUBE, i as f32);
         }
         for (z, hue, dens) in HAZE {
-            d.push(Draw { mesh: M_HAZE, at: [0.0, 10.0, z], p: [HAZE_MODE, hue, dens, 0.0], add: true });
+            d.push(Draw { add: true, ..Draw::at(M_HAZE, [0.0, 10.0, z], [HAZE_MODE, hue, dens, 0.0]) });
         }
 
         // Shots: one composition per 8 bars, swaying with the phrase.

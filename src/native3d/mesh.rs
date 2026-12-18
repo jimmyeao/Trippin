@@ -9,7 +9,7 @@
 pub type V3 = [f32; 3];
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     pub pos: V3,
     pub n: V3,
@@ -201,9 +201,162 @@ pub fn tube(pts: &[V3], rad: &[f32], sides: usize) -> MeshData {
     m
 }
 
+impl MeshData {
+    /// Winds every triangle so its face normal agrees with its vertices'
+    /// normals (for meshes built without care for winding).
+    pub fn orient(mut self) -> Self {
+        for t in self.idx.chunks_mut(3) {
+            let v = |i: usize| self.verts[t[i] as usize];
+            let fnrm = cross(sub(v(1).pos, v(0).pos), sub(v(2).pos, v(0).pos));
+            let n = add(add(v(0).n, v(1).n), v(2).n);
+            if dot(fnrm, n) < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        self
+    }
+
+    /// Several meshes as one (`Mesh.CombineMeshes` with identity transforms).
+    pub fn combine(parts: Vec<MeshData>) -> Self {
+        let mut m = MeshData::default();
+        for p in parts {
+            let b = m.verts.len() as u32;
+            m.verts.extend(p.verts);
+            m.idx.extend(p.idx.iter().map(|i| i + b));
+        }
+        m
+    }
+}
+
+/// `LitMesh.Sphere`: a UV sphere of radius r, faces out.
+pub fn sphere(r: f32, lon: usize, lat: usize) -> MeshData {
+    let mut m = MeshData::default();
+    for j in 0..=lat {
+        let th = std::f32::consts::PI * j as f32 / lat as f32;
+        for i in 0..=lon {
+            let ph = std::f32::consts::TAU * i as f32 / lon as f32;
+            let d = [th.sin() * ph.cos(), th.cos(), th.sin() * ph.sin()];
+            m.push(mul(d, r), d, [i as f32 / lon as f32, j as f32 / lat as f32]);
+        }
+    }
+    let w = (lon + 1) as u32;
+    for j in 0..lat as u32 {
+        for i in 0..lon as u32 {
+            let (a, b, c, d) = (j * w + i, j * w + i + 1, (j + 1) * w + i, (j + 1) * w + i + 1);
+            m.idx.extend_from_slice(&[a, b, c, b, d, c]);
+        }
+    }
+    m.orient()
+}
+
+/// `GearMesh.Quad`: a w x d quad in the xz plane facing +y, uv 0..1.
+pub fn quad_up(w: f32, d: f32) -> MeshData {
+    let up = [0.0, 1.0, 0.0];
+    let verts = vec![
+        Vertex { pos: [-w / 2.0, 0.0, -d / 2.0], n: up, uv: [0.0, 0.0] },
+        Vertex { pos: [w / 2.0, 0.0, -d / 2.0], n: up, uv: [1.0, 0.0] },
+        Vertex { pos: [-w / 2.0, 0.0, d / 2.0], n: up, uv: [0.0, 1.0] },
+        Vertex { pos: [w / 2.0, 0.0, d / 2.0], n: up, uv: [1.0, 1.0] },
+    ];
+    MeshData { verts, idx: vec![0, 2, 1, 1, 2, 3] }.orient()
+}
+
+/// `LitMesh.Resample`: n + 1 points evenly along a polyline, so a tube's
+/// uv.y is its share of the length.
+pub fn resample(pts: &[V3], n: usize) -> Vec<V3> {
+    let d = |a: V3, b: V3| len(sub(b, a));
+    let total: f32 = pts.windows(2).map(|w| d(w[0], w[1])).sum();
+    let (mut j, mut acc) = (1usize, 0.0f32);
+    (0..=n)
+        .map(|s| {
+            let want = total * s as f32 / n as f32;
+            while j < pts.len() - 1 && acc + d(pts[j - 1], pts[j]) < want {
+                acc += d(pts[j - 1], pts[j]);
+                j += 1;
+            }
+            let seg = d(pts[j - 1], pts[j]);
+            let t = if seg > 1e-5 { ((want - acc) / seg).clamp(0.0, 1.0) } else { 0.0 };
+            lerp3(pts[j - 1], pts[j], t)
+        })
+        .collect()
+}
+
+/// `LitMesh.Tube`: a tube of radius r along a polyline, resampled evenly.
+pub fn lit_tube(pts: &[V3], r: f32, samples: usize, sides: usize) -> MeshData {
+    let p = resample(pts, samples);
+    tube(&p, &vec![r; p.len()], sides)
+}
+
+/// `LitMesh.Smooth`: Chaikin corner cutting, ends kept.
+pub fn smooth(pts: &[V3], iters: usize) -> Vec<V3> {
+    let mut cur = pts.to_vec();
+    for _ in 0..iters {
+        let mut o = vec![cur[0]];
+        for w in cur.windows(2) {
+            o.push(lerp3(w[0], w[1], 0.25));
+            o.push(lerp3(w[0], w[1], 0.75));
+        }
+        o.push(*cur.last().unwrap());
+        cur = o;
+    }
+    cur
+}
+
+/// `LitMesh.Fillet`: corners bent with about `d` metres of radius.
+pub fn fillet(pts: &[V3], d: f32, iters: usize) -> Vec<V3> {
+    let mut dense = vec![pts[0]];
+    for i in 0..pts.len() - 1 {
+        let (a, b) = (pts[i], pts[i + 1]);
+        let l = len(sub(b, a));
+        if l < 1e-5 {
+            continue;
+        }
+        let e = d.min(l * 0.3) / l;
+        if i > 0 {
+            dense.push(lerp3(a, b, e));
+        }
+        if i < pts.len() - 2 {
+            dense.push(lerp3(a, b, 1.0 - e));
+        }
+        dense.push(b);
+    }
+    smooth(&dense, iters)
+}
+
+/// `LitMesh.Catenary`: a cable from a to b sagging by `sag`.
+pub fn catenary(a: V3, b: V3, sag: f32, n: usize) -> Vec<V3> {
+    (0..=n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            let mut p = lerp3(a, b, t);
+            p[1] -= sag * 4.0 * t * (1.0 - t);
+            p
+        })
+        .collect()
+}
+
+/// `LitMesh.Circle`: radius r in the xy plane from the top, clockwise, closed.
+pub fn circle(r: f32, n: usize, a0: f32) -> Vec<V3> {
+    (0..=n)
+        .map(|i| {
+            let a = (a0 - 360.0 * i as f32 / n as f32).to_radians();
+            [a.cos() * r, a.sin() * r, 0.0]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kit_meshes_face_out() {
+        assert!(sphere(1.0, 24, 16).outward_share() > 0.999);
+        let ring = lit_tube(&circle(2.0, 160, 90.0), 0.07, 160, 16);
+        assert!(ring.outward_share() > 0.99, "{}", ring.outward_share());
+        let r = resample(&[[0.0; 3], [1.0, 0.0, 0.0], [1.0, 3.0, 0.0]], 4);
+        assert!((r[1][0] - 1.0).abs() < 1e-5 && (r[2][1] - 1.0).abs() < 1e-5);
+    }
 
     #[test]
     fn rounded_box_faces_out() {

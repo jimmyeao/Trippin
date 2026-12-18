@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 
-use super::mesh::{V3, Vertex, cross, dot, norm, sub};
+use super::mesh::{MeshData, V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
 use super::show::{Draw, Frame, GLOBALS, MAX_DRAWS, Pal, Show};
 use crate::link::SpeedClocks;
@@ -37,8 +37,12 @@ struct FrameU {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct DrawU {
-    at: [f32; 4],
+    /// Rows of the 3x4 model matrix.
+    m: [[f32; 4]; 3],
+    /// Rows of its normal matrix.
+    n: [[f32; 4]; 3],
     p: [f32; 4],
+    e: [f32; 4],
 }
 
 struct GpuMesh {
@@ -67,6 +71,30 @@ pub fn view_proj(pos: V3, look: V3, fov_deg: f32, aspect: f32) -> [[f32; 4]; 4] 
     std::array::from_fn(|c| std::array::from_fn(|r| rows[r][c]))
 }
 
+/// A show's meshes on the GPU (an empty one draws nothing).
+fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
+    use wgpu::util::DeviceExt;
+    meshes
+        .into_iter()
+        .map(|m| {
+            let (verts, idx) = if m.idx.is_empty() { (vec![Vertex::default(); 3], vec![0u32; 3]) } else { (m.verts, m.idx) };
+            GpuMesh {
+                vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("native3d vb"),
+                    contents: bytemuck::cast_slice(&verts),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                ib: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("native3d ib"),
+                    contents: bytemuck::cast_slice(&idx),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+                n: idx.len() as u32,
+            }
+        })
+        .collect()
+}
+
 pub struct Native {
     pub name: String,
     show: Box<dyn Show>,
@@ -92,7 +120,6 @@ pub struct Native {
 
 impl Native {
     pub fn new(device: &wgpu::Device, shader_dir: &Path, name: &str) -> Result<Self> {
-        use wgpu::util::DeviceExt;
         let mut show = super::show::by_name(name).ok_or_else(|| anyhow!("no native show {name}"))?;
         let path = shader_dir.join("native3d").join(show.shader());
         let src = std::fs::read_to_string(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
@@ -274,23 +301,7 @@ impl Native {
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
-        let meshes = show
-            .build()
-            .into_iter()
-            .map(|m| GpuMesh {
-                vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("native3d vb"),
-                    contents: bytemuck::cast_slice(&m.verts),
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-                ib: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("native3d ib"),
-                    contents: bytemuck::cast_slice(&m.idx),
-                    usage: wgpu::BufferUsages::INDEX,
-                }),
-                n: m.idx.len() as u32,
-            })
-            .collect();
+        let meshes = upload(device, show.build());
         Ok(Self {
             name: name.to_string(),
             show,
@@ -311,6 +322,11 @@ impl Native {
             tweak: Tweak::default(),
             clocks: SpeedClocks::default(),
         })
+    }
+
+    /// The sign line for a sign show (main.rs, as the Unity link's `text`).
+    pub fn set_text(&mut self, t: &str) {
+        self.show.set_text(t);
     }
 
     /// The show controls for the next frames (`showparams::tweak`).
@@ -351,7 +367,11 @@ impl Native {
         self.drops.tick(&feed, dt);
         self.peak.tick(&feed, dt);
         self.rx.tick(&feed, &self.drops, &self.peak, dt);
+        self.frame.aspect = w as f32 / h.max(1) as f32;
         self.show.frame(&self.rx, pal, dt, &mut self.frame);
+        if let Some(m) = self.show.new_meshes() {
+            self.meshes = upload(device, m);
+        }
 
         if self.depth.as_ref().is_none_or(|d| d.1 != w || d.2 != h) {
             let t = device.create_texture(&wgpu::TextureDescriptor {
@@ -377,7 +397,7 @@ impl Native {
         let draws = &self.frame.draws[..self.frame.draws.len().min(MAX_DRAWS)];
         let mut bytes = vec![0u8; self.stride as usize * draws.len()];
         for (i, d) in draws.iter().enumerate() {
-            let du = DrawU { at: [d.at[0], d.at[1], d.at[2], 1.0], p: d.p };
+            let du = DrawU { m: d.xf.rows(), n: d.xf.normal_rows(), p: d.p, e: d.e };
             let o = i * self.stride as usize;
             bytes[o..o + std::mem::size_of::<DrawU>()].copy_from_slice(bytemuck::bytes_of(&du));
         }

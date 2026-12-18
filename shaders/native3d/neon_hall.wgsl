@@ -30,12 +30,14 @@ struct Frame {
     // 4..13 per portal: x level (HDR), y lit share 0..1, z the portal's z
     // 14..23 per portal: rgb colour of its gas
     // 24..31 the palette (8 stops)
-    g: array<vec4<f32>, 64>,
+    g: array<vec4<f32>, 128>,
 };
 
 struct Draw {
-    at: vec4<f32>,                // where the mesh sits
+    m: array<vec4<f32>, 3>,       // rows of the model matrix (3x4)
+    nm: array<vec4<f32>, 3>,      // rows of its normal matrix
     p: vec4<f32>,                 // x mode, y portal index
+    e: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -57,8 +59,9 @@ struct VOut {
 @vertex
 fn vs_main(i: VIn) -> VOut {
     var o: VOut;
-    o.wp = i.pos + d.at.xyz;
-    o.wn = i.n;
+    let p4 = vec4<f32>(i.pos, 1.0);
+    o.wp = vec3<f32>(dot(d.m[0], p4), dot(d.m[1], p4), dot(d.m[2], p4));
+    o.wn = vec3<f32>(dot(d.nm[0].xyz, i.n), dot(d.nm[1].xyz, i.n), dot(d.nm[2].xyz, i.n));
     o.uv = i.uv;
     o.pos = f.view_proj * vec4<f32>(o.wp, 1.0);
     return o;
