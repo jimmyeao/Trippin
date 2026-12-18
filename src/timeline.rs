@@ -755,7 +755,8 @@ impl Timeline {
             .iter()
             .filter(|c| c.clip == ci)
             .filter_map(|c| match &c.kind {
-                CueKind::Scene(n) => Some((self.cue_time(c)?, n.as_str())),
+                // A show saved before a scene was replaced names the old id.
+                CueKind::Scene(n) => Some((self.cue_time(c)?, crate::config::scene_successor(n))),
                 _ => None,
             })
             .collect();

@@ -436,7 +436,7 @@ fn fire_cue(
     let mut s = lock(&shared.settings);
     match kind {
         CueKind::Scene(name) => {
-            if let Some(i) = r.scene_names().iter().position(|n| n == name) {
+            if let Some(i) = config::scene_pos(&r.scene_names(), name) {
                 dir.cut_to(i);
             }
         }
@@ -590,7 +590,7 @@ fn apply_playhead(
     // is `void` (black) so a song starts with scenes "off". Net next/prev
     // steps then apply relative to whatever that leaves showing.
     let want = st.scene.as_deref().unwrap_or("void");
-    if let Some(i) = r.scene_names().iter().position(|n| n == want) {
+    if let Some(i) = config::scene_pos(&r.scene_names(), want) {
         if i != dir.scene {
             dir.cut_to(i);
         }
@@ -821,7 +821,7 @@ fn render_loop(
     // Type scenes: the now-playing line in the title texture, and the share
     // of its width the text covers (u.look4.w).
     let mut title_line = String::new();
-    // unity_neon_wall spells timeline text on its sign (see the link below).
+    // neon_wall_3d spells timeline text on its sign (see below).
     let mut sign_text: Option<String> = None;
     let mut sign_scene = usize::MAX;
     let mut sign_seen = 0.0f32;
@@ -1565,7 +1565,7 @@ fn render_loop(
                 }
                 show_fx = if pos_t.is_some() { doc.show_fx_at(tl.pos_s) } else { timeline::ShowFx::default() };
                 show_sign = pos_t.and_then(|_| {
-                    doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE).or_else(|| doc.sign_text_at(tl.pos_s, NATIVE_SIGN_SCENE))
+                    doc.sign_text_at(tl.pos_s, NEON_SIGN_SCENE)
                 });
                 fade_p = doc
                     .cues
@@ -2239,7 +2239,7 @@ fn render_loop(
         // enough; the flat overlay is the fallback (owner: the shader's
         // imitation of the sign wasn't wanted).
         let neon_words = s.unity_link && EXT_LIVE.load(Ordering::Relaxed) && engine::words_layer();
-        // A neon sign (unity_neon_wall, or neon_wall_3d drawn here) spells
+        // The neon sign (neon_wall_3d, src/native3d/neon_wall.rs) spells
         // the timeline's text instead of the overlay drawing it (no clash:
         // the overlay is held off below while it's on air). The words
         // outlive their cue by `SIGN_GRACE_S` only, enough to bridge sung
@@ -2249,7 +2249,7 @@ fn render_loop(
         // change, it's the title line again.
         let sign_on = {
             let scene = r.scene_name(dir.scene);
-            (s.unity_link && scene == NEON_SIGN_SCENE) || scene == NATIVE_SIGN_SCENE
+            scene == NEON_SIGN_SCENE
         };
         if sign_on {
             if dir.scene != sign_scene {
@@ -2981,7 +2981,7 @@ impl App {
             self.record_cue(CueKind::FxAuto(auto));
         }
         if let Some(name) = applied.scene {
-            if let Some(i) = sh.scene_names.iter().position(|n| *n == name) {
+            if let Some(i) = config::scene_pos(&sh.scene_names, &name) {
                 self.record_cue(CueKind::Scene(name));
                 self.send(Msg::GoToScene(i));
             }
@@ -3731,7 +3731,7 @@ impl ApplicationHandler<AppEvent> for App {
         };
         println!("Scenes: {}", r.scene_names().join(", "));
         if let Some(name) = &self.start_scene {
-            match r.scene_names().iter().position(|n| n == name) {
+            match config::scene_pos(&r.scene_names(), name) {
                 Some(i) => {
                     self.director.as_mut().unwrap().cut_to(i);
                     self.settings.mode = Mode::Manual;
@@ -4388,8 +4388,6 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
 const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
 /// Seconds the sign keeps words after their cue ends (gaps between sung words).
 const SIGN_GRACE_S: f32 = 1.5;
-/// The native neon sign (src/native3d/neon_wall.rs): spells like unity_neon_wall.
-const NATIVE_SIGN_SCENE: &str = "neon_wall_3d";
 
 fn main() -> Result<()> {
     // Panics on the render thread must be visible — a silent death leaves the

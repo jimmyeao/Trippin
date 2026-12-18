@@ -86,9 +86,7 @@ impl SceneSel {
     pub fn resolve(&self, names: &[String]) -> Option<usize> {
         match self {
             SceneSel::Index(i) => (*i < names.len()).then_some(*i),
-            SceneSel::Name(n) => names
-                .iter()
-                .position(|s| s == n)
+            SceneSel::Name(n) => crate::config::scene_pos(names, n)
                 .or_else(|| names.iter().position(|s| s.eq_ignore_ascii_case(n))),
         }
     }
