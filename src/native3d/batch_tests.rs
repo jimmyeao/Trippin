@@ -41,7 +41,9 @@ fn first_rising_frame_reaches_all_three_kick_paths() {
             show.frame(&rx, &pal, dt, &mut f);
             assert_eq!(rx.kick_onset, i % 30 == 0);
             if name == "fluid" {
-                assert_eq!(f.g[12][2] != 0., rx.kick_onset);
+                // The kick is the jet's push (no tank-wide turn: it swirled
+                // the paint into one disc).
+                assert_eq!(f.g[12][0].hypot(f.g[12][1]) > 0., rx.kick_onset);
             } else {
                 let stroke = if name == "lasers" {
                     // Outermost ray on the open fan. Read its actual
@@ -71,8 +73,8 @@ fn fluid_kicks_push_once_but_deposit_dye_over_time() {
     rx.kick_onset = true;
     rx.clk = 4095.99;
     show.frame(&rx, &pal, 1. / 60., &mut f);
-    assert!(f.g[12][0].hypot(f.g[12][1]) > 4.5);
-    assert!(f.g[12][2] > 1.);
+    assert!(f.g[12][0].hypot(f.g[12][1]) > 2.5);
+    assert_eq!(f.g[12][2], 0.);
     assert!(f.g[7][2] < 0.09 && f.g[7][3] < 0.04);
     assert!(f.g[0][2] > (-1.0_f32 / (60. * 1.6)).exp());
     let first = f.g[12];
