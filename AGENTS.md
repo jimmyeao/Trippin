@@ -527,6 +527,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   the `unity_<x>` stub, thumbnail, tag and catalog entries, and add the
   pair to `config::REPLACED_SCENES`, which carries saved shows, Looks,
   favourites, finishes, show controls and remote names over to the port.
+  **Unity retirement** (owner, after a Codex triage of the 68 shows left):
+  24 Unity shows a native scene already covers were retired, not ported
+  (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
+  halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
+  rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
+  stage); each maps to its stand-in in `REPLACED_SCENES`. The rest are
+  being ported in batches (plan: spectrum, basscore, pillars, chladni,
+  eclipse, radar, tesseract, prism first), until no Unity engine is needed.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
 - **Native lighting rigs** (moving_heads_3d, mirror_cubes_3d; also

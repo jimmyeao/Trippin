@@ -1093,6 +1093,32 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_light_forest", "light_forest_3d"),
     ("unity_gallery_cube", "gallery_cube_3d"),
     ("unity_chains", "chains_3d"),
+    // Retired, not ported (owner-approved, Codex triage): the native
+    // scene that already covers each look stands in.
+    ("unity_aurora", "aurora"),
+    ("unity_bloom", "polar_bloom"),
+    ("unity_coaster", "neon_coaster"),
+    ("unity_fireworks", "fireworks"),
+    ("unity_flow", "particle_morph"),
+    ("unity_fountain", "particle_fountain"),
+    ("unity_galaxy", "spiral_galaxy"),
+    ("unity_gyroscope", "gimbal_rings_3d"),
+    ("unity_halloween", "halloween"),
+    ("unity_helix", "helix"),
+    ("unity_knot", "particle_knot"),
+    ("unity_lattice", "particle_cube"),
+    ("unity_ledwall", "led_wall"),
+    ("unity_nebula", "nebula"),
+    ("unity_neon_portals", "neon_portals"),
+    ("unity_orb", "glass_orb_3d"),
+    ("unity_rain", "rain_window"),
+    ("unity_ribbons", "ribbons"),
+    ("unity_sculpture", "morph_sculpture"),
+    ("unity_warp", "stardrive"),
+    ("unity_movingheads", "moving_heads_3d"),
+    ("unity_lightrain", "data_fall"),
+    ("unity_polyhedra", "particle_polygons"),
+    ("unity_stage", "stage_rig"),
 ];
 
 /// The scene that now stands for `name` (itself unless it was replaced).
