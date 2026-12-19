@@ -8,28 +8,28 @@ ab_glyph = "0.2.32"
 anyhow = "1.0.104"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 cpal = "0.18.2"
-egui = "0.36"
-egui-wgpu = "0.36"
-egui-winit = "0.36"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = "0.38"
+egui-winit = "0.38"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 # Cover art embedded in audio files (ID3 APIC, FLAC PICTURE, MP4 covr) for the `art` palette.
-lofty = "0.22"
-libloading = "0.8.9"
+lofty = "0.26"
+libloading = "0.9"
 pollster = "1.0.1"
-rfd = "0.17.2"
+rfd = "0.18"
 rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-symphonia = { version = "=0.6.0", default-features = false, features = ["mp3", "flac", "wav", "vorbis", "aac", "alac", "ogg", "isomp4", "pcm"] }
-ureq = { version = "3.4.2", features = ["json", "platform-verifier"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "vorbis", "aac", "alac", "ogg", "isomp4", "pcm"] }
+ureq = { version = "3.6", features = ["json", "platform-verifier"] }
 wgpu = "30.0.1"
 winit = "0.30.13"
 # Now-playing: rekordbox master.db (SQLCipher) + Mixxx library, pure Rust crypto.
-rusqlite = { version = "0.32", features = ["bundled"] }
-aes = "0.8"
-cbc = "0.1"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-sha2 = "0.10"
+rusqlite = { version = "0.44", features = ["bundled"] }
+aes = "0.9"
+cbc = "0.2"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = "0.11"
 midir = "0.11.0"
 beat-this = "1.0.0"
 # Person segmentation for the camera (segment.rs): the same rten beat-this uses.
@@ -38,15 +38,15 @@ rten-tensor = "0.24"
 # Lyrics by ear (ear.rs): whisper.cpp for the words; Demucs runs on rten.
 whisper-rs = "0.16"
 memmap2 = "0.9.11"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tungstenite = "0.30.0"
-if-addrs = "0.15"
-mdns-sd = "0.21.4"
+if-addrs = "0.16"
+mdns-sd = "0.23"
 rosc = "0.11.4"
 base64 = "0.23.1"
 webrtc-dtls = "0.12"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 
 [build-dependencies]
 # Embeds logo.ico as the exe's icon resource on Windows.
@@ -64,7 +64,7 @@ whisper-rs = { version = "0.16", features = ["vulkan"] }
 nokhwa = { version = "0.10.11", features = ["input-msmf"] }
 # Now-playing from the OS media session (Spotify etc.).
 # Spout output: D3D11 shared texture + the Spout shared-memory registry.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Media_Control",
     "Foundation",
     "Storage_Streams",
@@ -92,3 +92,10 @@ objc2-core-media = "0.3.2"
 objc2-foundation = "0.3.2"
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "CALayer", "CAMetalLayer"] }
 objc2-screen-capture-kit = "0.3.2"
+
+# whisper-rs-sys 0.15.0 (the latest) bundles whisper.cpp 1.8.3, whose Vulkan
+# shaders don't build with Vulkan SDK 1.4.370+ (rte.glsl included twice: "RoundingModeRTE
+# execution mode must not be specified multiple times"). Its crate, vendored with
+# whisper.cpp as a submodule at a current release, until whisper-rs catches up.
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

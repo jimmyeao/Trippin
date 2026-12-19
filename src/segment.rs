@@ -119,7 +119,7 @@ pub fn download_modnet() -> Result<PathBuf> {
         hasher.update(&buf[..n]);
     }
     drop(file);
-    if format!("{:x}", hasher.finalize()) != MODNET_SHA {
+    if crate::config::hex(&hasher.finalize()) != MODNET_SHA {
         let _ = std::fs::remove_file(&tmp);
         return Err(anyhow!("cut-out model: checksum mismatch"));
     }
@@ -392,7 +392,7 @@ mod tests {
     /// selfie segmentation, downloaded 2026-11-26).
     #[test]
     fn bundled_model_is_pinned() {
-        let got = format!("{:x}", Sha256::digest(SELFIE));
+        let got = crate::config::hex(&Sha256::digest(SELFIE));
         assert_eq!(got, "7a0adcfdb1715d3b0ff0f61486d8a181c33f4a208343a5abfccbc6540e872d24");
     }
 

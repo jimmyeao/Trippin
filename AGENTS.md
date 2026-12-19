@@ -944,6 +944,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   re-enableable. Pressing the button again cancels and restores the scene.
 - egui 0.36: `TexturesDelta` must be drained, not iterated. The text-field
   key sets live in both `panel.rs` and `editor.rs`.
+- **egui 0.38 ships no fonts by default**: its `default` features are
+  empty, and the bundled fonts sit behind `default_fonts`. Without it every
+  panel label drew as a square (the M2 caught it). Keep
+  `features = ["default_fonts"]` on `egui` in Cargo.toml; eframe (the
+  agent) still turns it on by itself.
 - The Windows GUI build uses the `gui` feature for no console window. Don't
   pass `/SUBSYSTEM:WINDOWS` via `RUSTFLAGS`.
 - Worker threads must always reply to their channel, even when they panic
@@ -995,7 +1000,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `platform-verifier` feature). ureq's default bundled roots failed with
   `invalid certificate: UnknownIssuer` on the owner's M2, whose network
   inspects HTTPS. Every new `ureq::Agent` must set
-  `.tls_config(crate::config::tls())`.
+  `.tls_config(crate::config::tls())`. TLS runs on rustls's aws-lc-rs
+  provider (post-quantum key exchange; ring is deprecated in rustls), in
+  ureq and in hue.rs alike.
+- **Dependencies are kept current and audited:** `cargo audit` in the repo
+  and in `agent/` must come back clean (`.cargo/audit.toml` lists the
+  advisories we can't fix yet, each with why it doesn't reach us). wgpu
+  waits for egui-wgpu (egui 0.38 is on wgpu 30), and rten for
+  beat-this (0.24): bump those with them.
 - The render thread is **not unwound on quit**: its locals' `Drop`s never
   run (macOS Cmd-Q doesn't even return from `run_app`). Process-level
   cleanup (killing the Unity player: `engine::shutdown`) goes in
@@ -1291,6 +1303,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - **Only the sung stretches go to Whisper** (`sung_spans`, `pack`/`unpack`): its CPU cost is
     per 30 s window (~35 s each on the 265K), and a club track is mostly instrumental; it also
     stopped the "thank you"s.
+  - **whisper.cpp is vendored** (`vendor/whisper-rs-sys`, `[patch.crates-io]`): whisper-rs-sys
+    0.15 (the latest) bundles whisper.cpp 1.8.3, whose Vulkan shaders fail on SDK 1.4.370's
+    glslc ("RoundingModeRTE execution mode must not be specified multiple times"; it broke
+    v0.34.0). The crate is copied as published with `whisper.cpp` as a git **submodule** at a
+    release tag (v1.9.6), and its version probe reads 1.9's `set(WHISPER_VERSION_*)`. After
+    cloning or a new worktree run `git submodule update --init`; CI checks out submodules. To
+    update whisper.cpp, check out a newer tag in the submodule and build. Drop the patch once
+    whisper-rs-sys ships a current whisper.cpp.
   - **Build:** whisper-rs-sys's bundled bindings are Linux ones and fail on Windows (`FILE`
     layout asserts), so bindgen needs libclang (CI runners have it; locally set
     `LIBCLANG_PATH`, e.g. to the DLL in the `libclang` PyPI wheel) and CMake (Visual Studio's,

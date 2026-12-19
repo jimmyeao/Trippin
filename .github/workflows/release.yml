@@ -36,6 +36,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # whisper.cpp is a submodule of vendor/whisper-rs-sys (Cargo.toml's patch).
+          submodules: true
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -79,11 +82,10 @@ jobs:
       - name: Install Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
-          # Pinned: 1.4.370.0's glslc fails whisper.cpp's set_rows shaders
-          # ("RoundingModeRTE execution mode must not be specified multiple
-          # times"), which broke the v0.34.0 Windows build. 1.4.363.1 built
-          # v0.33.2. Bump only with a whisper-rs that builds on the new one.
-          vulkan_version: 1.4.363.1
+          # Latest SDK. whisper.cpp 1.8.3 (whisper-rs-sys 0.15's bundled copy)
+          # failed on 1.4.370.0's glslc and broke v0.34.0; the vendored crate
+          # now builds a current whisper.cpp (vendor/whisper-rs-sys).
+          vulkan_version: latest
           install_runtime: false
           cache: true
 
@@ -171,6 +173,9 @@ jobs:
       HAS_INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERTIFICATE != '' && secrets.APPLE_INSTALLER_SIGNING_IDENTITY != '' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # whisper.cpp is a submodule of vendor/whisper-rs-sys (Cargo.toml's patch).
+          submodules: true
 
       - name: Install Rust (universal)
         uses: dtolnay/rust-toolchain@stable

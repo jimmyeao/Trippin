@@ -1062,6 +1062,11 @@ pub fn tls() -> ureq::tls::TlsConfig {
         .build()
 }
 
+/// Lower-case hex of a digest (sha2 0.11's output no longer formats with `{:x}`).
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn data_dir() -> PathBuf {
     match path().parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),

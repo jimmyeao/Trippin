@@ -10,23 +10,23 @@ anyhow = "1.0.104"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 tungstenite = "0.30.0"
-mdns-sd = "0.21.4"
+mdns-sd = "0.23"
 # The now-playing detection is literally ../src/nowplaying.rs (see
 # main.rs's #[path] include), so the agent needs its DJ-software deps.
-rusqlite = { version = "0.32", features = ["bundled"] }
-aes = "0.8"
-cbc = "0.1"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-sha2 = "0.10"
+rusqlite = { version = "0.44", features = ["bundled"] }
+aes = "0.9"
+cbc = "0.2"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = "0.11"
 # Tray icon + the small settings window.
-tray-icon = "0.21"
+tray-icon = "0.28"
 # Covers found on the DJ machine (../src/artfind.rs), shrunk and sent as a
 # base64 JPEG for the rig's `art` palette.
-lofty = "0.22"
+lofty = "0.26"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.23.1"
-eframe = "0.36"
+eframe = "0.38"
 
 [target.'cfg(windows)'.dependencies]
 # SMTC media session (Spotify, Apple Music for Windows, browsers…).
-windows = { version = "0.62", features = ["Media_Control", "Foundation", "Storage_Streams"] }
+windows = { version = "0.101", features = ["Media_Control", "Foundation", "Storage_Streams"] }

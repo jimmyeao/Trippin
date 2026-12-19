@@ -109,7 +109,7 @@ pub fn track_meta(path: &Path) -> TrackMeta {
             m.title = tag.title().map(|s| s.to_string()).unwrap_or_default();
             m.album = tag.album().map(|s| s.to_string()).unwrap_or_default();
             // Trippin's own saved lyrics win over any others in the tag.
-            let all: Vec<&str> = tag.get_strings(&ItemKey::Lyrics).filter(|s| !s.trim().is_empty()).collect();
+            let all: Vec<&str> = tag.get_strings(ItemKey::Lyrics).filter(|s| !s.trim().is_empty()).collect();
             m.tag_lyrics = all
                 .iter()
                 .find(|s| s.trim_start().starts_with(SAVED_MARK))

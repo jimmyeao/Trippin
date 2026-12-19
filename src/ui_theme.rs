@@ -43,7 +43,8 @@ pub fn apply(ctx: &egui::Context) {
     v.window_fill = PANEL;
     v.faint_bg_color = CARD;
     v.extreme_bg_color = INSET;
-    v.code_bg_color = INSET;
+    v.code.bg_color = INSET;
+    v.code.stroke = Stroke::NONE;
     v.override_text_color = None; // per-widget strokes below carry the colour
     v.window_stroke = Stroke::new(1.0, BORDER);
     v.window_corner_radius = CornerRadius::same(8);

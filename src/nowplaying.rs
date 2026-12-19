@@ -795,7 +795,7 @@ impl Source for Rekordbox {
 }
 
 mod rbcrypt {
-    use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
+    use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::NoPadding};
     use anyhow::{Result, anyhow, bail};
 
     const DB_KEY: &[u8] = b"402fd482c38817c35ffa8ffb8c7d93143b749e7d315df7a81732a1ff43608497";
@@ -827,7 +827,7 @@ mod rbcrypt {
             iv.copy_from_slice(&pg[PAGE - RESERVE..PAGE - RESERVE + 16]);
             let mut buf = pg[off..PAGE - RESERVE].to_vec();
             let pt = Dec::new((&keys.enc).into(), (&iv).into())
-                .decrypt_padded_mut::<NoPadding>(&mut buf)
+                .decrypt_padded::<NoPadding>(&mut buf)
                 .map_err(|e| anyhow!("decrypt page {i}: {e}"))?;
             if i == 0 {
                 out.extend_from_slice(b"SQLite format 3\x00");
@@ -1023,13 +1023,13 @@ mod media {
             if !playing {
                 return Ok(None);
             }
-            let app = sess.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
+            let app = sess.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default();
             let props = sess
                 .TryGetMediaPropertiesAsync()
                 .and_then(|op| op.join())
                 .map_err(|e| e.to_string())?;
-            let title = props.Title().map(|s| s.to_string()).unwrap_or_default();
-            let artist = props.Artist().map(|s| s.to_string()).unwrap_or_default();
+            let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+            let artist = props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
             if title.is_empty() {
                 return Ok(None);
             }
@@ -1039,7 +1039,7 @@ mod media {
             // seeks, not continuously).
             let (pos, duration) = match sess.GetTimelineProperties() {
                 Ok(tl) => {
-                    let ticks = |t: windows::Foundation::TimeSpan| t.Duration as f64 / 1e7;
+                    let ticks = |t: windows::Foundation::TimeSpan| t.duration as f64 / 1e7;
                     let p = tl.Position().map(ticks).unwrap_or(-1.0);
                     let end = tl.EndTime().map(ticks).unwrap_or(0.0);
                     let since = tl.LastUpdatedTime().ok().map(|d| {
@@ -1047,7 +1047,7 @@ mod media {
                             .duration_since(SystemTime::UNIX_EPOCH)
                             .map_or(0.0, |d| d.as_secs_f64());
                         // DateTime ticks count from 1601.
-                        now - (d.UniversalTime as f64 / 1e7 - 11_644_473_600.0)
+                        now - (d.universal_time as f64 / 1e7 - 11_644_473_600.0)
                     });
                     let p = match since {
                         Some(s) if (0.0..3600.0).contains(&s) => p + s,
