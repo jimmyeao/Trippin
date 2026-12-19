@@ -1,7 +1,7 @@
 // @title Heartbeat
 // @bloom 0.55
 // @no-dancer
-// Heartbeat: a single neon heart-monitor line drawn across black, the pen sweeping a screen every two beats with one heartbeat in the middle; the spike's height is the kick, a blip rides the snare, and in breakdowns the line slows to a gentle breath until the drop jolts it back.
+// Heartbeat: a single neon heart-monitor line drawn across black, the pen sweeping a screen every two beats with one heartbeat in the middle; the spike's height is the kick, the snare lifts the wave after it, and in breakdowns the line slows to a gentle breath until the drop jolts it back.
 // The pen rides the beat count (two beats a screen, the heartbeat's spike
 // on the even beat at screen centre). Its trace is last frame's (prev),
 // fading over about a beat and a half, so each heartbeat keeps the shape
@@ -27,10 +27,11 @@ fn trace(b: f32) -> f32 {
     let ph = fract(b * 0.5 + 0.25) * 2.0 - 0.5; // -0.5..1.5, R spike at 0
     var y = amp * (g(ph - 0.03 * wide, 0.028 * wide) - 0.2 * g(ph + 0.05 * wide, 0.025 * wide)
         - 0.32 * g(ph - 0.1 * wide, 0.03 * wide));
-    y += 0.13 * (0.6 + amp) * g(ph - 0.42, 0.09);  // T wave
+    // T wave, lifted by the snare (the odd beat itself falls on the screen
+    // wrap, where a blip left stubs at both edges).
+    let snare = clamp(u.hits4.y * 1.3, 0.0, 1.0);
+    y += (0.13 * (0.6 + amp) + 0.12 * snare) * g(ph - 0.42, 0.09);
     y += 0.07 * g(ph + 0.3, 0.05);                  // P wave
-    // The snare's blip on the odd beat.
-    y += clamp(u.hits4.y * 1.3, 0.0, 1.0) * 0.22 * (g(ph - 1.0, 0.025) - 0.5 * g(ph - 1.06, 0.025));
     // Breakdowns: a slow breath over two bars.
     let breath = 0.1 * sin(b * 0.7854) * (0.6 + 0.4 * u.pres4.x);
     return mix(y, breath, calm);
