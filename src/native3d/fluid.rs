@@ -81,9 +81,13 @@ impl Show for Fluid {
             // empty water can disappear almost entirely under projection.
             let (s, c) = (self.orbit + 1.25 * phrase.sin()).sin_cos();
             let radius = 0.205 + 0.055 * (2. * phrase).cos();
-            let speed = (1.55 + 2.4 * rx.bass_fast) * force;
-            g[7] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * 4.25, rad * 1.95];
-            g[12] = [(-s - 0.35 * c) * speed / aspect, (c - 0.35 * s) * speed, 0., 0.];
+            let speed = 3. * (1.55 + 2.4 * rx.bass_fast) * force;
+            // Carry the impulse through the rest of the tank as a broad
+            // circulation. Reverse with the phrase like the three jets.
+            let turn = swing.signum();
+            let spin = (0.23 * speed).min(2.8) * turn;
+            g[7] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * 6.5, rad * 1.95];
+            g[12] = [(-s * turn - 0.35 * c) * speed / aspect, (c * turn - 0.35 * s) * speed, spin, 0.];
             self.colour = pal.hue(hue + 0.5 + 0.15 * phrase.sin());
             self.ink = 0.9;
         }

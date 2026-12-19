@@ -1,6 +1,6 @@
 use super::{
     mesh::*,
-    rx::Rx,
+    rx::{KickStroke, Rx},
     show::{Frame, Geometry, Pal, Show},
 };
 use std::f32::consts::TAU;
@@ -53,6 +53,8 @@ pub struct Leviathan {
     energy: f32,
     mid: f32,
     bass: f32,
+    stroke: KickStroke,
+    fov: f32,
     history: std::collections::VecDeque<(f32, f32)>,
 }
 impl Default for Leviathan {
@@ -68,6 +70,8 @@ impl Default for Leviathan {
             energy: 0.,
             mid: 0.,
             bass: 0.,
+            stroke: KickStroke::default(),
+            fov: 0.,
             history: Default::default(),
         }
     }
@@ -102,6 +106,7 @@ impl Show for Leviathan {
     fn cut_in(&mut self) {
         self.prev = None;
         self.history.clear();
+        self.stroke = KickStroke::default();
     }
 
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
@@ -142,23 +147,47 @@ impl Show for Leviathan {
         for (age, _) in &mut self.history {
             *age += dt;
         }
-        self.history.push_front((0., rx.kick * (1. - rx.calm)));
+        let hit = self.stroke.step(rx, dt);
+        self.history.push_front((0., hit.max(rx.kick) * (1. - rx.calm)));
         self.history.truncate(256);
         super::scenery::globals(rx, pal, out);
         self.orbit += d * 0.055 * (phrase * 0.5).sin();
         let a = self.yaw + 70f32.to_radians() + self.orbit;
-        let look = self.spine[24];
+        let look = self.spine[34];
         let dir = norm([
             a.sin() * (38. + 8. * rx.calm),
             16. + 7. * (phrase * 0.5 + 0.8).sin(),
             a.cos() * (38. + 8. * rx.calm),
         ]);
-        let mut distance = (38. + 8. * rx.calm).hypot(16. + 7. * (phrase * 0.5 + 0.8).sin()) * zoom;
+        let range = (38. + 8. * rx.calm).hypot(16. + 7. * (phrase * 0.5 + 0.8).sin());
+        let mut distance = range * zoom;
+        let across = norm(cross(dir, [0., 1., 0.]));
+        let up = cross(across, dir);
+        let (mut left, mut rightmost, mut vertical) = (0_f32, 0_f32, 0_f32);
+        let mut measure = |point| {
+            let q = sub(point, look);
+            let depth = (range - dot(q, dir)).max(1.);
+            let x = dot(q, across) / depth;
+            left = left.min(x);
+            rightmost = rightmost.max(x);
+            vertical = vertical.max(dot(q, up).abs() / depth);
+        };
         let mut k = 0;
         for i in 0usize..96 {
             let u = i as f32 / 95.;
             let t = norm(sub(self.spine[i.saturating_sub(1)], self.spine[(i + 1).min(95)]));
             let right = norm(cross([0., 1., 0.], t));
+            // Fit the resting silhouette. Measuring the displaced mesh
+            // would zoom out on every kick and hide the stroke.
+            measure(self.spine[i]);
+            if i == 29 {
+                let swept = sub(self.spine[i], mul(t, 5.));
+                for side in [-1., 1.] {
+                    let tip = add(swept, mul(right, side * 11.));
+                    measure(tip);
+                    measure(sub(tip, mul(cross(t, right), 7.)));
+                }
+            }
             let offset = (rx.beat_s * TAU * 0.5 - u * 7.).sin() * (0.15 + 2.4 * u * u) * sway;
             let p = add(self.spine[i], mul(right, offset));
             let delay = u * 0.75;
@@ -174,7 +203,12 @@ impl Show for Leviathan {
             let wing_span = if i < 55 { 26. } else { 8. };
             distance = distance.max(dot(sub(p, look), dir) + wing_span);
         }
-        out.cam = Cam { pos: add(look, mul(dir, distance)), look, fov: 52. };
+        // Half-angle tangent for 45% width at normal zoom. Keep the
+        // distance knob independent and leave room on a head-on turn.
+        let half = ((rightmost - left) / (0.9 * out.aspect.max(0.5))).max(vertical / 0.9);
+        let fov = 2. * half.clamp(0.285, 1.25).atan().to_degrees();
+        self.fov = if first { fov } else { self.fov + (fov - self.fov) * (1. - (-1.8 * dt).exp()) };
+        out.cam = Cam { pos: add(look, mul(dir, distance)), look, fov: self.fov };
         let stroke = (0.46 + 0.85 * rx.bass_fast) * (1. - 0.35 * rx.calm) * wing;
         out.g[0] = [dt, self.travel * 0.045, rx.beat_s.rem_euclid(1.) * TAU, stroke];
         out.g[1] = [
@@ -186,6 +220,6 @@ impl Show for Leviathan {
         out.g[20] = [fwd[0], fwd[1], fwd[2], 10. + 3. * (step / dt.max(0.001)).min(20.)];
         let gain = 0.5 + 0.3 * rx.intensity;
         out.g[21] = [gain, gain * (0.28 + 0.8 * rx.impact) * strands, hue, 0.18 + 0.12 * rx.intensity];
-        out.g[22] = [first as u8 as f32, self.travel, rx.kick * wing, 0.];
+        out.g[22] = [first as u8 as f32, self.travel, hit * wing, 0.];
     }
 }

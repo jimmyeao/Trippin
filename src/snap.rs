@@ -1030,7 +1030,7 @@ pub fn run(args: &[String]) -> Result<()> {
             if let Some(e) = &echo_snap {
                 u.misc4[3] = e.amt;
             }
-            u.lens4 = snap_lens;
+            u.lens4 = render::scene_lens(&name, snap_lens);
             u.post4 = snap_post;
             let lens_on = render::finish_wants_chain(u.bloom, u.fx, &u.lens4, &u.post4);
             u.post4[3] = if lens_on { 1.0 } else { 0.0 };

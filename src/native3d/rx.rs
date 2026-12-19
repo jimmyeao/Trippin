@@ -247,6 +247,30 @@ impl Pulse {
     }
 }
 
+/// For a short mechanical stroke the leading edge matters more than
+/// the height of the held pose. Reach full throw in ~30 ms, then let
+/// the eased kick carry the return. The extra throw is 5% after 250 ms.
+#[derive(Default)]
+pub(super) struct KickStroke {
+    age: Option<f32>,
+}
+
+impl KickStroke {
+    pub fn step(&mut self, rx: &Rx, dt: f32) -> f32 {
+        if rx.kick_onset {
+            self.age = Some(0.);
+        }
+        let held = rx.kick.powi(3);
+        let Some(age) = self.age else { return held };
+        let t = (age + dt).min(0.6);
+        self.age = (t < 0.6).then_some(t);
+        // A long frame must still sample the peak.
+        let attack = (t / 0.032).min(1.);
+        let decay = (t - 0.032).max(0.).min(age);
+        held.max((2. - attack) * attack * (-12. * decay).exp())
+    }
+}
+
 impl Default for ShaderRx {
     fn default() -> Self {
         Self {

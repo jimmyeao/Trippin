@@ -35,8 +35,12 @@ fn surface(s: f32, theta: f32) -> Rib {
     // The widest part of the fin bottoms out on the beat. The inner
     // wing leads into it, with the trailing edge following through.
     let phase = f.g[0].z+(1.0-tip)*0.75-(s-0.3)*2.0;
-    let stroke = cos(phase)*f.g[0].w+0.65*f.g[22].z;
-    let y = sin(theta)*pr.y-stroke*tip*tip*2.2;
+    // Carry the strike well inside the tips. Soft-limit the extra
+    // displacement at high Wing beat so the swept bounds still hold.
+    let hit = f.g[22].z;
+    let down = 4.8*hit/(1.0+0.2*hit);
+    let flex = tip*tip*(2.0-tip);
+    let y = sin(theta)*pr.y-(2.2*cos(phase)*f.g[0].w+down)*flex;
     return Rib(a.xyz+right*x+up*y-tangent*tip*tip*5.0, right*cos(theta)+up*sin(theta), a.w);
 }
 @compute @workgroup_size(64) fn body(@builtin(global_invocation_id) id: vec3u) {

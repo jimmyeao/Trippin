@@ -593,6 +593,22 @@ impl Native {
         self.frame.begin();
         self.frame.aspect = w as f32 / h.max(1) as f32;
         self.show.frame(&self.rx, pal, dt, &mut self.frame);
+        // ShaderRx logs the global feed. Trace the native path too, after
+        // Reactivity, cut resets and the show's own envelope, before upload.
+        if matches!(self.name.as_str(), "fluid" | "lasers" | "leviathan")
+            && std::env::var_os("TRIPPIN_RX_DEBUG").is_some()
+        {
+            let g = &self.frame.g;
+            let (channel, value) = match self.name.as_str() {
+                "fluid" => ("velocity_xy_spin", g[12]),
+                "lasers" => ("fan_scan_ray_xz", [g[2][0], g[2][1], g[45][0], g[45][2]]),
+                _ => ("phase_amp_down_fov", [g[0][2], g[0][3], g[22][2], self.frame.cam.fov]),
+            };
+            eprintln!(
+                "native_rx {} t={:.3} hits4.x={:.3} kick_onset={} kick={:.3} {channel}={value:.3?}",
+                self.name, u.time, feed.hits4[0], self.rx.kick_onset, self.rx.kick
+            );
+        }
         if let Some(m) = self.show.new_meshes() {
             self.meshes = upload(device, m);
         }

@@ -106,14 +106,32 @@ fn screen(i:V) -> vec3<f32> {
     return col*i.p.z*mask*(1.0+0.8*f.g[0].w)*smoothstep(0.0,0.03,min(border.x,border.y));
 }
 
+fn club_light(h: f32) -> vec3f {
+    let c = pal(h);
+    // Even the dark end of a palette needs a visible source.
+    return mix(c/max(0.01,max(c.r,max(c.g,c.b))), vec3f(1.0,0.52,0.23), 0.38);
+}
+
+// Integrate the low bank up to the visible surface. The last card
+// catches rays that go between heads all the way to the stage.
+fn club_air(p: vec3f) -> vec3f {
+    let path = max(0.0,min(p.z,26.0)-2.0);
+    let fog = 1.0-exp(-0.058*path);
+    let wash = 0.80+0.20*sin(0.38*p.x+0.54*p.y+0.09*f.g[0].z);
+    return club_light(f.g[0].x+0.18+0.005*p.x)*fog*wash*0.19;
+}
+
 fn audience(i:V,n:vec3<f32>,v:vec3<f32>)->vec3<f32>{
-    // A narrow grazing reflection inside the opaque contour. Keep it
-    // below bloom and mask the underside away from the wall.
-    let light = normalize(vec3<f32>(-0.5*i.wp.x, 13.0-i.wp.y, 44.0-i.wp.z));
-    let edge = 1.0-smoothstep(0.035,0.21,abs(dot(n,v)));
-    let facing = smoothstep(-0.15,0.42,dot(n,light));
-    let hue = pal(f.g[0].x+0.22*i.p.y+0.004*i.wp.x);
-    return vec3<f32>(0.001,0.0012,0.0018)+hue*edge*facing*(0.36+0.12*f.g[2].w);
+    // The wall spans the whole stage. A point light exactly opposite
+    // the eye would reject most of the visible grazing normals.
+    let wall = normalize(vec3f(-0.45*i.wp.x, 16.0-i.wp.y, 42.0-i.wp.z));
+    let grazing = abs(dot(n,v));
+    let rim = 1.0-smoothstep(0.15,0.47,grazing);
+    let wall_wrap = 0.34+0.66*smoothstep(-0.48,0.32,dot(n,wall));
+    let lamp = club_light(f.g[0].x+0.14*i.p.y+0.004*i.wp.x);
+    let bounce = 0.035*max(0.0,-n.y)*(1.0-smoothstep(1.0,4.2,i.wp.y));
+    let strength = mix(0.46,1.32,i.p.w);
+    return vec3f(0.002)+club_air(i.wp)+lamp*(bounce+strength*rim*wall_wrap);
 }
 
 fn armour(i:V,n:vec3<f32>,v:vec3<f32>) -> vec3<f32> {
@@ -184,12 +202,15 @@ fn fs_main(i:V) -> @location(0) vec4<f32> {
         let hot=smoothstep(0.05,0.45,i.attr.w);
         col=colour(i.p.y+i.attr.w*0.8+n.y*0.15)*(0.18+1.4*rim+1.2*hot*hot)*i.p.z;
     } else if i.p.x==20.0 {
-        // The low spill from the wall is behind the crowd and depth
-        // tested. It lights the gaps between people, never their backs.
-        let y = i.uv.y-mix(0.23,0.52,i.p.w);
+        // The floor ends at the haze card. The depth test clips both
+        // at the silhouette, so the closest bodies stay black.
         let edge = min(i.uv,1.0-i.uv);
-        let falloff = smoothstep(0.0,0.16,min(edge.x,edge.y));
-        col=pal(i.p.y+0.25*i.uv.x)*exp(-9.0*y*y)*i.p.z*falloff;
+        let falloff = smoothstep(0.0,0.10,edge.x)*(1.0-smoothstep(5.0,10.0,i.wp.y));
+        let centre = mix(3.4,10.0,i.p.w);
+        let d = (mix(i.wp.y,i.wp.z,i.p.w)-centre)*mix(0.28,0.12,i.p.w);
+        let seam_fade = mix(smoothstep(0.0,1.5,i.wp.y),1.0-smoothstep(21.0,26.0,i.wp.z),i.p.w);
+        let spill = club_light(i.p.y+0.20*i.uv.x)*exp(-d*d)*i.p.z*seam_fade;
+        col = (club_air(i.wp)+spill)*falloff;
     } else if i.p.x==19.0 {
         let q = i.uv-0.5;
         col = colour(i.p.y)*i.p.z*exp(-24.0*dot(q,q));

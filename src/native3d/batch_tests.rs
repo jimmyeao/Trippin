@@ -6,6 +6,63 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn first_rising_frame_reaches_all_three_kick_paths() {
+    use super::rx::{Drops, Feed, SpecPeak};
+    use crate::render::Uniforms;
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let dt = 1. / 60.;
+    for name in ["fluid", "lasers", "leviathan"] {
+        let mut show = show::by_name(name).unwrap();
+        show.cut_in();
+        let mut f = Frame::default();
+        let (mut rx, mut drops, mut peak) = (Rx::default(), Drops::default(), SpecPeak::default());
+        // The second hit comes over a non-zero floor. Exercise the
+        // analyser uniform path rather than setting the Rx flags by hand.
+        for i in 0..60 {
+            let beat = 2. + i as f32 / 30.;
+            let hit = match i % 30 {
+                0 => 0.48,
+                1 => 0.68,
+                _ => 0.32,
+            };
+            let u = Uniforms {
+                dt,
+                beat,
+                bpm: 120.,
+                bar_phase: beat * 0.25,
+                hits4: [hit, 0., 0., 0.],
+                ..Default::default()
+            };
+            let feed = Feed::from_uniforms(&u, 1., 1.);
+            drops.tick(&feed, dt);
+            peak.tick(&feed, dt);
+            rx.tick(&feed, &drops, &peak, dt);
+            f.begin();
+            show.frame(&rx, &pal, dt, &mut f);
+            assert_eq!(rx.kick_onset, i % 30 == 0);
+            if name == "fluid" {
+                assert_eq!(f.g[12][2] != 0., rx.kick_onset);
+            } else {
+                let stroke = if name == "lasers" {
+                    // Outermost ray on the open fan. Read its actual
+                    // direction, the same one the volume and sheets use.
+                    let [x, _, z, _] = f.g[45];
+                    (x.atan2(-z) / 0.6 - 1.) * 4.
+                } else {
+                    f.g[22][2]
+                };
+                match i % 30 {
+                    0 => assert!(stroke > 0.7, "{name} missed onset"),
+                    1 => assert!(stroke > 0.95, "{name} late peak"),
+                    18 => assert!(stroke < 0.08, "{name} held too long"),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn fluid_kicks_push_once_but_deposit_dye_over_time() {
     let mut show = show::by_name("fluid").unwrap();
     let mut rx = Rx::default();
@@ -14,7 +71,8 @@ fn fluid_kicks_push_once_but_deposit_dye_over_time() {
     rx.kick_onset = true;
     rx.clk = 4095.99;
     show.frame(&rx, &pal, 1. / 60., &mut f);
-    assert!(f.g[12][0].hypot(f.g[12][1]) > 0.5);
+    assert!(f.g[12][0].hypot(f.g[12][1]) > 4.5);
+    assert!(f.g[12][2] > 1.);
     let first = f.g[12];
     let dye = f.g[14][3];
     let ink = f.g[17][3];
@@ -112,10 +170,15 @@ fn laser_kick_widens_the_fan_and_steps_the_sheet_in_eighty_ms() {
     let rest = sample(0., false);
     let mid = sample(1., true);
     let end = sample(1., false);
-    assert!((end[0] / rest[0] - 1.15).abs() < 1e-4);
+    assert!((end[0] / rest[0] - 1.25).abs() < 1e-4);
     assert!(end[1] > rest[1] + 0.02);
     assert!((mid[1] - 0.5 * (rest[1] + end[1])).abs() < 1e-4);
     assert_eq!(sample(1., false), end);
+    for _ in 0..5 {
+        sample(0., false);
+    }
+    let released = sample(0., false);
+    assert!((released[0] / rest[0] - 1.).abs() < 0.015);
 }
 
 #[test]
@@ -139,6 +202,27 @@ fn colossus_skin_and_city_clear_the_closest_camera() {
         assert!(f.draws.iter().all(|d| len(sub(f.cam.pos, d.xf.t)) > 10.));
         assert!(f.g[21..54].iter().flatten().all(|x| x.is_finite()));
     }
+}
+
+#[test]
+fn leviathan_fits_the_side_view_without_zooming_on_the_hit() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut scene = show::by_name("leviathan").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    scene.frame(&rx, &pal, 1. / 60., &mut f);
+    let cam = f.cam;
+    let vp = super::pass::view_proj(cam.pos, cam.look, cam.fov, f.aspect);
+    let projected = |[x, y, z, _]: [f32; 4]| {
+        let clip = |i: usize| x * vp[0][i] + y * vp[1][i] + z * vp[2][i] + vp[3][i];
+        clip(0) / clip(3)
+    };
+    let width = (projected(f.g[32]) - projected(f.g[127])).abs() * 0.5;
+    assert!((0.40..0.50).contains(&width), "width {width}");
+    rx.kick_onset = true;
+    scene.frame(&rx, &pal, 1. / 60., &mut f);
+    assert!((cam.fov - f.cam.fov).abs() < 0.02);
+    assert!(f.g[22][2] > 0.7);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::{
     lit::smooth01,
     mesh::*,
-    rx::Rx,
+    rx::{KickStroke, Rx},
     show::{Frame, Geometry, Pal, Show},
 };
 use std::f32::consts::TAU;
@@ -40,7 +40,7 @@ fn aim(k: usize, p: usize, j: usize, beat: f32, spread: f32, scan: f32, rx: &Rx)
     let floor = p >= 4;
     let x = j as f32 / 6.5 - 1.;
     let px = (p % 4) as f32 / 1.5 - 1.;
-    let sp = spread * (0.8 + 0.5 * rx.bass_fast) * (1. + 0.15 * rx.kick);
+    let sp = spread * (0.8 + 0.5 * rx.bass_fast);
     let arc = |a: f32, el| [a.sin(), el, -a.cos()];
     let phase = beat * TAU;
     let angle = j as f32 * TAU / 14.;
@@ -76,6 +76,7 @@ fn colour(h: f32) -> V3 {
 
 pub struct Lasers {
     scan: Scan,
+    stroke: KickStroke,
     k: [f32; 5],
     clock: BeatClock,
     wind: V3,
@@ -87,6 +88,7 @@ impl Default for Lasers {
         Self {
             k: [1., 1., 1., 0.3, 1.],
             scan: Scan::default(),
+            stroke: KickStroke::default(),
             clock: BeatClock::default(),
             wind: [0.; 3],
             density: 0.75,
@@ -148,11 +150,14 @@ impl Show for Lasers {
 
     fn cut_in(&mut self) {
         self.scan = Scan::default();
+        self.stroke = KickStroke::default();
     }
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
         let [beams, spread, haze, hue, drift] = self.k;
         let beat = self.clock.step(rx.beat_s);
         let scan = self.scan.step(rx.kick_onset, dt);
+        let fan = 1. + 0.25 * self.stroke.step(rx, dt);
+        let spread = spread * fan;
         let block = (beat / 16.).floor() as i32;
         let order = [0, 1, 2, 4, 3, 1, 5, 2, 0, 4];
         let old = order[(block - 1).rem_euclid(10) as usize];
@@ -179,6 +184,7 @@ impl Show for Lasers {
         self.wind = add(self.wind, mul([0.15 * (beat * TAU / 256.).sin(), 0.05, -0.3 - 0.25 * rx.tension], dt));
         out.g[0] = [self.wind[0], self.wind[1], self.wind[2], self.density * haze];
         out.g[1] = [sheet, beam, close, self.frame as f32];
+        out.g[2] = [fan, scan, 0., 0.];
         self.frame = (self.frame + 1) % 64;
         for (i, c) in [a, b].into_iter().enumerate() {
             let [r, g, b] = lerp3(c, [1.; 3], 0.12 * rx.impact);

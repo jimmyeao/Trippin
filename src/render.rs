@@ -99,7 +99,7 @@ pub struct Uniforms {
     /// x: palette colour 0..1 (or a camera scene's fifth control); yzw spare.
     pub roto5: [f32; 4],
     /// Lens light (lens.wgsl / present.wgsl): glare, flare, rays,
-    /// dispersion, each 0..1. The renderer fills it (`set_finish`).
+    /// dispersion, each 0..1. A negative w suppresses the default RGB split.
     pub lens4: [f32; 4],
     /// Film finish: film (grain, weave, print curve, halation), light
     /// leaks, glitch, each 0..1; w = 1 when the lens pass ran this frame
@@ -321,6 +321,15 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
         0.0
     };
     (heavy, bloom, tonemap)
+}
+
+/// The default radial RGB split is wider than the rim of a raised arm
+/// near the edge of the club shot. Keep explicit lens choices intact.
+pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
+    if name == "robot_club_3d" && lens[3] == 0.0 {
+        lens[3] = -1.0;
+    }
+    lens
 }
 
 /// Whether a frame needs the bloom chain and the lens pass (lens.wgsl):
@@ -2308,6 +2317,9 @@ impl Renderer {
         let echo_on = self.echo > 0.004 && !self.transparent && self.echo_pass.pipeline.is_some();
         uu.misc4[3] = if echo_on { self.echo } else { 0.0 };
         uu.lens4 = self.lens4.map(|v| v.clamp(0.0, 1.0));
+        if !self.transparent && let Some(s) = self.scenes.get(scene) {
+            uu.lens4 = scene_lens(&s.name, uu.lens4);
+        }
         uu.post4 = self.post4.map(|v| v.clamp(0.0, 1.0));
         // The bloom chain and the lens pass run for the scene's bloom, the
         // Anamorphic effect, and any lens light or film halation.
@@ -2928,7 +2940,7 @@ impl Renderer {
             // Camera scenes' own controls at their defaults (camera.rs).
             roto4: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).0,
             roto5: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).1,
-            lens4: [0.0; 4],
+            lens4: scene_lens(&self.scenes[scene].name, [0.0; 4]),
             post4: [0.0; 4],
             rx4: [0.0; 4],
             rx5: [0.0; 4],
@@ -3238,6 +3250,14 @@ pub fn compile_pipeline_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn club_skips_only_the_default_colour_split() {
+        let lens = [0.3, 0.1, 0.4, 0.0];
+        assert_eq!(scene_lens("robot_club_3d", lens), [0.3, 0.1, 0.4, -1.0]);
+        assert_eq!(scene_lens("djbot_3d", lens), lens);
+        assert_eq!(scene_lens("robot_club_3d", [0.2; 4]), [0.2; 4]);
+    }
 
     /// `// @title` in the first eight lines wins the display name; the rest
     /// of the header tags still parse alongside it.

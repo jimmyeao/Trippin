@@ -334,3 +334,24 @@ cargo test --release
 cargo run --release -- --check-shaders
 cargo run --release -- --snap robot_club_3d,robot_rave_3d,fluid_3d,lasers_3d,leviathan_3d,kaleido_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
 ```
+
+## Round 15
+
+- **Robot Club** (`robot.wgsl`, `robot_club.rs`). The old grazing cutoff left much less than a pixel on many heads, and the stage-facing mask rejected much of that. A wider warm palette rim now wraps the light from the wall around the visible contour, with a stronger contribution on the 45 articulated robots. Low haze accumulates with scene depth up to each visible surface. The existing two additive planes catch the light behind the last row and on the floor, with a little bounce on the undersides of the front figures. No additional draws. Check heads, bent elbows and fingers of light between rows against the floor in both sunset and rainbow. Check that the booth stays brightest and the club remains under 1 ms at 1080p.
+- **Fringe** (`render.rs`, `snap.rs`, `common.wgsl`, `present.wgsl`). The final pass offsets red and blue radially even at zero dispersion. Robot Club now skips that default split in live output, snaps and thumbnails. Explicit dispersion and glitch settings still apply. Compare the outside silhouettes on and off a kick.
+- **Fluid** (`fluid.rs`, `paint.wgsl`). Tripled the one-shot splat, widened its footprint and added a tank-wide circulation impulse with zero normal velocity at the walls. The old speed clamp of 2 UV/s would have clipped the stronger jet. The Fluid kernels allow 8 and brake fast currents before the next hit. Slow drift keeps the Flow life control. Marble uses separate kernels. Check the first frame of the turn and the separation between successive kicks after the dye fills the tank.
+- **Lasers** (`lasers.rs`, `rx.rs`). A 32 ms onset attack opens the fan by up to 25%, with a return to about 5% of the added motion in 250 ms. The cubed eased kick carries the tail. This drives both sides of the formation morph, including the smoke bake. The scan still steps over 80 ms. Check that the fan opens promptly and recovers between hits.
+- **Leviathan** (`leviathan.rs`, `leviathan.wgsl`). The same onset drives a broader downstroke across the fins, adding 4 m at full default throw, and launches the travelling spot ripple. The lens follows the projected resting outline at roughly 45% width at default zoom, with vertical clearance on turns. The initial side view projects to about 44% including the tail sway. The lens ignores kick displacement and keeps the existing eye clearance checks. Watch for clipping at minimum zoom and through a bank.
+
+### Verification
+
+Traced `hits4.x` through the native feed, pulse detector and show frame into the compute and draw inputs. With `TRIPPIN_RX_DEBUG=1`, filter stderr for `native_rx` to compare the hit, onset and eased kick with Fluid's XY impulse and circulation, Lasers' fan multiplier, scan and outer ray, and Leviathan's phase, amplitude, downstroke and field of view. The separate global `rx` lines precede per-show Reactivity. Disable logging before timing.
+
+`batch_tests.rs` exercises the uniform path with two kicks above a nonzero floor, the laser release, fluid impulse and projected side view. The renderer test checks that the lens exception is scoped to the club. Rustfmt parsed the changed Rust. The club2 images were unavailable in this checkout. Build, tests, Naga validation, real-track firing and kick correlations, appearance and GPU times remain unverified here. Compare a frame strip across a logged onset as well as the motion correlation.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap fluid_3d,lasers_3d,leviathan_3d --snap-track <track> --snap-track-from 90 --snap-react 12 --snap-size 320x180
+cargo run --release -- --snap robot_club_3d,fluid_3d,lasers_3d,leviathan_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```

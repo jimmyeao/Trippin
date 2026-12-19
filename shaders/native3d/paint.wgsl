@@ -29,6 +29,13 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
 @compute @workgroup_size(8, 8) fn push(@builtin(global_invocation_id) id: vec3u) {
     let uv = uv_of(id.xy);
     var v = textureLoad(src, id.xy, 0).xy;
+    // Brake fast jets before the next impulse. Leave the slow folds to
+    // the Flow life control. A held velocity ceiling hid successive hits.
+    v /= 1.0+f.g[0].x*14.0*max(0.0,length(v)-0.24);
+    // Curl of (1-x²)(1-y²) in tank coordinates. Tangent to every wall
+    // and divergence free, so projection keeps the whole-field turn.
+    let q = uv*2.0-1.0;
+    v += f.g[12].z*vec2f(-q.y,q.x)*(1.0-q*q);
     for (var j = 0; j<5; j++) {
         let spot = f.g[4+j];
         v += f.g[9+j].xy*weight((uv-spot.xy)*aspect, spot.z);
@@ -53,7 +60,7 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
     let p = vec2i(id.xy);
     let n = 0.5*vec2f(abs(at(aux, p+dx).x)-abs(at(aux, p-dx).x), abs(at(aux, p+dy).x)-abs(at(aux, p-dy).x));
     let force = f.g[0].w*at(aux, p).x*vec2f(n.y, -n.x)/(length(n)+1e-5)/size;
-    textureStore(dst, p, vec4f(clamp(at(src, p)+force*f.g[0].x, vec2f(-2.0), vec2f(2.0)), 0.0, 0.0));
+    textureStore(dst, p, vec4f(clamp(at(src, p)+force*f.g[0].x, vec2f(-8.0), vec2f(8.0)), 0.0, 0.0));
 }
 @compute @workgroup_size(8, 8) fn vortex(@builtin(global_invocation_id) id: vec3u) {
     let uv = uv_of(id.xy);

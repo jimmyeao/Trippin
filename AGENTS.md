@@ -344,7 +344,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (panel, remote and MIDI all edit what's on screen). Every light is keyed to the frame's own average: ghosting
   a big lit LED screen (stage_rig) filled the frame with coloured fog until
   the flare keyed at 2.5x the glare's threshold. Snaps: `--snap-lens` /
-  `--snap-film`.
+  `--snap-film`. With dispersion off, `present.wgsl` still splits RGB
+  radially on the kick. This can fringe thin silhouettes at the sides.
+  `render::scene_lens` sends negative `lens4.w` to skip the default split
+  for Robot Club in live output, thumbnails and snaps.
 - **Echo stretches radial strokes into spikes:** its outward drift turned the
   comic look's action lines into long white spikes, so `comic_lines` fades
   out with `u.misc4.w` (the echo amount, readable by any shader).
@@ -770,7 +773,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   beat rings measured kick r -0.08 until the kick got its own ring).
   Feedback above ~0.5 under a busy trace or rings washes the frame (scope
   and shockwaves were mint and turquoise sheets at 0.90-0.93).
-  `TRIPPIN_RX_DEBUG=1` logs them per frame.
+  `TRIPPIN_RX_DEBUG=1` logs them per frame. For native Fluid, Lasers and
+  Leviathan, compare the `native_rx` lines too. They show the show's own
+  feed after Reactivity, the onset, eased kick and values bound for the GPU.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light

@@ -138,14 +138,15 @@ impl Crowd {
             let mesh = self.first + 2 + (h(k, 15) * DESIGNS.len() as f32) as usize;
             r.out.draws.push(Draw { mesh, xf, p: [16., seed, 0.035 * lean, 0.], e: [0.; 4], add: false });
         }
-        let mut spill = Draw::at(3, [0., 4., 43.], [20., r.hue, 0.29 * r.gain, 0.]);
-        spill.xf = Xf::trs(spill.xf.t, super::xf::I3, [64., 16., 1.]);
+        // Finish the depth ramp behind the last rank and before the booth.
+        let mut spill = Draw::at(3, [0., 5., 26.], [20., r.hue, 0.16 * r.gain, 0.]);
+        spill.xf = Xf::trs(spill.xf.t, super::xf::I3, [96., 10., 1.]);
         spill.add = true;
         r.out.draws.push(spill);
         // Looking down past the near shoulders, the ray hits the dance
         // floor before the wall. Catch the same spill in those gaps.
-        let mut pool = Draw::at(3, [0., 0.025, 21.], [20., r.hue, 0.15 * r.gain, 1.]);
-        pool.xf = Xf::trs(pool.xf.t, euler(90., 0., 0.), [65., 40., 1.]);
+        let mut pool = Draw::at(3, [0., 0.025, 13.], [20., r.hue, 0.075 * r.gain, 1.]);
+        pool.xf = Xf::trs(pool.xf.t, euler(90., 0., 0.), [96., 26., 1.]);
         pool.add = true;
         r.out.draws.push(pool);
     }
