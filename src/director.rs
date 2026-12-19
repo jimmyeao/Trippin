@@ -20,6 +20,9 @@ pub struct Events {
     pub drop: bool,
 }
 
+/// Beats a drop's cut must be from the last cut (any kind).
+const DROP_MIN_GAP_BEATS: f64 = 2.0;
+
 pub struct Director {
     pub scene: usize,
     pub scene_started: Instant,
@@ -472,7 +475,15 @@ impl Director {
             }
         }
         // Drums slamming back in after a breakdown: that's the drop.
-        if the_drop && s.cut_on_drops && s.mode == Mode::Auto && !usable.is_empty() {
+        // `bars_in_scene` counts bar lines crossed, so a cut at 31.8 and drums
+        // back at 32.3 passed it: a quarter-second scene. The drop outranks
+        // the other event cuts (no 4-beat gap) but still needs 2 beats.
+        if the_drop
+            && pos - self.last_cut_pos >= DROP_MIN_GAP_BEATS
+            && s.cut_on_drops
+            && s.mode == Mode::Auto
+            && !usable.is_empty()
+        {
             self.next_scene(usable, s.random_order);
             self.flash = 1.0;
             self.pending_cut = false;
@@ -1056,6 +1067,41 @@ mod tests {
         hot.energy = 1.0;
         let cuts = run(&mut d, &hot, &mut pos, 1.5, &s);
         assert_eq!(cuts, 0, "the gap blocks back-to-back event cuts");
+    }
+
+    #[test]
+    fn a_drop_never_cuts_right_after_another_cut() {
+        // The breakdown's cut can land just before a bar line and the drums
+        // return just after it: `bars_in_scene` alone let the drop cut again
+        // within half a beat. Try every start offset across a bar.
+        for k in 0..40 {
+            let (mut d, s, mut pos) = free_run();
+            run(&mut d, &groove(), &mut pos, 24.0 + k as f64 * 0.1, &s);
+            let mut calm_f = groove();
+            calm_f.calm = 0.8;
+            let mut log = cut_log(&mut d, &calm_f, &mut pos, 0.0, &s);
+            // Calm until the breakdown cuts, then the drums slam straight back.
+            for _ in 0..(8 * 30) {
+                log.extend(cut_log(&mut d, &calm_f, &mut pos, 1.0 / 30.0 + 1e-9, &s));
+                if !log.is_empty() {
+                    break;
+                }
+            }
+            // Stay calm until the scene has crossed a bar line, so the old
+            // `bars_in_scene >= 1` test alone would let the drop through.
+            for _ in 0..(8 * 30) {
+                if d.bars_in_scene >= 1 {
+                    break;
+                }
+                log.extend(cut_log(&mut d, &calm_f, &mut pos, 1.0 / 30.0 + 1e-9, &s));
+            }
+            let mut drop = groove();
+            drop.energy = 0.9;
+            log.extend(cut_log(&mut d, &drop, &mut pos, 6.0, &s));
+            for w in log.windows(2) {
+                assert!(w[1] - w[0] >= 2.0 - 1e-6, "offset {k}: cuts at {:.2} and {:.2}", w[0], w[1]);
+            }
+        }
     }
 
     /// Positions of the cuts over `beats` beats (30 frames a beat).
