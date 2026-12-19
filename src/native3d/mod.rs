@@ -5,7 +5,9 @@
 pub mod basscore;
 pub mod bulb_grid;
 pub mod chains;
+pub mod chladni;
 pub mod chrome_helix;
+pub mod eclipse;
 pub mod gallery_cube;
 pub mod gimbal_rings;
 pub mod glass_orb;
@@ -19,10 +21,14 @@ pub mod neon_hall;
 pub mod neon_shapes;
 pub mod neon_wall;
 pub mod pass;
+pub mod pillars;
+pub mod prism;
+pub mod radar;
 pub mod rx;
 pub mod show;
 pub mod spectrum;
 pub mod stage;
+pub mod tesseract;
 pub mod xf;
 
 pub use pass::{Native, header_native};

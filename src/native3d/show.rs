@@ -115,7 +115,6 @@ impl Frame {
     }
 
     /// GlowPool sprite. Size is the full diameter, colour linear HDR.
-    #[allow(dead_code)] // The first two stage ports use beams only.
     pub fn glow(&mut self, pos: V3, size: f32, colour: V3) {
         if self.glows.len() >= MAX_GLOWS {
             static WARN: std::sync::Once = std::sync::Once::new();
@@ -172,6 +171,12 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
     match name {
         "spectrum" => Some(Box::new(super::spectrum::Spectrum::default())),
         "basscore" => Some(Box::new(super::basscore::Basscore::default())),
+        "pillars" => Some(Box::new(super::pillars::Pillars::default())),
+        "chladni" => Some(Box::new(super::chladni::Chladni::default())),
+        "eclipse" => Some(Box::new(super::eclipse::Eclipse::default())),
+        "radar" => Some(Box::new(super::radar::Radar::default())),
+        "tesseract" => Some(Box::new(super::tesseract::Tesseract::default())),
+        "prism" => Some(Box::new(super::prism::Prism::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),

@@ -2,6 +2,9 @@
 //! billboard, cheap enough for a whole display. Lit::beam still draws
 //! the volume inside a gobo projector's cone.
 
+use std::f32::consts::TAU;
+
+use super::lit::smooth01;
 use super::mesh::{V3, add, len, mul, sub};
 use super::rx::Rx;
 use super::show::{Cam, CamRig, Draw, Frame, Pal};
@@ -58,9 +61,8 @@ pub fn param(id: &str, label: &str, min: f32, max: f32, default: f32) -> ParamDe
     ParamDef { id: id.into(), label: label.into(), min, max, default }
 }
 
-/// stage.wgsl shares the kit's haze between the bar and membrane shows.
-/// g[0..3] are the plate's, g[3] the air and g[4..12] the palette.
-pub fn haze(out: &mut Frame, rx: &Rx, pal: &Pal, mesh: usize, layers: [(V3, f32, f32); 2]) {
+/// stage.wgsl reserves g[3] for the air and g[4..12] for the palette.
+pub fn haze<const N: usize>(out: &mut Frame, rx: &Rx, pal: &Pal, mesh: usize, layers: [(V3, f32, f32); N]) {
     let density = (1.0 + 0.8 * rx.tension + 0.8 * rx.impact) * (0.4 + 0.6 * rx.energy);
     out.g[3] = [rx.flow, density, 0.0, 0.0];
     for i in 0..8 {
@@ -72,6 +74,45 @@ pub fn haze(out: &mut Frame, rx: &Rx, pal: &Pal, mesh: usize, layers: [(V3, f32,
         // Keep the smoke in front of the lens throughout the arc.
         pos[2] = pos[2].max(out.cam.pos[2] + 6.0);
         out.draws.push(Draw { add: true, ..Draw::at(mesh, pos, [0.0, hue, strength, 0.0]) });
+    }
+}
+
+/// KitShow.Env's two sheets, after any reflections.
+pub fn env(out: &mut Frame, rx: &Rx, pal: &Pal, mesh: usize, density: f32) {
+    haze(out, rx, pal, mesh, [
+        ([0.0, 10.0, 14.0], 0.15, density),
+        ([0.0, 10.0, -14.0], 0.4, density * 0.7),
+    ]);
+}
+
+/// Use the closest point in plan view, including the middle of a tilted
+/// laser. The whole segment fades together as it approaches the lens.
+pub fn beam(out: &mut Frame, a: V3, b: V3, width: f32, colour: V3, intensity: f32, style: BeamStyle) {
+    let [x, _, z] = sub(out.cam.pos, a);
+    let [dx, _, dz] = sub(b, a);
+    let t = ((x * dx + z * dz) / (dx * dx + dz * dz).max(1e-8)).clamp(0.0, 1.0);
+    let dist = (x - dx * t).hypot(z - dz * t);
+    out.beam(a, b, width, colour, intensity * smooth01((dist - 5.0) / 9.0), style);
+}
+
+/// Kit's orbit target. The camera clock already includes Speed.
+pub fn kit_pose(rx: &Rx, radius: f32, height: f32, swing: f32, push: f32) -> V3 {
+    let a = (rx.cam_beat * (TAU / 128.0)).sin() * swing;
+    let r = radius * (1.0 - push * rx.tension + 0.06 * (rx.beat_s * (TAU / 64.0)).sin());
+    let y = height * (1.0 + 0.12 * (rx.cam_beat * (TAU / 48.0)).sin());
+    [a.sin() * r, y, -a.cos() * r]
+}
+
+/// Six formations don't divide the 4096-beat wrap. Keep their order and
+/// the progress of an in-flight morph across that boundary.
+#[derive(Default)]
+pub struct BeatClock(Option<f32>);
+
+impl BeatClock {
+    pub fn step(&mut self, beat_s: f32) -> f32 {
+        let beat = self.0.map_or(beat_s, |last| beat_s + 4096.0 * ((last - beat_s) / 4096.0).round());
+        self.0 = Some(beat);
+        beat
     }
 }
 
@@ -88,6 +129,66 @@ pub fn orbit(rig: &mut CamRig, rx: &Rx, dt: f32, want: V3, look_y: f32, zoom: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tilted_beams_fade_at_the_closest_point_in_plan_view() {
+        let mut f = Frame::default();
+        f.cam.pos = [0.0, 30.0, 0.0];
+        for (z, expected) in [(5.0, 0.0), (9.5, 0.5), (14.0, 1.0)] {
+            beam(&mut f, [-20.0, 0.0, z], [20.0, 4.0, z], 0.1, [1.0; 3], 1.0, BeamStyle::default());
+            assert_eq!(f.beams.last().unwrap().colour[3], expected);
+        }
+    }
+
+    #[test]
+    fn stage_shows_keep_their_counts_and_clear_the_eye_at_closest_zoom() {
+        let pal = Pal(vec![[1.0; 3]; 8]);
+        let mut f = Frame::default();
+        let mut rx = Rx::default();
+        rx.bass_fast = 1.0;
+        rx.bass_slow = 1.0;
+        rx.kick = 1.0;
+        rx.spec = [1.0; 32];
+        for (name, beams, glows) in [
+            ("pillars", 225, 0), ("chladni", 0, 0), ("eclipse", 96, 3),
+            ("radar", 72, 0), ("tesseract", 64, 0), ("prism", 96, 0),
+        ] {
+            let mut show = super::super::show::by_name(name).unwrap();
+            let meshes = show.build();
+            let knobs: Vec<_> = show.params().iter().map(|p| match p.id.as_str() {
+                "zoom" => p.min,
+                "formbars" => p.default,
+                _ => p.max,
+            }).collect();
+            show.set_params(&knobs);
+            show.cut_in();
+            for i in 0..256 {
+                f.begin();
+                rx.cam_beat = 32.0 + i as f32 * 0.5;
+                rx.beat_s = rx.cam_beat;
+                rx.clk = rx.cam_beat;
+                rx.tension = if i % 32 < 16 { 1.0 } else { 0.0 };
+                rx.impact = 1.0 - rx.tension;
+                rx.kick_onset = i % 4 == 0;
+                show.frame(&rx, &pal, 0.1, &mut f);
+                let [x, y, z] = f.cam.pos;
+                assert!(x.is_finite() && y > 0.0 && z.is_finite(), "{name}");
+                assert_eq!((f.beams.len(), f.glows.len()), (beams, glows), "{name}");
+                assert!(f.draws.iter().all(|d| d.mesh < meshes.len()));
+                if name == "chladni" {
+                    assert!(x.hypot(z) > 22.0 * 2.0_f32.sqrt() + 5.5);
+                }
+                for b in &f.beams {
+                    for p in [b.start, b.end] {
+                        assert!((p[0] - x).hypot(p[2] - z) >= 5.49, "{name}");
+                        if name == "tesseract" {
+                            assert!(p[1] > 0.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn reflection_reuses_a_prefix_and_batches_reset() {

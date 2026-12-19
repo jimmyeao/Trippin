@@ -54,3 +54,37 @@ The unit tests cover winding and seam closure, reflected projection at a nonzero
 2. Spectrum should show fixed feet and mirrored bin pairs on each ring. Look for a clear outward echo, opposite turns, smooth contraction and a readable drop without a full-frame flash.
 3. Bass Core should read as a disc with a closed seam. Check that the shafts leave the wires visible, individual kicks reach the rim, slow rings yield to new kicks, and the drop adds three staggered pulses. Only the plate should reflect.
 4. Compare the original 12 native shows with their previous renders, especially neon_hall_3d, bulb_grid_3d, moving_heads_3d and mirror_cubes_3d. For a separate renderer check, put a solid in front of a beam and glow over a raised floor. Check occlusion in both views and the reversed winding of the reflected solid.
+
+## Round 3
+
+These six ports replace their Unity scenes, as Spectrum and Bass Core now do. Each has a show in `src/native3d/`, registration in `mod.rs` and `show.rs`, a native scene stub and a mapping after Bass Core in `src/config.rs`. The six tag and catalog records moved intact. The old stubs and PNGs are gone. New thumbnails need native renders.
+
+`stage.rs` now fades each beam by the closest point on its horizontal projection to the current camera, from full at 14 m to invisible at 5 m. The shader still fades fragments near the lens. `BeatClock` keeps six-part sequences continuous through the 4096-beat wrap. All six use the existing eased impact in `Rx` and the shared `stage.wgsl`. The wet floor retains Round 2's fade to black. Unity's post-processing and depth of field are omitted.
+
+| Show | Port and differences from Unity | Check in motion |
+| --- | --- | --- |
+| `pillars_3d` | 225 fixed feet, radial bass waves, crossing mid waves, kick lift and a 36 m/s drop front. Uses the shared mid follower, keeps the eye outside the square and adds a faint reflection to Unity's wet ground. | Watch both diagonal views at minimum zoom. Near columns should disappear smoothly. The field should sink on a build and the drop should travel from the centre out. |
+| `chladni_3d` | WireSurface's six modes, nodal sand and beat flex on a 180 × 180 grid. Modes blend for one beat every four bars. Four overlapping kick ripples replace the single resetting ripple. The camera sits higher and farther out. | The lines should remain visible as the plate passes through flat. Watch the corners at high depth, successive kick crests and the transition to the next figure. |
+| `eclipse_3d` | An opaque sphere masks three glows behind 96 rotating spectrum streamers. Simplified Structure shading omits the UV strips. Lowered the unreflected ground to keep the lower corona visible. | Look for a dark round centre through the full swing, a readable spectrum and a smooth halo expansion on the drop. Check the brightest palette for washout. |
+| `radar_3d` | Scope's 96-bin plot, four-bar sweep, 20 drifting contacts, four echo slots and 72 rim bars. Contacts use small coplanar quads. The wall and plot share the same bass direction. The wider, higher view clears the rim. A simultaneous kick and drop launch one echo. | Check north on the first downbeat of each four-bar cycle, persistence across the angle seam, the near rim and fresh rings at minimum Ring speed. |
+| `tesseract_3d` | Two 32-edge hypercubes rotate through all six planes. Bass changes the 4D projection. The taller placement, slightly smaller base size and soft radius limit keep vertices above the mirror with room for the kick pulse. | Follow a corner through a fold. Check for unbroken edges, visible pumping on loud bass, no floor crossings at maximum Size and Pulse, and a glimpse of reflection at default zoom. |
+| `prism_3d` | 96 mirrored lasers draw the hourglass, tent, curtain, double cone, forest and braid. Endpoints and colour blend from the displayed pose for one beat. The widest poses scale down together to clear the camera. | Watch all six formations, cut in mid-phrase and change Formation bars during a morph. Check thin saturated cores, patchy smoke and a clearly visible build contraction despite the camera push. |
+
+Static checks matched all 20 native stubs to the registry, compared the six moves in both JSON files and checked all 32 show controls against the C# definitions. Added Rust tests for camera clearance, fixed counts, horizontal fading, slow radar echoes and Prism's wrap and cut-in. Build, tests, Naga validation and rendering are pending. Compare sunset and rainbow at 960 × 540 on a real track through a build and drop, then benchmark at 1080p. Include Spectrum and Bass Core in the shader regression check.
+
+```text
+cargo test --release native3d
+cargo run --release -- --check-shaders
+cargo run --release -- --snap pillars_3d,chladni_3d,eclipse_3d,radar_3d,tesseract_3d,prism_3d --snap-size 960x540 --snap-track track.flac --snap-track-from 60 --palette sunset
+```
+
+## Round 4
+
+Eclipse and Radar are unchanged. The figures below come from projection calculations at 16:9. No build, shader validation, tests or renders ran here.
+
+- **Pillars** now looks down across the rows from a 57–68 m orbit at default zoom. The sampled pitch was 25.6–28.6°. The 48 m minimum radius leaves 6.42 m beyond the corners. The nearest columns shorten before the existing 14–5 m horizontal fade removes their light and reflections. Check the left edge at 9 s and both diagonal views at closest zoom.
+- **Chladni** has a lower camera and a thin rim just inside the edge fade. At default zoom the flat rim averaged 80% of the width over a sampled orbit, 82% at full tension. The four ripple slots now catch the eased kick peak during the first 100 ms after onset. Each crest lifts the surface and carries a narrow highlight out at 32 m/s. Mode changes and flex still follow the beat. Check that successive kicks read through the nodal lines and remeasure the real-track kick correlation against 0.06.
+- **Prism** replaces the straight curtain rails with a closed, pleated cage. The forest is more compact and its rows follow the turn of the ring during morphs. The camera fits a cylinder enclosing all six shapes and their blends, including a full kick. Sampled transitions kept at least 15 m of unscaled spread across the top in every tested direction. Check the 20 s view, all six changes, and the build contraction at maximum Cage size.
+- **Tesseract** targets 1.3× magnification, widening the lens only where a projected corner would clip at full pulse. The lens fit is independent of the current kick. Check the top and bottom corners through a loud fold and confirm the cage still pumps.
+
+Added Rust tests for Pillars' diagonal cut-in, Chladni's delayed kick peak, Prism's spread and framing through the six morphs, and Tesseract's kick with a steady lens. Compare sunset at 960 × 540 on the same track at 9 s and 20 s, then watch a full orbit and a drop.

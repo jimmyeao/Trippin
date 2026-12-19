@@ -532,14 +532,18 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage); each maps to its stand-in in `REPLACED_SCENES`. The rest are
-  being ported in batches (plan: spectrum, basscore, pillars, chladni,
-  eclipse, radar, tesseract, prism first), until no Unity engine is needed.
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first eight
+  ports (spectrum, basscore, pillars, chladni, eclipse, radar, tesseract,
+  prism) now map to their own native `*_3d` scenes there.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
-- **Native stage shows** (spectrum_3d, basscore_3d) use `Frame::beam`
+- **Native stage shows** use `Frame::beam`
   for cheap billboard segments (4096) and can use `Frame::glow` for soft
-  sprites (8192). `Frame::mirror_floor(y, fog, gain)` reflects only draws,
+  sprites (8192). For beam fields, set `out.cam` first and use `stage::beam`
+  for the 14 m to 5 m horizontal fade at the nearest point on each segment.
+  `stage::BeatClock` unwraps `rx.beat_s` for cycles like Prism's six
+  formations that don't divide 4096 beats.
+  `Frame::mirror_floor(y, fog, gain)` reflects only draws,
   beams and glows submitted **before** the call. Submit haze afterwards.
   The reflected camera reuses the geometry and instance buffers. The
   renderer embeds `effects.wgsl`, so rebuild after editing that shader.
