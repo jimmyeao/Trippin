@@ -136,7 +136,7 @@ fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
         .collect()
 }
 
-fn pipeline(
+pub(super) fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
@@ -196,7 +196,7 @@ fn pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(matches!(kind, Kind::Depth | Kind::Mirror | Kind::Ground)),
+            depth_write_enabled: Some(matches!(kind, Kind::Depth | Kind::Mirror | Kind::Ground | Kind::Cutout)),
             depth_compare: Some(if matches!(kind, Kind::Depth) {
                 wgpu::CompareFunction::Less
             } else {
@@ -218,7 +218,8 @@ fn pipeline(
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
+    Cutout,
     Sky,
     Alpha,
     Glass,
@@ -359,15 +360,19 @@ struct Screens {
 }
 
 impl Screens {
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, sky: bool) {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, sky: bool, sprites: u32) {
         for (layer, pipe) in &self.layers {
-            if (*layer == Screen::Sky) == sky {
+            if matches!(*layer, Screen::Sky | Screen::Cutout) == sky {
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(0, bg, &[0]);
                 pass.set_bind_group(1, &self.maps, &[]);
                 // The foreground triangle starts at the near plane.
                 // World-space overlays can supply a more precise frag_depth.
-                pass.draw(0..3, if sky { 0..1 } else { 1..2 });
+                if matches!(*layer, Screen::Cutout | Screen::Sprites) {
+                    pass.draw(0..6, 0..sprites);
+                } else {
+                    pass.draw(0..3, if sky { 0..1 } else { 1..2 });
+                }
             }
         }
     }
@@ -384,6 +389,7 @@ pub struct Native {
     frame: Frame,
     mesh_pipes: Option<MeshPipes>,
     screens: Option<Screens>,
+    particles: Option<super::particles::Particles>,
     sm: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     // Pipeline errors during a live cut must not panic or retry every frame.
@@ -412,6 +418,10 @@ impl Native {
             .map_err(|e| anyhow!(e.emit_to_string(&src)))?;
 
         let geometry = show.geometry();
+        let counts = show.particle_counts();
+        if counts.len() > 2 || counts.iter().any(|&n| n == 0 || n > crate::sim::MAX) {
+            return Err(anyhow!("invalid native particle capacities for {name}: {counts:?}"));
+        }
         let size = std::mem::size_of::<DrawU>() as u64;
         let (stride, capacity, usage) = if geometry == Geometry::Instanced {
             // Binding 1 stays at offset zero for the common effects layout.
@@ -481,11 +491,14 @@ impl Native {
             });
             let layers = show.screens().iter().map(|&layer| {
                 let (fs, kind) = match layer {
+                    Screen::Cutout => ("fs_sprite", Kind::Cutout),
+                    Screen::Sprites => ("fs_sprite", Kind::Batch),
                     Screen::Sky => ("fs_sky", Kind::Sky),
                     Screen::Add => ("fs_add", Kind::Batch),
                     Screen::Alpha => ("fs_alpha", Kind::Alpha),
                 };
-                (layer, pipeline(device, &full, &sm, "vs_full", Some(fs), kind, Geometry::Mesh))
+                let vs = if matches!(layer, Screen::Cutout | Screen::Sprites) { "vs_sprite" } else { "vs_full" };
+                (layer, pipeline(device, &full, &sm, vs, Some(fs), kind, Geometry::Mesh))
             }).collect();
             Screens { maps, layers, mesh_layout: (slots > 0).then_some(full) }
         });
@@ -497,6 +510,7 @@ impl Native {
             pipe: pipeline(device, colour, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry),
             add: pipeline(device, colour, &sm, "vs_main", Some("fs_main"), if show.alpha() { Kind::Glass } else { Kind::Add }, geometry),
         });
+        let particles = (!counts.is_empty()).then(|| super::particles::Particles::new(device, &bgl, counts));
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
@@ -515,6 +529,7 @@ impl Native {
             effects: None,
             mesh_pipes,
             screens,
+            particles,
             frame_buf,
             draw_buf,
             stride,
@@ -562,7 +577,8 @@ impl Native {
         if !self.tweak.knobs.is_empty() {
             self.show.set_params(&self.tweak.knobs);
         }
-        if self.on_air_at.is_none_or(|f| f.wrapping_add(1) != frame_no) {
+        let cut = self.on_air_at.is_none_or(|f| f.wrapping_add(1) != frame_no);
+        if cut {
             self.rx.reset();
             self.show.cut_in();
         }
@@ -607,6 +623,9 @@ impl Native {
             beam_depth: self.frame.beam_depth,
         };
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&fu));
+        if let Some(p) = &mut self.particles {
+            p.step(queue, enc, &self.bg, &self.frame.fields, dt, cut);
+        }
         if self.frame.floor.is_some() || !self.frame.beams.is_empty() || !self.frame.glows.is_empty() {
             let effects = self.effects.get_or_insert_with(|| {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -675,7 +694,7 @@ impl Native {
             }),
             ..Default::default()
         });
-        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, true); }
+        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, true, self.frame.sprites); }
         // Real opaque depth already masks the reflection. Reflected solids
         // write depth for their own light, then the ground seals the floor
         // so the real additive pass cannot shine through it from below.
@@ -711,7 +730,8 @@ impl Native {
         if let Some(Ok(fx)) = &self.effects {
             fx.batches(&mut pass, &self.bg, self.frame.beams.len(), self.frame.glows.len());
         }
-        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, false); }
+        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, false, self.frame.sprites); }
+        if let Some(p) = &self.particles { p.draw(&mut pass, &self.bg); }
     }
 
     /// Both solid passes consume the same ranges in the packed upload.

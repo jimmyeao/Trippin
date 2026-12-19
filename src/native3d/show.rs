@@ -21,13 +21,16 @@ pub enum Geometry {
     Instanced,
     /// No vertex buffers. Each draw names a strip size and instance count.
     Strips,
-    /// Only full-screen triangles. No mesh pipelines or vertex uploads.
+    /// Full-screen triangles and procedural sprites without mesh uploads.
     Screen,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Sky,
+    /// Procedural quads. Only surviving cutout fragments write depth.
+    Cutout,
+    Sprites,
     Add,
     Alpha,
 }
@@ -98,6 +101,8 @@ pub struct Frame {
     pub(super) strips: Vec<(u32, u32)>,
     pub g: [[f32; 4]; GLOBALS],
     pub draws: Vec<Draw>,
+    pub sprites: u32,
+    pub(super) fields: [super::particles::Field; 2],
     pub(super) beams: Vec<Beam>,
     pub(super) glows: Vec<Glow>,
     pub(super) floor: Option<Floor>,
@@ -113,6 +118,8 @@ impl Default for Frame {
             cam: Cam { pos: [0.0, 1.0, -5.0], look: [0.0; 3], fov: 60.0 },
             g: [[0.0; 4]; GLOBALS],
             draws: Vec::new(),
+            sprites: 0,
+            fields: Default::default(),
             beams: Vec::new(),
             glows: Vec::new(),
             floor: None,
@@ -126,6 +133,8 @@ impl Frame {
         self.beam_depth = [0.0; 4];
         self.strips.clear();
         self.draws.clear();
+        self.sprites = 0;
+        for field in &mut self.fields { field.clear(); }
         self.beams.clear();
         self.glows.clear();
         self.floor = None;
@@ -179,6 +188,8 @@ impl Frame {
 }
 
 pub trait Show: Send {
+    /// Capacities for up to two independently integrated burst fields.
+    fn particle_counts(&self) -> &'static [u32] { &[] }
     fn screens(&self) -> &'static [Screen] { &[] }
     /// sRGB maps, cached on the renderer's device.
     fn images(&self) -> &'static [super::maps::Map] { &[] }
@@ -248,6 +259,11 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "groovebox" => Some(Box::new(super::groovebox::Groovebox::default())),
         "decks" => Some(Box::new(super::decks::Decks::default())),
         "cdj" => Some(Box::new(super::cdj::Cdj::default())),
+        "fireflies" => Some(Box::new(super::fireflies::Fireflies::default())),
+        "winter" => Some(Box::new(super::winter::Winter::default())),
+        "meteors" => Some(Box::new(super::meteors::Meteors::default())),
+        "bubbles" => Some(Box::new(super::bubbles::Bubbles::default())),
+        "fire" => Some(Box::new(super::fire::Fire::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),

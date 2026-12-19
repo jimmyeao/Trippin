@@ -208,3 +208,44 @@ cargo test --release
 cargo run --release -- --check-shaders
 cargo run --release -- --snap groovebox_3d,decks_3d,cdj_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
 ```
+
+## Round 10
+
+### Sprites, particles and assets
+
+- `show.rs` and `pass.rs` add two procedural layers. Both run `vs_sprite` and `fs_sprite` over six vertices per instance. `Screen::Cutout` draws after the sky and writes depth only where the fragment survives. The corners never enter the depth buffer. `Screen::Sprites` draws additively with depth testing and no depth writes.
+- `sim.rs` factors out the existing storage buffer, control uniform and read/write bind groups. `particles.rs` uses these with `SimKit` and the native camera. `Show::particle_counts` declares up to two independent rings. Each frame, set gravity, optional bounce, streak, crackle, gain, reflection or smoke on `out.fields[i]` and call `burst` for each source. A field accepts 64 bursts per frame and warns once on overflow. Cut-in clears both GPU and CPU state.
+- `shaders/native3d/particles.wgsl` holds emission, integration and drawing. Each particle has four vec4s. Trail copies share their parent's randoms and start later. The CPU tracks the oldest potentially live batch using the maximum lifetime jitter and delay. Only that window gets stepped and drawn, in two draw ranges if it crosses the ring boundary. Reflections share the original simulation. Smoke expands, rotates and picks up light from the fire.
+- `maps.rs` loads three 1344 × 768 sRGB backdrops with linear-light mips. The Unity scripts for Fireflies, Winter and Meteors explicitly credit Alice. `Editor/StageBuilder.cs` identifies the art and binds `HqForest.png`, `HqVillage.png` and `HqLake.png`. The copies under `assets/native3d/` are quality-97 JPEGs at source resolution, **1,481,462 bytes total**. Bubbles reuses Chrome's studio and neon maps. No substitute artwork was needed.
+
+### Shows and visual checks
+
+- **Fireflies** (`fireflies.rs`, `clearing.wgsl`) draws 1,200 individually wandering, blinking discs. Bass gathers them around three drifting centres and mids lift them. Each kick sends an expanding wave from one centre, with a small outward displacement as the front passes. Drops launch three. Check the gathering and the waves on a real feed, especially through dense kicks and breakdowns.
+- **Winter** (`winter.rs`, `clearing.wgsl`) draws 9,000 falling flakes and three strands of 44 bulbs. Wind reverses with the phrase, kicks feed two eased counter-rotating gusts and the chase laps each string once a bar. Check downward travel, the top and bottom wraps, and round silhouettes where bulbs overlap snow. Both photographic disc shows retain the `pull` control as **Depth emphasis**. A slow eight-bar change in light balance replaces Unity's focus rack. There is no blur or depth of field.
+- **Meteors** (`meteors.rs`, `clearing.wgsl`) launches two streaks per kick, with 24 delayed copies apiece, plus a quieter background shower. Bass lengthens the trails. The drop fireball splits into 70 smaller streaks after the head travels to the split point. The radiant sits lower than in Unity to keep launches visible. The mirror axis follows the photographed shore at eye level. A 12-point approximation of the mountain silhouette fades the streaks and their reflections. Check both sides of the ridge, the split delay and water shimmer during the sideways drift.
+- **Bubbles** (`bubbles.rs`, `bubbles.wgsl`) shades both intersections with each wobbling ellipsoid. Draining films show interference over the two studio reflections. Kicks tear a visible bubble and emit 140 droplets. Drops can tear six. Respawns ease in from below and the current steers clear of the lens. Check that near bubbles stay round at rest, wobble without clipped silhouettes and keep rising during repeated pops.
+- **Fire** (`fire.rs`, `fire.wgsl`) opens the outer, inner, centre and full row of valves in turn. The nozzle positions stay fixed. Kick events drive eased column heights with no beat flash. Embers and independently rising smoke have separate rings. The shader intersects each column and adapts step count to the visible interval, up to 22 direct and 10 reflected samples using the renderer's baked 64³ noise. This changes the turbulence from Unity's hash noise. Check pilot flames, full-row peaks, rising smoke and broken floor reflections. Fire carries `@heavy` pending timings.
+
+### Replacement and verification
+
+`mod.rs` and `show.rs` register the five shows. New native stubs replace the Unity stubs and thumbnails, with unchanged tags and catalog descriptions under the new IDs. `config.rs` migrates the five old names. The scene directory now contains 44 native and 12 Unity shows.
+
+Rustfmt parsed the edits. Static checks covered shader entry points, bindings and delimiters, asset paths, migrated JSON and scene mappings. Five new tests in `particles.rs` and `batch_tests.rs` cover delayed copies, ring wrap and expiry, cut-ins, onset events, camera clearance and the valve sequence. The build, tests, shader validation, renders and timings still need the render machine.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap fireflies_3d,winter_3d,meteors_3d,bubbles_3d,fire_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```
+
+Target 1.3 ms per frame at 1080p on the 5070 Ti. Include a long real-track run through a drop and a cut back into each particle show. Check the full row of jets with smoke, and compare an existing `@sim` scene and an earlier native show against Batch 4.
+
+## Round 11
+
+Batch 5 passed 309 tests and shader validation on the render machine. The five shows took 0.19–0.47 ms at 1080p. The real-track check found weak kick correlations for Bubbles (0.00), Fireflies (0.08) and Winter (0.09). This pass leaves Meteors, Fire, the photographs and the owner's `carry_replaced` change alone.
+
+- **Bubbles** (`bubbles.rs`, `bubbles.wgsl`) now get an outward and upward velocity impulse from low in the shot. Each film relaxes towards a rise speed set by eased bass. The eased kick stretches the vertical radius by up to 10% and squeezes the horizontal radius reciprocally. Check the spread with Pops off, then check the largest films through repeated pops.
+- **Fireflies** (`fireflies.rs`, `clearing.wgsl`) use one critically damped spring projected along each fly's stable random direction. All three swarms expand together and drift home. The kick briefly enlarges the discs. The travelling waves now move the flies without boosting their light, and the `waves` control reads **Wave motion**. Check that the pulse reads through the independent blinking and the slower gathering.
+- **Winter** (`winter.rs`, `clearing.wgsl`) adds a decaying sideways gust and a small pendulum swing to the light strings. The bar chase keeps a steady amplitude. Eased bass changes the fall rate and brings flakes in by radius in a stable random order. Check the snow through a breakdown and a wind reversal, with no jumps in the strings or movement of the village beyond the existing camera drift.
+
+Three new checks in `batch_tests.rs` cover the push with pops disabled, spring return under a held envelope, and gust decay, cut reset and snowfall changes. Rustfmt passed. An independent numerical check of the spring, gust and swing gave matching displacements at 30, 60 and 120 fps. Build, tests, WGSL validation and a repeat of the real-track measurements remain for the render machine.

@@ -6,6 +6,184 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn clearing_discs_keep_their_counts_as_an_impulse_crosses_the_cut() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for (name, count) in [("fireflies", 1200), ("winter", 9132)] {
+        let mut s = show::by_name(name).unwrap();
+        assert!(s.screens() == [show::Screen::Sky, show::Screen::Cutout]);
+        assert_eq!(s.images().len(), 1);
+        let mut rx = Rx::default();
+        let mut f = Frame::default();
+        for step in 0..3 {
+            f.begin();
+            if step != 1 {
+                s.cut_in();
+            }
+            rx.beat_s = if step == 0 { 4095.99 } else { 0. };
+            rx.kick_onset = step == 0;
+            rx.calm = 0.;
+            s.frame(&rx, &pal, 1. / 60., &mut f);
+            assert_eq!(f.sprites, count);
+            let impulse = if name == "winter" { f.g[20][3] } else { f.g[23][3] };
+            assert_eq!(impulse > 0., step != 2);
+            assert_eq!(f.cam.pos[2], -2.);
+        }
+    }
+}
+
+#[test]
+fn bubbles_splay_and_rise_even_with_pops_off() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let sample = |kick: bool, bass: f32| {
+        let mut s = show::by_name("bubbles").unwrap();
+        s.set_params(&[40., 1., 1., 0., 1., 1.]);
+        let mut rx = Rx::default();
+        rx.kick_onset = kick;
+        rx.kick = if kick { 0.75 } else { 0. };
+        rx.bass_fast = bass;
+        let mut f = Frame::default();
+        f.begin();
+        s.frame(&rx, &pal, 0.05, &mut f);
+        assert_eq!(f.fields[0].total, 0);
+        f
+    };
+    let rest = sample(false, 0.);
+    let hit = sample(true, 0.);
+    let bass = sample(false, 1.);
+    assert_eq!(hit.g[0][2], rest.g[0][2]);
+    assert_eq!(hit.g[1][2], 0.10);
+    for i in 32..72 {
+        let [x, y, z, _] = rest.g[i];
+        if x.abs() > 0.01 {
+            assert!((hit.g[i][0] - x) * x > 0.);
+        }
+        assert!(hit.g[i][1] > y && bass.g[i][1] > y);
+        assert_eq!(hit.g[i][2], z);
+    }
+}
+
+#[test]
+fn firefly_spring_returns_home_even_with_the_envelope_held_high() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut s = show::by_name("fireflies").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    rx.kick = 0.8;
+    for step in 0..60 {
+        rx.kick_onset = step == 0;
+        f.begin();
+        s.frame(&rx, &pal, 1. / 60., &mut f);
+        if step == 5 {
+            assert!(f.g[28][0] > 0.15 && f.g[28][1] > 1.2);
+        }
+    }
+    assert!(f.g[28][0].abs() < 0.001);
+    let gain = f.g[0][3];
+    s.cut_in();
+    rx.kick = 0.;
+    f.begin();
+    s.frame(&rx, &pal, 1. / 60., &mut f);
+    assert_eq!(f.g[28], [0., 1., 0., 0.]);
+    assert_eq!(f.g[0][3], gain);
+}
+
+#[test]
+fn winter_gust_coasts_to_rest_and_bass_changes_only_the_snowfall() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut s = show::by_name("winter").unwrap();
+    s.set_params(&[1., 0., 1., 1., 1., 1.]);
+    let mut sample = |kick: bool, bass: f32| {
+        s.cut_in();
+        let mut rx = Rx::default();
+        let mut f = Frame::default();
+        rx.bass_fast = bass;
+        for step in 0..60 {
+            rx.clk = step as f32 / 30.;
+            rx.kick_onset = kick && step == 0;
+            f.begin();
+            s.frame(&rx, &pal, 1. / 60., &mut f);
+            if kick && step == 5 {
+                assert!(f.g[1][1] > 0.2 && f.g[22][1] > 0.05);
+            }
+        }
+        f
+    };
+    let gust = sample(true, 0.);
+    let quiet = sample(false, 0.);
+    let bass = sample(false, 1.);
+    assert!((gust.g[1][1] - 0.6).abs() < 0.005 && gust.g[22][1].abs() < 0.01);
+    assert_eq!(quiet.g[1][1], 0.);
+    assert_eq!(gust.g[27], quiet.g[27]);
+    assert_eq!(bass.g[27], quiet.g[27]);
+    assert_eq!(bass.sprites, quiet.sprites);
+    assert!(bass.g[22][2] > quiet.g[22][2] && bass.g[22][3] > quiet.g[22][3]);
+}
+
+#[test]
+fn kicks_launch_a_pair_of_reflected_meteors_or_pop_one_visible_film() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for (name, count) in [("meteors", 50), ("bubbles", 140)] {
+        let mut s = show::by_name(name).unwrap();
+        let mut rx = Rx::default();
+        rx.calm = 0.;
+        rx.kick = 1.;
+        let mut f = Frame::default();
+        for k in 0..3 {
+            f.begin();
+            rx.kick_onset = k == 0;
+            rx.dropped = k == 2;
+            s.frame(&rx, &pal, 1. / 60., &mut f);
+            let field = &f.fields[0];
+            assert_eq!(field.mirror.is_some(), name == "meteors");
+            match k {
+                0 => assert_eq!(field.total, count),
+                1 => assert_eq!(field.total, 0),
+                _ => assert!(field.total > count),
+            }
+            if name == "bubbles" {
+                assert_eq!(f.sprites, 40);
+                for b in &f.g[32..96] {
+                    assert!(b[2] >= 3. && b[3] <= 0.29 * (b[2] + 4.));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fire_walks_the_valves_without_moving_nozzles_or_pulsing_exposure() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut s = show::by_name("fire").unwrap();
+    let mut rx = Rx::default();
+    rx.calm = 0.;
+    rx.bass_fast = 0.8;
+    let mut f = Frame::default();
+    for (beat, expected) in [2, 2, 4, 8].into_iter().enumerate() {
+        s.cut_in();
+        rx.beat_s = beat as f32;
+        let mut emitted = [0u32; 2];
+        for frame in 0..60 {
+            f.begin();
+            rx.kick_onset = frame == 0;
+            s.frame(&rx, &pal, 1. / 60., &mut f);
+            assert_eq!(f.g[0][2], 0.65 * (0.8 + 0.45 * rx.lum));
+            if frame == 6 {
+                assert_eq!(f.g[4..12].iter().filter(|j| j[2] > 2.).count(), expected);
+            }
+            for (i, j) in f.g[4..12].iter().enumerate() {
+                assert_eq!(j[0], -14. + 4. * i as f32);
+                assert_eq!(j[1], 14.);
+            }
+            for i in 0..2 {
+                emitted[i] += f.fields[i].total;
+            }
+        }
+        assert!(emitted[0] > 0 && emitted[1] > 0);
+        assert!(f.fields[0].mirror.is_some() && f.fields[1].smoke);
+    }
+}
+
+#[test]
 fn booth_shots_clear_the_controls_and_leave_the_printed_panels_fixed() {
     let pal = Pal(vec![[1.0; 3]; 8]);
     for (name, maps, plates, min_y) in [("groovebox", 1, 1, 1.15), ("decks", 9, 3, 1.62), ("cdj", 5, 3, 1.92)] {

@@ -532,10 +532,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first four
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first five
   port batches (spectrum through prism, murmuration through lightstorm,
-  tunnel through tidal_cathedral, groovebox through cdj) map to their own
-  native `*_3d` scenes there.
+  tunnel through tidal_cathedral, groovebox through cdj, fireflies through
+  fire) map to their own native `*_3d` scenes there.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
 - **Native geometry** defaults to `Geometry::Mesh`. For repeated props,
@@ -562,6 +562,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   sRGB maps (`Show::images`, cached per device). Use `Show::dynamic_mesh`
   for fixed-topology ribbons. Keep native knob ids distinct from `speed`
   and `react`, which the renderer already exposes on every native scene.
+- **Native sprites and bursts** use `Screen::Cutout` after `Sky` for
+  depth-writing discs. Discard the corners in `fs_sprite`. A solid quad in
+  the depth pre-pass would hide the sky behind the corners. `Screen::Sprites`
+  is additive. Both draw six vertices per `Frame::sprites` instance.
+  `Show::particle_counts` opts into one or two persistent GPU rings.
+  Set `Frame::fields` gravity and style each frame and queue `Burst`s on
+  `rx.kick_onset`. `particles.rs` shares the sim binding layouts, tracks
+  the oldest potentially live burst including delayed trails, and clears
+  the rings on cut-in. Keep the CPU lifetime bound in sync with the shader.
 - **Native stage shows** use `Frame::beam`
   for cheap billboard segments (4096) and can use `Frame::glow` for soft
   sprites (8192). For beam fields, set `out.cam` first and use `stage::beam`

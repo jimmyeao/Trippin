@@ -1120,6 +1120,11 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_groovebox", "groovebox_3d"),
     ("unity_decks", "decks_3d"),
     ("unity_cdj", "cdj_3d"),
+    ("unity_fireflies", "fireflies_3d"),
+    ("unity_winter", "winter_3d"),
+    ("unity_meteors", "meteors_3d"),
+    ("unity_bubbles", "bubbles_3d"),
+    ("unity_fire", "fire_3d"),
     // Retired, not ported (owner-approved, Codex triage): the native
     // scene that already covers each look stands in.
     ("unity_aurora", "aurora"),
@@ -1147,6 +1152,31 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_polyhedra", "particle_polygons"),
     ("unity_stage", "stage_rig"),
 ];
+
+/// Settings saved before scenes were replaced, moved onto the scenes that
+/// took over (`REPLACED_SCENES`).
+fn carry_replaced(s: &mut Settings) {
+    // Scenes replaced since this file was saved: favourites carry over
+    // to the scene that took over. Turned-off ones don't: most Unity
+    // shows were off because they were slow (the performance check),
+    // so every native port came up hidden (owner: "I didn't see the
+    // new scenes"), and a retired show maps onto an existing native
+    // scene (unity_aurora -> aurora) that would have gone off with it.
+    s.disabled_scenes.retain(|n| scene_successor(n) == n.as_str());
+    for n in s.favourite_scenes.iter_mut() {
+        *n = scene_successor(n).to_string();
+    }
+    let mut seen = std::collections::HashSet::new();
+    s.favourite_scenes.retain(|n| seen.insert(n.clone()));
+    for (old, new) in REPLACED_SCENES {
+        if let Some(f) = s.scene_finish.remove(*old) {
+            s.scene_finish.entry(new.to_string()).or_insert(f);
+        }
+        if let Some(p) = s.show_params.remove(*old) {
+            s.show_params.entry(new.to_string()).or_insert(p);
+        }
+    }
+}
 
 /// The scene that now stands for `name` (itself unless it was replaced).
 pub fn scene_successor(name: &str) -> &str {
@@ -1234,23 +1264,7 @@ impl Settings {
         if s.ai_model == "gemini-2.5-flash" || s.ai_model == "claude-sonnet-4-5" {
             s.ai_model.clear();
         }
-        // Scenes replaced since this file was saved: carry the user's
-        // picks over to the scene that took over.
-        for list in [&mut s.disabled_scenes, &mut s.favourite_scenes] {
-            for n in list.iter_mut() {
-                *n = scene_successor(n).to_string();
-            }
-            let mut seen = std::collections::HashSet::new();
-            list.retain(|n| seen.insert(n.clone()));
-        }
-        for (old, new) in REPLACED_SCENES {
-            if let Some(f) = s.scene_finish.remove(*old) {
-                s.scene_finish.entry(new.to_string()).or_insert(f);
-            }
-            if let Some(p) = s.show_params.remove(*old) {
-                s.show_params.entry(new.to_string()).or_insert(p);
-            }
-        }
+        carry_replaced(&mut s);
         // A blanked PIN must not silently open the remote to anyone.
         if s.remote_on && s.remote_pin.is_empty() {
             s.remote_pin = crate::remote::new_pin();
@@ -1346,6 +1360,18 @@ mod tests {
             assert_eq!(scene_pos(&names, old), scene_pos(&names, new));
         }
         assert_eq!(scene_successor("aurora"), "aurora");
+    }
+
+    #[test]
+    fn replaced_scenes_do_not_inherit_off() {
+        let mut s = Settings::default();
+        s.disabled_scenes = vec!["unity_basscore".into(), "unity_aurora".into(), "plasma".into()];
+        s.favourite_scenes = vec!["unity_spectrum".into(), "spectrum_3d".into()];
+        carry_replaced(&mut s);
+        // A slow Unity show being off leaves its port, and the native scene
+        // a retired show maps onto, on.
+        assert_eq!(s.disabled_scenes, vec!["plasma".to_string()]);
+        assert_eq!(s.favourite_scenes, vec!["spectrum_3d".to_string()]);
     }
 
     /// Each effect has its own shader number (present.wgsl `fx_uv`), and

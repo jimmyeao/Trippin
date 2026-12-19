@@ -22,13 +22,19 @@ pub enum Map {
     CdjPlate,
     CdjScreen0,
     CdjScreen1,
+    Forest,
+    Village,
+    Lake,
 }
 
 #[derive(Default)]
-pub struct Cache([OnceLock<Result<wgpu::TextureView, String>>; Map::CdjScreen1 as usize + 1]);
+pub struct Cache([OnceLock<Result<wgpu::TextureView, String>>; Map::Lake as usize + 1]);
 
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, map: Map) -> image::ImageResult<wgpu::TextureView> {
     let bytes: &[u8] = match map {
+        Map::Forest => include_bytes!("../../assets/native3d/HqForest.jpg"),
+        Map::Village => include_bytes!("../../assets/native3d/HqVillage.jpg"),
+        Map::Lake => include_bytes!("../../assets/native3d/HqLake.jpg"),
         Map::Studio => include_bytes!("../../assets/native3d/HqStudio.png"),
         Map::Neon => include_bytes!("../../assets/native3d/HqNeonRoom.png"),
         Map::Synth => include_bytes!("../../assets/native3d/HqSynthSky.png"),
