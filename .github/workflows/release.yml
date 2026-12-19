@@ -79,6 +79,11 @@ jobs:
       - name: Install Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
+          # Pinned: 1.4.370.0's glslc fails whisper.cpp's set_rows shaders
+          # ("RoundingModeRTE execution mode must not be specified multiple
+          # times"), which broke the v0.34.0 Windows build. 1.4.363.1 built
+          # v0.33.2. Bump only with a whisper-rs that builds on the new one.
+          vulkan_version: 1.4.363.1
           install_runtime: false
           cache: true
 
