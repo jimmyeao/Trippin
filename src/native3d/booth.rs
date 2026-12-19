@@ -10,7 +10,7 @@ use super::xf::{Xf, euler};
 use crate::showparams::ParamDef;
 use std::f32::consts::{PI, TAU};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Parts {
     body: Part,
     knob_s: Part,
@@ -49,6 +49,7 @@ impl Parts {
     }
 }
 
+#[derive(Clone)]
 pub struct Booth {
     table: Part,
     pub drift: f32,
@@ -97,8 +98,11 @@ impl Booth {
     pub fn build(&mut self, m: &mut Vec<MeshData>) {
         self.table = Part::new(m, mesh::rounded_box([14.0, 0.5, 5.6], 0.06, 3));
     }
-    pub fn frame(&mut self, rx: &Rx, pal: &Pal, out: &mut Frame) {
+    pub fn table(&self, out: &mut Frame) {
         self.table.at(out, [0.0, -0.25, 0.4], Finish([0.03, 0.027, 0.025], 0.0, 0.5, 0.0));
+    }
+    pub fn frame(&mut self, rx: &Rx, pal: &Pal, out: &mut Frame) {
+        self.table(out);
         let hue = rx.beat_s / 512.0;
         let swing = (rx.beat_s * TAU / 128.0).sin();
         let gain = rx.gain(0.9, 1.15);
@@ -174,7 +178,7 @@ pub fn mixer_shot(faders: bool, sw: f32) -> (V3, V3) {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Mixer {
     parts: Parts,
     filter: [f32; 4],
@@ -182,15 +186,27 @@ pub struct Mixer {
     fx: f32,
 }
 impl Mixer {
+    pub fn reset(&mut self) {
+        self.filter = [0.; 4];
+        self.meters = [0.; 6];
+        self.fx = 0.;
+    }
     pub fn build(&mut self, m: &mut Vec<MeshData>) {
         self.parts = Parts::build(m);
     }
     pub fn draw(&mut self, out: &mut Frame, rx: &Rx, mc: Mix, dt: f32, leds: f32) {
+        self.perform(out, rx, mc, dt, leds, None);
+    }
+    // In the stage shows the performer's hands take over the faders.
+    pub fn perform(&mut self, out: &mut Frame, rx: &Rx, mc: Mix, dt: f32, leds: f32, hands: Option<f32>) {
         let w = mc.bar;
         let (p, n) = (1 + mc.playing, 2 - mc.playing);
         let mut fader = [0.0; 4];
         fader[p] = 1.0 - smooth01((w - 28.0) / 4.0);
         fader[n] = smooth01((w - 24.0) / 4.0);
+        if hands.is_some() {
+            fader = [rx.bass_fast, rx.mid_fast, rx.mh_fast, rx.high_fast];
+        }
         let mut low = [0.0; 4];
         low[p] = -smooth01((w - 28.0) * 2.0);
         low[n] = -1.0 - low[p];
@@ -228,8 +244,9 @@ impl Mixer {
             m.toggle.at(out, mx(x, 52.5, 2.), CAP);
             m.meter_q.mode(out, Xf::t(mx(x + 14., 307., 0.2)), [4., self.meters[c], leds, 0.], [0.; 4]);
         }
-        m.xf_cap.at(out, mx(166., 25., 6.), CAP);
-        m.fader_line.draw(out, Xf::tr(mx(166., 25., 13.6), euler(0., 90., 0.)), LINE);
+        let cross = 166. + 45. * hands.unwrap_or(0.);
+        m.xf_cap.at(out, mx(cross, 25., 6.), CAP);
+        m.fader_line.draw(out, Xf::tr(mx(cross, 25., 13.6), euler(0., 90., 0.)), LINE);
         for (x, z, v) in [
             (22., 375., -0.4),
             (54., 375., 0.),

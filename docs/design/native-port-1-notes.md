@@ -249,3 +249,36 @@ Batch 5 passed 309 tests and shader validation on the render machine. The five s
 - **Winter** (`winter.rs`, `clearing.wgsl`) adds a decaying sideways gust and a small pendulum swing to the light strings. The bar chase keeps a steady amplitude. Eased bass changes the fall rate and brings flakes in by radius in a stable random order. Check the snow through a breakdown and a wind reversal, with no jumps in the strings or movement of the village beyond the existing camera drift.
 
 Three new checks in `batch_tests.rs` cover the push with pops disabled, spring return under a held envelope, and gust decay, cut reset and snowfall changes. Rustfmt passed. An independent numerical check of the spring, gust and swing gave matching displacements at 30, 60 and 120 fps. Build, tests, WGSL validation and a repeat of the real-track measurements remain for the render machine.
+
+## Round 12
+
+### RobotKit and assets
+
+- `src/native3d/robot.rs` implements PartPool with the existing instanced draw list. RobotMats selects ceramic, chrome, dark metal or palette emission. Android takes an AndroidPose with world-space wrist and ankle targets, left first. At zero yaw the android faces −z and its left hand is on world +x. Two-bone IK clamps both ends of the reach interval and handles a pole parallel to the limb.
+- The kit unwraps `rx.beat_s` before computing routine phases, platter advance and one-beat laser morphs. A backward correction holds the pose clock until the grid catches up. `rx.clk` drives continuous drift, including the plasma noise, assembly tools and crowd sway. Native Rx already eases drop impact. Each camera starts directly on its own path.
+- `shaders/native3d/robot.wgsl` combines studio reflections, visor and chest lights, LED walls and floors, plasma, crowd shading and a camera-facing haze card. The wet floor reflects the performers. Halo discs, audience, lights and air stay outside the reflection pass.
+- `robot_club.rs` decodes the six Alice TCRW files under `assets/native3d/robots/` (630,256 bytes total). It reflects positions and normals in X, reverses winding and packs vertex colours into the unused UVs. The separate Android mesh belongs to Colossus. None of these shows uses the human Crowd files.
+- `booth.rs` and `decks.rs` expose the Batch 4 table, mixer, turntables and tonearms to the stage. The battle stations share mesh handles and keep separate meter and scratch state. The robot shader uses simplified finishes, radial cues and luminous rims at audience distance. The original gear shows keep their close-up textures, mix automation and shader.
+
+### Shows and visual checks
+
+- **DJ Bot** (`djbot.rs`) cycles through scratching, mixer work, pumping and resting both hands on vinyl. Check wrist contact on the new deck layout, the headphone reach in a build, and the scratch-to-free-spin transition. The camera has extra clearance in front of the table.
+- **Robot Rave** (`robot_rave.rs`) places seven dancers in a V with five routines, separate band levels, visor spectra, floor pools and overhead spots. The stair steps, waves and nods use grid subdivisions. Check that all seven dip together even as the energy clock drifts.
+- **Assembly** (`assembly.rs`) poses eight arms around a displaced plasma core. A dense UV sphere replaces the icosphere. The tool direction blends at the reach limit and phrase reversals scale the excursion to avoid jumps. Check the tips and sparks through reversals and the core silhouette at maximum ripple.
+- **Robot Club** (`robot_club.rs` and `DjBot::club`) puts the enlarged stage behind 9 × 18 robots, following the Unity loop's 162 instances despite its comment saying 144. Bounce offsets are on the half-beat grid. Check the six silhouettes, upper-body sway and view over the nearest row during the shortened build push.
+- **Robot Band** (`robot_band.rs`) coordinates the kit, fret changes, arpeggio and singer. The crash uses the arm on the cymbal side and keyboard hands travel while raised. Check snare on 2 and 4, half-beat hat and keys, cymbal swing, breakdown rests and the singer's drop gesture.
+- **DJ Battle** (`dj_battle.rs`) hands off between two stations, moving the camera, spotlights, towers and halos with the lead. Check a cut directly into the second DJ's turn, the four-bar swap and both DJs raising their arms on a drop.
+
+### Replacement and verification
+
+`mod.rs` and `show.rs` register all six. Native stubs replace the Unity stubs and thumbnails. Both JSON files retain the original metadata under the new IDs, including `character` to suppress the dancer. `config.rs` adds six mappings and preserves the owner's disabled-scene migration. There are 50 native and six Unity stubs.
+
+Rustfmt and static checks covered Rust syntax, shader bindings and delimiters, mesh lengths, finite vertices, indices, winding, asset identity, JSON and scene mappings. Six new Rust tests cover mesh decoding, IK, handedness, clock corrections, pose timing, draw counts and camera clearance. The build, tests, shader validation, visual match and GPU timings remain unverified here.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap djbot_3d,robot_rave_3d,assembly_3d,robot_club_3d,robot_band_3d,dj_battle_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```
+
+Target 1.3 ms per show on the 5070 Ti. Check Robot Club first for triangle cost, then compare Decks and CDJ against Batch 5. Replay a real track through a breakdown, a tracker correction and a drop.

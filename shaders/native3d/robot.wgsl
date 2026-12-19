@@ -1,0 +1,200 @@
+// RobotKit, Screen, Orb and the instanced club audience.
+const ACES_MATCH: f32 = 0.6;
+struct Frame {
+    view_proj: mat4x4<f32>,
+    cam: vec4<f32>,
+    g: array<vec4<f32>, 128>,
+};
+@group(0) @binding(0) var<uniform> f: Frame;
+
+fn pal(t: f32) -> vec3<f32> {
+    let x = fract(t) * 7.0;
+    let k = min(i32(x), 6);
+    return mix(f.g[4 + k].rgb, f.g[5 + k].rgb, x - f32(k));
+}
+
+// The vertex stream is followed by one DrawU per instance.
+struct Instance {
+    @location(3) x: vec4<f32>, @location(4) y: vec4<f32>, @location(5) z: vec4<f32>,
+    @location(6) nx: vec4<f32>, @location(7) ny: vec4<f32>, @location(8) nz: vec4<f32>,
+    @location(9) p: vec4<f32>, @location(10) e: vec4<f32>,
+};
+struct V {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) wp: vec3<f32>,
+    @location(1) n: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) @interpolate(flat) p: vec4<f32>,
+    @location(4) @interpolate(flat) e: vec4<f32>,
+    @location(5) attr: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, d: Instance) -> V {
+    var local = pos;
+    var attr = vec4<f32>(0);
+    if d.p.x == 16.0 {
+        // The two UV words hold exact byte pairs. Unpack before interpolation.
+        let bytes = u32(uv.x) | (u32(uv.y) << 16u);
+        attr = vec4<f32>(unpack4x8unorm(bytes).rgb, pos.y);
+        local.x += d.p.z * pos.y * pos.y;
+    } else if d.p.x == 17.0 {
+        let q = n*d.e.y + vec3<f32>(0.3,0.17,-0.23)*f.g[0].z*0.3;
+        let disp = noise3(q*2.0)*0.65 + noise3(q*4.6+4.1)*0.35 - 0.5;
+        local = n*3.6*max(0.2, 1.0+d.e.x*disp*0.5);
+        attr.w = disp;
+    }
+    let a = vec4<f32>(local, 1.0);
+    let wp = vec3<f32>(dot(d.x, a), dot(d.y, a), dot(d.z, a));
+    let normal = vec3<f32>(dot(d.nx.xyz, n), dot(d.ny.xyz, n), dot(d.nz.xyz, n));
+    return V(f.view_proj * vec4<f32>(wp, 1.0), wp, normal, uv, d.p, d.e, attr);
+}
+
+fn hash2(p: vec2<f32>) -> f32 {
+    let v = bitcast<vec2<u32>>(vec2<i32>(p)) * vec2<u32>(1597334673u, 3812015801u);
+    var n = (v.x ^ v.y) * 1597334673u;
+    n = (n ^ (n >> 16u)) * 2246822519u;
+    return f32((n ^ (n >> 13u)) & 0xffffffu) / 16777216.0;
+}
+
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let t = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), fract(p));
+    return mix(mix(hash2(i), hash2(i + vec2<f32>(1.0, 0.0)), t.x),
+               mix(hash2(i + vec2<f32>(0.0, 1.0)), hash2(i + 1.0), t.x), t.y);
+}
+
+fn noise3(p: vec3<f32>) -> f32 {
+    let q = p.xy + floor(p.z)*vec2<f32>(37,17);
+    return mix(noise2(q), noise2(q+vec2<f32>(37,17)), smoothstep(0.0,1.0,fract(p.z)));
+}
+fn colour(h: f32) -> vec3<f32> {
+    let c = pal(h);
+    return c*c;
+}
+fn bin(k:i32) -> f32 { return f.g[12+k/4][k%4]; }
+fn spectrum(u:f32) -> f32 {
+    let x = saturate(u)*31.0;
+    let k = min(30,i32(x));
+    return mix(bin(k),bin(k+1),x-f32(k));
+}
+
+// Evaluate the pattern at the centre of a cell, even at grazing angles.
+fn screen(i:V) -> vec3<f32> {
+    let grid = i.uv*i.e.xy;
+    let c = (floor(grid)+0.5)/i.e.xy;
+    let mask = 1.0-smoothstep(0.30,0.46,length(fract(grid)-0.5));
+    let h = i.p.y;
+    let t = f.g[0].z;
+    var col:vec3<f32>;
+    if i.p.x == 14.0 {
+        let lvl = spectrum(abs(c.x*2.0-1.0));
+        let height = 0.12+0.85*lvl;
+        let bar = step(c.y,height);
+        let crest = 1.0-smoothstep(0.0,0.05,abs(c.y-height));
+        let plasma = 0.5+0.5*sin(c.x*9.0+t*0.05+sin(c.y*7.0-t*0.04)*2.0);
+        let sweep = pow(0.5+0.5*sin((c.x+c.y*0.4)*6.0-t*0.2),6.0);
+        col = colour(h+c.y*0.3+lvl*0.2)*(bar*(0.25+0.9*lvl)+crest*1.4)
+            + colour(h+0.5+c.x*0.2)*(plasma*0.05+sweep*0.08)*(0.5+f.g[2].w);
+    } else {
+        let p = 2.0*c-1.0;
+        let r = length(p);
+        let bass = f.g[2].x;
+        let ring = 0.5+0.5*sin(r*14.0-t*0.35-bass*1.4);
+        let edge = smoothstep(0.45,1.0,r)*spectrum(abs(atan2(p.y,p.x))/3.141593);
+        col = colour(h+r*0.4)*(pow(ring,4.0)*(0.12+0.5*bass)*(1.0-r*0.6)+edge*1.1)
+            + colour(h+0.5)*(1.0-smoothstep(0.0,0.1,r))*(0.3+1.4*bass);
+    }
+    let border = min(i.uv,1.0-i.uv);
+    return col*i.p.z*mask*(1.0+0.8*f.g[0].w)*smoothstep(0.0,0.03,min(border.x,border.y));
+}
+
+fn audience(i:V,n:vec3<f32>,v:vec3<f32>)->vec3<f32>{
+    let hue = pal(0.35+i.p.y*0.3);
+    let rim = pow(1.0-saturate(dot(n,v)),3.0)*1.4*(0.35+0.65*f.g[2].w);
+    let key = saturate(dot(n,normalize(vec3<f32>(0,0.35,1))))*(0.25+0.6*f.g[2].x)*(1.0-0.5*f.g[1].x);
+    let wash = saturate(n.y)*(0.06+0.22*f.g[1].y);
+    let c = i.attr.rgb*i.attr.rgb*(0.025+key*hue*1.6+wash*pal(0.7+i.p.y*0.2))+hue*rim*0.5;
+    return min(c,vec3<f32>(1))*smoothstep(0.0,0.12,i.attr.w);
+}
+
+fn armour(i:V,n:vec3<f32>,v:vec3<f32>) -> vec3<f32> {
+    let mode = i.p.x;
+    var base = i.e.rgb;
+    var metal = i.p.y;
+    var rough = i.p.z;
+    var emit = vec3<f32>(0);
+    if mode == 10.0 {
+        base=vec3<f32>(0.86,0.88,0.92); metal=0.08; rough=0.2;
+    } else if mode == 11.0 {
+        base=vec3<f32>(0.55,0.58,0.66); metal=0.95; rough=0.12;
+    } else if mode == 12.0 {
+        base=vec3<f32>(0.035,0.037,0.045); metal=0.75; rough=0.3;
+    } else if mode == 13.0 {
+        base=vec3<f32>(0.05,0.05,0.06); metal=0.5; rough=0.25;
+        emit=colour(i.p.y)*i.p.z;
+    } else if mode == 9.0 {
+        base=i.p.yzw; metal=0.0; rough=i.e.w; emit=i.e.rgb;
+    } else if mode == 1.0 {
+        // The turntables are seen from the audience. Keep the radial cue
+        // legible when the hand brakes the platter.
+        let q=i.uv-0.5;
+        base=vec3<f32>(0.018); metal=0.2; rough=0.28;
+        let mark=step(abs(q.y),0.014)*step(0.05,q.x);
+        emit=colour(f.g[0].x+0.2*i.p.z)*(mark*2.0+0.35*step(length(q),0.16));
+    } else if mode == 2.0 {
+        base=vec3<f32>(0.22); metal=0.9; rough=0.35;
+        emit=colour(f.g[0].x+0.15*i.p.y)*(0.35+1.2*f.g[2].w);
+    } else if mode == 4.0 {
+        return mix(vec3<f32>(0.1,2.4,0.3),vec3<f32>(3,0.4,0.1),i.uv.y)
+            *step(i.uv.y,i.p.y)*step(0.18,fract(i.uv.y*16.0))*i.p.z;
+    } else if mode == 5.0 {
+        return vec3<f32>(0.04,0.35,0.65)*i.p.y;
+    }
+    let h = f.g[0].x;
+    let r = reflect(-v,n);
+    let edge = 1.0-saturate(dot(n,v));
+    let soft = 0.28*rough;
+    let key = normalize(vec3<f32>(-0.7,0.5,-0.5));
+    let side = normalize(vec3<f32>(0.8,0.2,0.3));
+    let back = normalize(vec3<f32>(-0.6,0.3,0.7));
+    let a = colour(h);
+    let b = colour(h+0.4);
+    var env = mix(vec3<f32>(0.008,0.01,0.018),vec3<f32>(0.05,0.055,0.07),r.y*0.5+0.5);
+    env += vec3<f32>(2.4*smoothstep(0.86-soft,0.95,dot(r,key)));
+    env += a*2.0*smoothstep(0.8-soft,0.93,dot(r,side))+b*1.8*smoothstep(0.8-soft,0.93,dot(r,back));
+    env += vec3<f32>(0.9,0.95,1)*1.2*smoothstep(0.88-soft,1.0,r.y);
+    env += colour(h+0.2)*0.35*(1.0-smoothstep(-0.6,0.2,r.y));
+    let f0 = mix(vec3<f32>(0.04),base,metal);
+    let spec = env*(f0+(1.0-f0)*pow(edge,4.0));
+    let diff = base*(1.0-metal)*(0.05+0.6*saturate(dot(n,key))
+        +0.7*a*saturate(dot(n,side))+0.6*b*saturate(dot(n,back)));
+    return (diff+spec+colour(h+0.1)*pow(edge,3.0)*0.55)*f.g[0].y+emit;
+}
+
+@fragment
+fn fs_main(i:V) -> @location(0) vec4<f32> {
+    let n = normalize(i.n);
+    let v = normalize(f.cam.xyz-i.wp);
+    var col:vec3<f32>;
+    if i.p.x==14.0 || i.p.x==15.0 {
+        col=screen(i);
+    } else if i.p.x==16.0 {
+        col=audience(i,n,v);
+    } else if i.p.x==17.0 {
+        let rim=pow(1.0-saturate(abs(dot(n,v))),2.5);
+        let hot=smoothstep(0.05,0.45,i.attr.w);
+        col=colour(i.p.y+i.attr.w*0.8+n.y*0.15)*(0.18+1.4*rim+1.2*hot*hot)*i.p.z;
+    } else if i.p.x==19.0 {
+        let q = i.uv-0.5;
+        col = colour(i.p.y)*i.p.z*exp(-24.0*dot(q,q));
+    } else if i.p.x==18.0 {
+        let q=i.wp.xy*0.012+f.g[0].z*vec2<f32>(0.03,0.015);
+        let edge=min(i.uv,1.0-i.uv);
+        col=pal(i.p.y+i.uv.x*0.3)*(noise2(q)*0.6+noise2(q*2.1)*0.4)
+            *smoothstep(0.0,0.25,min(edge.x,edge.y))*i.p.z*f.g[3].y*0.4;
+    } else {
+        col=armour(i,n,v);
+    }
+    return vec4<f32>(col*ACES_MATCH,select(1.0,0.0,i.p.x>=14.0 && i.p.x!=16.0));
+}

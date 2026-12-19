@@ -6,6 +6,68 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn robot_stages_keep_their_geometry_and_clearance_on_cut_and_wrap() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for (id, beams) in
+        [("djbot", 20), ("robot_club", 20), ("dj_battle", 16), ("assembly", 12), ("robot_rave", 17), ("robot_band", 12)]
+    {
+        let mut show = show::by_name(id).unwrap();
+        let meshes = show.build();
+        let mut rx = Rx::default();
+        let mut f = Frame::default();
+        let mut count = None;
+        assert!(show.geometry() == Geometry::Instanced);
+        for (step, beat) in [4095.99, 0.02, 0.05, 16., 32., 48., 63.99].into_iter().enumerate() {
+            if step == 0 || step == 3 {
+                show.cut_in();
+            }
+            f.begin();
+            rx.beat_s = beat;
+            rx.clk = beat * 0.6;
+            rx.tension = (step % 2) as f32;
+            rx.kick = 1. - rx.tension;
+            rx.bass_fast = rx.kick;
+            rx.impact = rx.kick;
+            show.frame(&rx, &pal, 1. / 60., &mut f);
+            assert_eq!(f.beams.len(), beams);
+            assert_eq!(f.draws.len(), *count.get_or_insert(f.draws.len()));
+            assert!(f.draws.len() < show::MAX_INSTANCES);
+            assert!(f.floor.is_some());
+            assert!(len(sub(f.cam.look, f.cam.pos)) > 5.);
+            for d in &f.draws {
+                assert!(d.mesh < meshes.len());
+                assert!(d.xf.rows().into_iter().flatten().all(f32::is_finite));
+                assert!(len(sub(d.xf.t, f.cam.pos)) > 4., "{id} at {beat}");
+            }
+            if id == "robot_club" {
+                assert_eq!(f.draws.iter().filter(|d| d.p[0] == 16.).count(), 162);
+            }
+        }
+    }
+}
+
+#[test]
+fn rave_and_band_pose_to_the_beat_even_when_the_energy_clock_drifts() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for id in ["robot_rave", "robot_band"] {
+        let mut s = show::by_name(id).unwrap();
+        s.build();
+        let mut rx = Rx::default();
+        let mut f = Frame::default();
+        let mut pose = |beat, clk| {
+            rx.beat_s = beat;
+            rx.clk = clk;
+            f.begin();
+            s.frame(&rx, &pal, 1. / 60., &mut f);
+            f.draws.iter().filter(|d| !d.add).map(|d| d.xf).collect::<Vec<_>>()
+        };
+        let down = pose(8., 1.);
+        assert_eq!(pose(8., 2.), down);
+        assert_ne!(pose(8.5, 2.), down);
+    }
+}
+
+#[test]
 fn clearing_discs_keep_their_counts_as_an_impulse_crosses_the_cut() {
     let pal = Pal(vec![[1.; 3]; 8]);
     for (name, count) in [("fireflies", 1200), ("winter", 9132)] {

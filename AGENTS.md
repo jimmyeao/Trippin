@@ -532,10 +532,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first five
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first six
   port batches (spectrum through prism, murmuration through lightstorm,
   tunnel through tidal_cathedral, groovebox through cdj, fireflies through
-  fire) map to their own native `*_3d` scenes there.
+  fire, djbot through dj_battle) map to their own native `*_3d` scenes there.
+  Native RobotKit (`src/native3d/robot.rs`) takes world-space targets, left
+  first (+x at zero yaw). `robot_club.rs` reads Alice TCRW meshes, flipping
+  X and swapping triangle indices 1 and 2 together. The UVs carry RG and BA
+  byte pairs, unpacked in the vertex shader before interpolation.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
 - **Native geometry** defaults to `Geometry::Mesh`. For repeated props,

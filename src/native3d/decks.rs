@@ -9,7 +9,7 @@ use super::xf::{Xf, euler, look_rotation};
 use crate::showparams::ParamDef;
 use std::f32::consts::PI;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Parts {
     tt_plate: Part,
     tt_body: Part,
@@ -143,7 +143,7 @@ fn arm_tube() -> MeshData {
     mesh::tube(&pts, &[0.042; 24], 16)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Record {
     turn: f32,
     rows: [f32; 4],
@@ -254,7 +254,7 @@ impl Parts {
         arm.point([0., -0.25, 2.30])
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Decks {
     parts: Parts,
     booth: Booth,
@@ -295,9 +295,7 @@ impl Show for Decks {
     }
     fn build(&mut self) -> Vec<MeshData> {
         let mut m = Vec::new();
-        self.booth.build(&mut m);
-        self.mixer.build(&mut m);
-        self.parts = Parts::build(&mut m);
+        self.build_station(&mut m);
         m
     }
 
@@ -333,5 +331,28 @@ impl Show for Decks {
             _ => ([0., 1.1, 0.3], [0.7 * sw, 4.7, -10.5 + 0.5 * u * drift]),
         };
         self.booth.camera(out, look, offset, if shot == 6 { 1.62 } else { 1.92 });
+    }
+}
+
+impl Decks {
+    /// Share the complete deck and DJM meshes between stations. The stage
+    /// supplies its own camera, lighting and scratch angles (radians).
+    pub(super) fn build_station(&mut self, meshes: &mut Vec<MeshData>) {
+        self.booth.build(meshes);
+        self.mixer.build(meshes);
+        self.parts = Parts::build(meshes);
+    }
+
+    pub(super) fn reset_station(&mut self) {
+        self.mixer.reset();
+    }
+
+    pub(super) fn station(&mut self, out: &mut Frame, rx: &Rx, dt: f32, angles: [f32; 2], cross: f32) {
+        self.booth.table(out);
+        self.mixer.perform(out, rx, Mix::at(rx), dt, 1., Some(cross));
+        for (i, angle) in angles.into_iter().enumerate() {
+            let record = Record { turn: angle / (2. * PI), groove: 1.18, label: i, ..Default::default() };
+            self.parts.deck(out, i, &record, 1., 1.);
+        }
     }
 }

@@ -2,6 +2,7 @@
 //! renderer instead of the Unity engine. A spike; see
 //! docs/design/native-3d-spike.md.
 
+mod assembly;
 pub mod basscore;
 #[cfg(test)]
 mod batch_tests;
@@ -15,6 +16,8 @@ pub mod chrome;
 pub mod chrome_helix;
 pub mod crystals;
 pub mod decks;
+mod dj_battle;
+mod djbot;
 pub mod eclipse;
 pub mod fibres;
 pub mod fire;
@@ -52,6 +55,10 @@ pub mod pixelbars;
 pub mod prism;
 pub mod radar;
 pub mod ribbon;
+mod robot;
+mod robot_band;
+mod robot_club;
+mod robot_rave;
 pub mod rx;
 pub mod scenery;
 pub mod show;
