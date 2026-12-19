@@ -1257,12 +1257,10 @@ impl Analyzer {
             // A loose fit only goes half way.
             self.slew = if clean || coasting { err } else { err * 0.5 };
         } else {
-            // A tempo change re-anchors: jump onto the new grid, forward to
-            // the next beat so the count never runs backwards.
-            self.slew = 0.0;
-            let t = live + err.rem_euclid(1.0) as f64;
-            self.beat_count = t.floor() as u64;
-            self.phase = (t - t.floor()) as f32;
+            // A tempo change slews onto the new grid by the shortest way, like
+            // any other correction (never a jump: the old forward-to-the-next-
+            // beat snap turned a -0.02 beat correction into +0.98 mid-mix).
+            self.slew = err - err.round();
             self.nn_phase_pending = None;
         }
         self.nn_lock_at = self.clock;
@@ -2167,6 +2165,28 @@ mod tests {
         b.nn_apply(&model_beats(10, 40, 2));
         b.nn_apply(&model_beats(10, 40, 0));
         assert_eq!(b.downbeat, 2, "a single odd window moved the bar");
+    }
+
+    /// A new tempo (the next track, 126 against 120) whose beat sits a
+    /// touch *behind* the live one: the beat slews back the 0.05, it never
+    /// snaps forward to the next beat (the old re-anchor made that +0.95).
+    #[test]
+    fn new_tempo_slews_instead_of_jumping() {
+        let mut a = behind(41);
+        let before = a.beat_count as f64 + a.phase as f64;
+        let now = a.nn_samples as f64;
+        let p = 24000.0 * 120.0 / 126.0;
+        let frac = (before - before.floor()) - 0.05;
+        let beats: Vec<NnBeat> = (0..30)
+            .rev()
+            .map(|j| ((now - (frac + j as f64) * p).round() as u64, 0.9, j % 4 == 0))
+            .collect();
+        a.nn_apply(&beats);
+        let bpm = 60.0 * a.fps / a.period;
+        assert!((bpm - 126.0).abs() < 0.5, "tempo {bpm}");
+        let after = a.beat_count as f64 + a.phase as f64;
+        assert!((after - before).abs() < 1e-6, "the beat jumped {:+.3}", after - before);
+        assert!((a.slew + 0.05).abs() < 0.02, "slew {}", a.slew);
     }
 
     /// Double-time detections (a hi-hat run read as beats): with the live
