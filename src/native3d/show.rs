@@ -122,6 +122,11 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "gallery_cube" => Some(Box::new(super::gallery_cube::GalleryCube::default())),
         "chains" => Some(Box::new(super::chains::Chains::default())),
         "neon_wall" => Some(Box::new(super::neon_wall::NeonWall::default())),
+        "gobo" => Some(Box::new(super::gobo::Gobo::default())),
+        "mirror_cubes" => Some(Box::new(super::mirror_cubes::MirrorCubes::default())),
+        "glass_orb" => Some(Box::new(super::glass_orb::GlassOrb::default())),
+        "moving_heads" => Some(Box::new(super::moving_heads::MovingHeads::default())),
+        "neon_shapes" => Some(Box::new(super::neon_shapes::NeonShapes::default())),
         _ => None,
     }
 }
