@@ -250,6 +250,9 @@ impl ShaderRx {
         let r = &self.rx;
         u.rx4 = [kick, snare, r.tension, r.impact];
         u.rx5 = [r.beat_s.rem_euclid(4096.0), r.bass_fast, hats, r.mid_fast];
+        for (i, v) in r.spec.iter().enumerate() {
+            u.spec_e[i / 4][i % 4] = *v;
+        }
         if std::env::var_os("TRIPPIN_RX_DEBUG").is_some() {
             eprintln!(
                 "rx t={:.2} kick {:.2} snare {:.2} tension {:.2} impact {:.2} beat {:.2} bass {:.2} hats {:.2} mids {:.2} | hits4 {:.2?}",

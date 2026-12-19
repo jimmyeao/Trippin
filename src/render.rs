@@ -111,6 +111,9 @@ pub struct Uniforms {
     /// bar-aligned continuous beat, smoothed bass, hats and mids.
     pub rx4: [f32; 4],
     pub rx5: [f32; 4],
+    /// The spectrum eased and auto-gained per bin (`Rx::spec`), 0..1: real
+    /// music's raw bins sit at 0.04-0.3. `spec_eased(x)` in common.wgsl.
+    pub spec_e: [[f32; 4]; 8],
 }
 
 
@@ -2926,6 +2929,7 @@ impl Renderer {
             post4: [0.0; 4],
             rx4: [0.0; 4],
             rx5: [0.0; 4],
+            spec_e: [[0.0; 4]; 8],
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));

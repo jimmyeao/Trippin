@@ -64,6 +64,7 @@ struct U {
     // these for SHAPE (never feed them into a motion integrator):
     rx4: vec4<f32>,   // kick, snare, tension (build), impact (drop)
     rx5: vec4<f32>,   // beat (bar-aligned, continuous), bass, hats, mids
+    spec_e: array<vec4<f32>, 8>, // the spectrum eased + auto-gained (spec_eased)
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -507,6 +508,17 @@ fn ext_look(c: vec3<f32>) -> vec3<f32> {
 // Shaped for shape: a ~50 ms attack and a quarter-second release, so a kick
 // opens a form on the beat and lets it settle (not a flash).
 fn rx_kick() -> f32 { return u.rx4.x; }
+// The spectrum at x in 0..1 (lows to highs), eased and auto-gained per bin
+// so real music fills 0..1 (raw `spec()` sits at 0.04-0.3 on real tracks):
+// the one to draw bars, skylines and meters with.
+fn spec_eased(x: f32) -> f32 {
+    let f = clamp(x, 0.0, 0.999) * 32.0;
+    let i = u32(f);
+    let a = u.spec_e[i / 4u][i % 4u];
+    let j = min(i + 1u, 31u);
+    let b = u.spec_e[j / 4u][j % 4u];
+    return mix(a, b, fract(f));
+}
 // Snare/clap: the mid-high transient (the backbeat), same shaping.
 fn rx_snare() -> f32 { return u.rx4.y; }
 // 0..1 through a build (rises while the drums are out or the energy climbs).
