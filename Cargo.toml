@@ -13,23 +13,23 @@ egui-wgpu = "0.36"
 egui-winit = "0.36"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 # Cover art embedded in audio files (ID3 APIC, FLAC PICTURE, MP4 covr) for the `art` palette.
-lofty = "0.22"
-libloading = "0.8.9"
+lofty = "0.26"
+libloading = "0.9"
 pollster = "1.0.1"
-rfd = "0.17.2"
+rfd = "0.18"
 rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-symphonia = { version = "=0.6.0", default-features = false, features = ["mp3", "flac", "wav", "vorbis", "aac", "alac", "ogg", "isomp4", "pcm"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "vorbis", "aac", "alac", "ogg", "isomp4", "pcm"] }
 ureq = { version = "3.6", features = ["json", "platform-verifier"] }
 wgpu = "30.0.1"
 winit = "0.30.13"
 # Now-playing: rekordbox master.db (SQLCipher) + Mixxx library, pure Rust crypto.
 rusqlite = { version = "0.44", features = ["bundled"] }
-aes = "0.8"
-cbc = "0.1"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-sha2 = "0.10"
+aes = "0.9"
+cbc = "0.2"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = "0.11"
 midir = "0.11.0"
 beat-this = "1.0.0"
 # Person segmentation for the camera (segment.rs): the same rten beat-this uses.
@@ -40,8 +40,8 @@ whisper-rs = "0.16"
 memmap2 = "0.9.11"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tungstenite = "0.30.0"
-if-addrs = "0.15"
-mdns-sd = "0.21.4"
+if-addrs = "0.16"
+mdns-sd = "0.23"
 rosc = "0.11.4"
 base64 = "0.23.1"
 webrtc-dtls = "0.12"

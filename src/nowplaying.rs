@@ -795,7 +795,7 @@ impl Source for Rekordbox {
 }
 
 mod rbcrypt {
-    use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
+    use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::NoPadding};
     use anyhow::{Result, anyhow, bail};
 
     const DB_KEY: &[u8] = b"402fd482c38817c35ffa8ffb8c7d93143b749e7d315df7a81732a1ff43608497";
@@ -827,7 +827,7 @@ mod rbcrypt {
             iv.copy_from_slice(&pg[PAGE - RESERVE..PAGE - RESERVE + 16]);
             let mut buf = pg[off..PAGE - RESERVE].to_vec();
             let pt = Dec::new((&keys.enc).into(), (&iv).into())
-                .decrypt_padded_mut::<NoPadding>(&mut buf)
+                .decrypt_padded::<NoPadding>(&mut buf)
                 .map_err(|e| anyhow!("decrypt page {i}: {e}"))?;
             if i == 0 {
                 out.extend_from_slice(b"SQLite format 3\x00");

@@ -78,7 +78,7 @@ fn download(url: &str, file: &str, sha: &str, progress: impl Fn(f32)) -> Result<
         }
     }
     drop(out);
-    if format!("{:x}", hasher.finalize()) != sha {
+    if crate::config::hex(&hasher.finalize()) != sha {
         let _ = std::fs::remove_file(&tmp);
         return Err(anyhow!("{file}: checksum mismatch"));
     }

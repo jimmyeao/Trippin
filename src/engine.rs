@@ -557,7 +557,7 @@ pub fn download_verified(
         set(format!("downloading {what}… {} / {} MB", got >> 20, total >> 20));
     }
     drop(file);
-    if format!("{:x}", hasher.finalize()) != sha {
+    if crate::config::hex(&hasher.finalize()) != sha {
         let _ = std::fs::remove_file(&zip_path);
         return Err(anyhow!("{name}: checksum mismatch"));
     }

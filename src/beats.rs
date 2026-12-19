@@ -172,7 +172,7 @@ fn download() -> Result<()> {
         }
         drop(file);
         if let Some(expected) = sha {
-            let got = format!("{:x}", hasher.finalize());
+            let got = crate::config::hex(&hasher.finalize());
             if got != *expected {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(anyhow!("{name}: checksum mismatch"));
@@ -611,7 +611,7 @@ fn cache_key(path: &Path) -> Option<String> {
     h.update(path.to_string_lossy().as_bytes());
     h.update(m.len().to_le_bytes());
     h.update(mtime.to_le_bytes());
-    Some(format!("{:x}", h.finalize())[..24].to_string())
+    Some(crate::config::hex(&h.finalize())[..24].to_string())
 }
 
 #[cfg(test)]
