@@ -1,7 +1,6 @@
-//! The GPU side of a native show: its meshes, one pipeline with depth, and
-//! a pass that draws the show's frame into the scene target (HDR,
-//! `SCENE_FORMAT`) before the scene pass, which then layers the dancer,
-//! accent and transitions on top as for any scene.
+//! Opaque depth pre-pass, colour, then additive light. A wet stage
+//! replays the reflected part of the list through a mirrored camera
+//! before shading the floor and the real objects.
 
 use std::path::Path;
 
@@ -10,6 +9,7 @@ use anyhow::{Result, anyhow};
 use super::mesh::{MeshData, V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
 use super::show::{Draw, Frame, GLOBALS, MAX_DRAWS, Pal, Show};
+use super::stage::{Beam, Glow, MAX_BEAMS, MAX_GLOWS};
 use crate::link::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
 use crate::showparams::Tweak;
@@ -32,6 +32,22 @@ struct FrameU {
     view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
     g: [[f32; 4]; GLOBALS],
+    // Appended so existing shaders still see their original prefix.
+    ground: [f32; 4],
+}
+
+impl FrameU {
+    /// Reflect the view, leaving the show's transforms, shader displacement,
+    /// normals and lights in the same world. This reverses winding.
+    fn mirrored(mut self, y: f32) -> Self {
+        self.cam[1] = 2.0 * y - self.cam[1];
+        for row in 0..4 {
+            let up = self.view_proj[1][row];
+            self.view_proj[3][row] += 2.0 * y * up;
+            self.view_proj[1][row] = -up;
+        }
+        self
+    }
 }
 
 #[repr(C)]
@@ -95,6 +111,202 @@ fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
         .collect()
 }
 
+/// Keep the existing mesh pipeline layout for every show. Only the
+/// billboard passes need the second bind group.
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    vs: &str,
+    fs: Option<&str>,
+    kind: Kind,
+) -> wgpu::RenderPipeline {
+    let mesh = matches!(kind, Kind::Depth | Kind::Opaque | Kind::Mirror | Kind::Add);
+    let vb = [Some(wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+    })];
+    let additive = matches!(kind, Kind::Add | Kind::Batch);
+    let blend = if additive {
+        Some(wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        })
+    } else if matches!(kind, Kind::Ground) {
+        Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
+    } else {
+        None
+    };
+    let targets = [Some(wgpu::ColorTargetState {
+        format: SCENE_FORMAT,
+        blend,
+        write_mask: if additive || matches!(kind, Kind::Ground) { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::ALL },
+    })];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs.unwrap_or("native3d depth")),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: Default::default(),
+            buffers: if mesh { &vb } else { &[] },
+        },
+        primitive: wgpu::PrimitiveState {
+            front_face: if matches!(kind, Kind::Mirror) { wgpu::FrontFace::Ccw } else { wgpu::FrontFace::Cw },
+            cull_mode: if mesh && !additive { Some(wgpu::Face::Back) } else { None },
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(matches!(kind, Kind::Depth | Kind::Mirror | Kind::Ground)),
+            depth_compare: Some(if matches!(kind, Kind::Depth) {
+                wgpu::CompareFunction::Less
+            } else {
+                wgpu::CompareFunction::LessEqual
+            }),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: fs.map(|entry| wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &targets,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Depth,
+    Opaque,
+    Add,
+    Mirror,
+    Batch,
+    Ground,
+}
+
+fn frame_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, frame: &wgpu::Buffer, draws: &wgpu::Buffer) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("native3d"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: draws,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64),
+                }),
+            },
+        ],
+    })
+}
+
+/// Created only for shows using a floor or billboards. Both views index
+/// the same instance buffers, even at full capacity.
+struct Effects {
+    beams: wgpu::Buffer,
+    glows: wgpu::Buffer,
+    instances: wgpu::BindGroup,
+    reflected: wgpu::Buffer,
+    reflected_bg: wgpu::BindGroup,
+    mirror: wgpu::RenderPipeline,
+    beam: wgpu::RenderPipeline,
+    glow: wgpu::RenderPipeline,
+    ground: wgpu::RenderPipeline,
+}
+
+impl Effects {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, show: &wgpu::ShaderModule) -> Self {
+        let buffer = |label: &str, size: usize, usage: wgpu::BufferUsages| device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: size as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let beams = buffer("native3d beams", MAX_BEAMS * std::mem::size_of::<Beam>(), wgpu::BufferUsages::STORAGE);
+        let glows = buffer("native3d glows", MAX_GLOWS * std::mem::size_of::<Glow>(), wgpu::BufferUsages::STORAGE);
+        let reflected = buffer("native3d reflected", std::mem::size_of::<FrameU>(), wgpu::BufferUsages::UNIFORM);
+        let reflected_bg = frame_group(device, layout, &reflected, draws);
+        let entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("native3d instances"),
+            entries: &[entry(0), entry(1)],
+        });
+        let instances = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("native3d instances"),
+            layout: &batch,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: beams.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: glows.as_entire_binding() },
+            ],
+        });
+        let mesh_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("native3d mirror"),
+            bind_group_layouts: &[Some(layout)],
+            immediate_size: 0,
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("native3d billboards"),
+            bind_group_layouts: &[Some(layout), Some(&batch)],
+            immediate_size: 0,
+        });
+        let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("native3d effects"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/native3d/effects.wgsl").into()),
+        });
+        Self {
+            beams, glows, instances, reflected, reflected_bg,
+            mirror: pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror),
+            beam: pipeline(device, &pl, &sm, "vs_beam", Some("fs_beam"), Kind::Batch),
+            glow: pipeline(device, &pl, &sm, "vs_glow", Some("fs_glow"), Kind::Batch),
+            ground: pipeline(device, &mesh_pl, &sm, "vs_ground", Some("fs_ground"), Kind::Ground),
+        }
+    }
+
+    fn upload(&self, queue: &wgpu::Queue, f: &Frame, fu: FrameU) {
+        if let Some(floor) = f.floor {
+            queue.write_buffer(&self.reflected, 0, bytemuck::bytes_of(&fu.mirrored(floor.y)));
+        }
+        if !f.beams.is_empty() {
+            queue.write_buffer(&self.beams, 0, bytemuck::cast_slice(&f.beams));
+        }
+        if !f.glows.is_empty() {
+            queue.write_buffer(&self.glows, 0, bytemuck::cast_slice(&f.glows));
+        }
+    }
+
+    fn batches(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, beams: usize, glows: usize) {
+        for (pipe, n) in [(&self.beam, beams), (&self.glow, glows)] {
+            if n > 0 {
+                pass.set_pipeline(pipe);
+                pass.set_bind_group(0, bg, &[0]);
+                pass.set_bind_group(1, &self.instances, &[]);
+                pass.draw(0..6, 0..n as u32);
+            }
+        }
+    }
+}
+
 pub struct Native {
     pub name: String,
     show: Box<dyn Show>,
@@ -103,6 +315,10 @@ pub struct Native {
     peak: SpecPeak,
     frame: Frame,
     pre: wgpu::RenderPipeline,
+    sm: wgpu::ShaderModule,
+    layout: wgpu::BindGroupLayout,
+    // Pipeline errors during a live cut must not panic or retry every frame.
+    effects: Option<Result<Effects>>,
     pipe: wgpu::RenderPipeline,
     add: wgpu::RenderPipeline,
     frame_buf: wgpu::Buffer,
@@ -168,21 +384,7 @@ impl Native {
                 },
             ],
         });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("native3d"),
-            layout: &bgl,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame_buf.as_entire_binding() },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &draw_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64),
-                    }),
-                },
-            ],
-        });
+        let bg = frame_group(device, &bgl, &frame_buf, &draw_buf);
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native3d"),
             bind_group_layouts: &[Some(&bgl)],
@@ -193,111 +395,10 @@ impl Native {
             label: path.to_str(),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
-        // A depth-only pre-pass, then the lit pass shading only what's
-        // visible: the floor, walls and portal frames overlap, and every
-        // hidden fragment ran the whole line-light loop.
-        let vb_layout = [Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
-        })];
-        let prim = wgpu::PrimitiveState {
-            // Outward faces are clockwise through the left-handed camera.
-            front_face: wgpu::FrontFace::Cw,
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
-        };
-        let pre = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native3d depth"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState {
-                module: &sm,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &vb_layout,
-            },
-            primitive: prim,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
-        let add = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native3d add"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState {
-                module: &sm,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &vb_layout,
-            },
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..prim },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &sm,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: SCENE_FORMAT,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent::REPLACE,
-                    }),
-                    write_mask: wgpu::ColorWrites::COLOR,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("native3d"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState {
-                module: &sm,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &vb_layout,
-            },
-            primitive: prim,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &sm,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: SCENE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // Hidden fragments otherwise run the whole line-light loop.
+        let pre = pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth);
+        let pipe = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque);
+        let add = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Add);
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
@@ -309,6 +410,9 @@ impl Native {
             drops: Drops::default(),
             peak: SpecPeak::default(),
             frame: Frame::default(),
+            sm,
+            layout: bgl,
+            effects: None,
             pre,
             pipe,
             add,
@@ -367,6 +471,7 @@ impl Native {
         self.drops.tick(&feed, dt);
         self.peak.tick(&feed, dt);
         self.rx.tick(&feed, &self.drops, &self.peak, dt);
+        self.frame.begin();
         self.frame.aspect = w as f32 / h.max(1) as f32;
         self.show.frame(&self.rx, pal, dt, &mut self.frame);
         if let Some(m) = self.show.new_meshes() {
@@ -392,8 +497,28 @@ impl Native {
             view_proj: view_proj(c.pos, c.look, c.fov, w as f32 / h.max(1) as f32),
             cam: [c.pos[0], c.pos[1], c.pos[2], u.time],
             g: self.frame.g,
+            ground: self.frame.floor.map_or([0.0, 1.0, 0.0, self.rx.flow], |m| [m.y, m.fog, m.gain, self.rx.flow]),
         };
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&fu));
+        if self.frame.floor.is_some() || !self.frame.beams.is_empty() || !self.frame.glows.is_empty() {
+            let effects = self.effects.get_or_insert_with(|| {
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let fx = Effects::new(device, &self.layout, &self.draw_buf, &self.sm);
+                if let Some(e) = pollster::block_on(scope.pop()) {
+                    let err = anyhow!("native3d {} (effects.wgsl): {e}", self.name);
+                    eprintln!("{err}");
+                    return Err(err);
+                }
+                Ok(fx)
+            });
+            if let Ok(fx) = effects {
+                fx.upload(queue, &self.frame, fu);
+            }
+        }
+        if self.frame.draws.len() > MAX_DRAWS {
+            static WARN: std::sync::Once = std::sync::Once::new();
+            WARN.call_once(|| eprintln!("native3d: more than {MAX_DRAWS} draws, dropping excess"));
+        }
         let draws = &self.frame.draws[..self.frame.draws.len().min(MAX_DRAWS)];
         let mut bytes = vec![0u8; self.stride as usize * draws.len()];
         for (i, d) in draws.iter().enumerate() {
@@ -418,7 +543,7 @@ impl Native {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pre);
-            self.draw_all(&mut pass, draws, false);
+            self.draw_all(&mut pass, &self.bg, draws, false);
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native3d"),
@@ -435,22 +560,41 @@ impl Native {
             }),
             ..Default::default()
         });
+        // Real opaque depth already masks the reflection. Reflected solids
+        // write depth for their own light, then the ground seals the floor
+        // so the real additive pass cannot shine through it from below.
+        if let (Some(Ok(fx)), Some(m)) = (&self.effects, self.frame.floor) {
+            let reflected = &draws[..m.draws.min(draws.len())];
+            if !reflected.is_empty() {
+                pass.set_pipeline(&fx.mirror);
+                self.draw_all(&mut pass, &fx.reflected_bg, reflected, false);
+                pass.set_pipeline(&self.add);
+                self.draw_all(&mut pass, &fx.reflected_bg, reflected, true);
+            }
+            fx.batches(&mut pass, &fx.reflected_bg, m.beams, m.glows);
+            pass.set_pipeline(&fx.ground);
+            pass.set_bind_group(0, &self.bg, &[0]);
+            pass.draw(0..6, 0..1);
+        }
         pass.set_pipeline(&self.pipe);
-        self.draw_all(&mut pass, draws, false);
+        self.draw_all(&mut pass, &self.bg, draws, false);
         if draws.iter().any(|d| d.add) {
             pass.set_pipeline(&self.add);
-            self.draw_all(&mut pass, draws, true);
+            self.draw_all(&mut pass, &self.bg, draws, true);
+        }
+        if let Some(Ok(fx)) = &self.effects {
+            fx.batches(&mut pass, &self.bg, self.frame.beams.len(), self.frame.glows.len());
         }
     }
 
     /// The draws whose `add` is `add`, each with its own uniform slot.
-    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw], add: bool) {
+    fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, draws: &[Draw], add: bool) {
         for (i, d) in draws.iter().enumerate() {
             if d.add != add {
                 continue;
             }
             let Some(m) = self.meshes.get(d.mesh) else { continue };
-            pass.set_bind_group(0, &self.bg, &[(i as u64 * self.stride) as u32]);
+            pass.set_bind_group(0, bg, &[(i as u64 * self.stride) as u32]);
             pass.set_vertex_buffer(0, m.vb.slice(..));
             pass.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..m.n, 0, 0..1);
@@ -464,6 +608,23 @@ mod tests {
 
     fn apply(m: &[[f32; 4]; 4], p: V3) -> [f32; 4] {
         std::array::from_fn(|r| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r])
+    }
+
+    #[test]
+    fn reflected_view_matches_geometry_mirrored_about_a_raised_floor() {
+        let f = FrameU {
+            view_proj: view_proj([3.0, 9.0, -6.0], [0.0, 2.0, 0.0], 52.0, 1.6),
+            cam: [3.0, 9.0, -6.0, 1.0],
+            g: [[0.0; 4]; GLOBALS],
+            ground: [0.0; 4],
+        };
+        let reflected = f.mirrored(2.0);
+        assert_eq!(reflected.cam, [3.0, -5.0, -6.0, 1.0]);
+        for h in [2.0, 6.0] {
+            let a = apply(&reflected.view_proj, [1.0, h, 3.0]);
+            let b = apply(&f.view_proj, [1.0, 4.0 - h, 3.0]);
+            assert!((0..4).all(|i| (a[i] - b[i]).abs() < 1e-5));
+        }
     }
 
     #[test]

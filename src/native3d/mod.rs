@@ -2,6 +2,7 @@
 //! renderer instead of the Unity engine. A spike; see
 //! docs/design/native-3d-spike.md.
 
+pub mod basscore;
 pub mod bulb_grid;
 pub mod chains;
 pub mod chrome_helix;
@@ -20,6 +21,8 @@ pub mod neon_wall;
 pub mod pass;
 pub mod rx;
 pub mod show;
+pub mod spectrum;
+pub mod stage;
 pub mod xf;
 
 pub use pass::{Native, header_native};

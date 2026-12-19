@@ -529,6 +529,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   favourites, finishes, show controls and remote names over to the port.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
+- **Native stage shows** (spectrum_3d, basscore_3d) use `Frame::beam`
+  for cheap billboard segments (4096) and can use `Frame::glow` for soft
+  sprites (8192). `Frame::mirror_floor(y, fog, gain)` reflects only draws,
+  beams and glows submitted **before** the call. Submit haze afterwards.
+  The reflected camera reuses the geometry and instance buffers. The
+  renderer embeds `effects.wgsl`, so rebuild after editing that shader.
+  Use `rx.kick_onset` to launch an event and `rx.kick` for eased shape.
 - **Native lighting rigs** (moving_heads_3d, mirror_cubes_3d; also
   glass_orb_3d, neon_shapes_3d, and the 2D light_cage and heartbeat; the
   owner asked for these "not using unity", after VDJ Toolkit 5). The
