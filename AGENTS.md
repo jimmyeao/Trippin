@@ -24,7 +24,12 @@ and strobes detected drum fills — a burst of onsets well above the section's
 per-beat onset-density baseline, capped at a bar. When the fill collapses the
 new section lands, so Auto can cut there even mid-bar (`director.rs`'s
 `update_fill`; cuts ride `cut_on_drops` and a 2-bar minimum scene length,
-fills never strobe on tunnel/flight scenes or in Manual mode). Phrases are
+fills never strobe on tunnel/flight scenes or in Manual mode). The
+drop's cut skips the 4-beat event gap but needs 2 beats since the last
+cut (`DROP_MIN_GAP_BEATS`): `bars_in_scene` counts bar lines crossed, so
+a breakdown cut at 31.8 and drums back at 32.3 made a quarter-second
+scene. A cut's white lift (`dir.flash`) is dropped when a show transition
+treats the cut, and on tunnel/flight scenes. Phrases are
 an absolute grid (`Director::phrase_at`, boundaries every `phrase_bars`
 bars), not a count since the last cut: it coasts through breakdowns with
 the beat, event cuts don't move it, and it re-anchors only on a drop after
@@ -56,7 +61,12 @@ Lost with no such peak it coasts (`LOST_HOLD_S`) rather than chase the
 luckiest offset. `TRIPPIN_FOLLOW_DEBUG=1` logs every evaluation. Recovery
 from a real DJ jump still takes the 20 s live window to refill; switching
 it off while locked must run
-`end_show` (the `Stopped if was_locked` arm).
+`end_show` (the `Stopped if was_locked` arm). A seek *while* locked (over
+4 s) rebuilds the show state with `state_at` like a fresh lock (the cues
+between are skipped, so a skipped blackout/strobe end stuck on), and a
+live lock counts as a show (`in_show` in the render loop: `player` or
+`was_locked`), or the show's transitions, accents and echo applied only
+when the file played in the editor.
 Random picks skip the last few scenes (`Director::recent`, half the pool,
 max 8), or a small Style pool repeats the same scenes. Timeline follow-live
 (`TimelineState::autosync`) is opt-in: on by default, a loaded timeline
@@ -1129,7 +1139,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   fit (rms <= 2.5% of a beat) sets the tempo (blended by beat count); the
   live phase **slews** onto it (`slew`, `SLEW_S`, 40-200% speed, never
   backwards) — never jump the beat count, a jump re-labels bars and
-  restarts phrases. Guards, each from a failure on a real recording: a fit
+  restarts phrases. That includes a new tempo: it once snapped forward to
+  the next beat (a -0.02 beat correction became +0.98; Codex's review
+  found it), and on two crossfaded test mixes the slew put 87-94% of bars
+  on the downbeat against 78-83%. Guards, each from a failure on a real recording: a fit
   at 2x/0.5x the locked tempo is read at the live level (the model flips
   levels in builds); a different tempo, a >1% step, or (locked) a >1/4-beat
   phase correction needs two windows to agree, a >0.4-beat flip three

@@ -1518,6 +1518,18 @@ fn render_loop(
                                 new_fired = p;
                                 locked_state = Some(doc.state_at(p));
                             }
+                        } else if matcher.locked {
+                            // A seek while locked (the DJ jumped to the second
+                            // drop): the cues between are skipped, so rebuild
+                            // the state there as on a fresh lock, or the old
+                            // scene stays up and a skipped blackout/strobe end
+                            // leaves it on.
+                            if let Some(p) = live_pos {
+                                if new_fired != f64::MIN && (p - new_fired).abs() > 4.0 {
+                                    new_fired = p;
+                                    locked_state = Some(doc.state_at(p));
+                                }
+                            }
                         }
                         was_locked = matcher.locked;
                         if let Some(p) = live_pos {
@@ -1863,7 +1875,10 @@ fn render_loop(
         // Accent layer: decided on each cut; fades out in breakdowns, and
         // is off in Manual and with the setting off. Timeline shows have
         // their own switch (`accent_shows`) and roll on each scene change.
-        let in_show = player.is_some();
+        // A show owns the rig while its file plays *or* follow-live holds a
+        // lock on it (no player then): its transitions, accents and echo
+        // must apply live as they do in the editor.
+        let in_show = player.is_some() || was_locked;
         // A show's transition style moves its scene changes.
         if dir.scene != trans_scene {
             if (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
@@ -1873,6 +1888,10 @@ fn render_loop(
                     t => {
                         if let Some((kind, beats)) = t.render() {
                             r.start_transition(kind, beats * beat_s);
+                            // The cut's own white lift would open the dissolve
+                            // or wipe with a flash: the transition is the
+                            // change's treatment.
+                            dir.flash = 0.0;
                         }
                     }
                 }
@@ -2159,7 +2178,12 @@ fn render_loop(
             hue: dir.hue,
             seed: dir.seed,
             // The cut flash is a full-frame white: off in safe mode.
-            flash: if s.photo_safe { 0.0 } else { dir.flash },
+            // No cut flash on tunnels and flights (AGENTS §2: reads as jerky).
+            flash: if s.photo_safe || crate::ai::scene_meta(r.scene_name(dir.scene)).flight {
+                0.0
+            } else {
+                dir.flash
+            },
             flow: flow as f32,
             master: master * strobe_gate,
             fx: {
