@@ -88,3 +88,49 @@ Eclipse and Radar are unchanged. The figures below come from projection calculat
 - **Tesseract** targets 1.3× magnification, widening the lens only where a projected corner would clip at full pulse. The lens fit is independent of the current kick. Check the top and bottom corners through a loud fold and confirm the cage still pumps.
 
 Added Rust tests for Pillars' diagonal cut-in, Chladni's delayed kick peak, Prism's spread and framing through the six morphs, and Tesseract's kick with a steady lens. Compare sunset at 960 × 540 on the same track at 9 s and 20 s, then watch a full orbit and a drop.
+
+## Round 5
+
+The seven new shows replace their Unity entries in `src/config.rs`, the scene catalog and the tags. Each has a Rust module in `src/native3d/`, registration in `mod.rs` and `show.rs`, and a native stub in `shaders/scenes/`. Removed the seven Unity stubs and thumbnails. Native thumbnails await renders. The Unity engine sources are unchanged.
+
+### Renderer
+
+- In `show.rs` and `pass.rs`, the existing 20 shows retain the default `Geometry::Mesh` path. `Frame::up` resets to world Y each frame. Crystals supplies a rolled up vector.
+- `Geometry::Instanced` packs up to 8,192 draws as a second vertex stream. Locations 3–5 hold model rows, 6–8 normal rows and 9–10 the material parameters. The mirrored prefix and remaining draws are grouped separately. Each mesh and blend group gets one indexed draw per pass, with the same instance ranges in depth and colour. An overflow warning names the show, count and limit.
+- `Geometry::Strips` and `Frame::strips(vertices, instances, p, add)` generate triangles from vertex and instance indices without a mesh buffer. Fibres submits 985,600 strand vertices and four for the backdrop.
+- `gear.rs` and `gear.wgsl` share untextured GGX materials, four local lights, broad environment highlights, LED lenses, haze and wet reflections. The installation scripts specify metres. The rig, lights, ranges and camera scale together to 10 cm units after the horizontal beam fade. No depth of field. `stage.rs` shares the camera cuts and beam fade, and `stage.wgsl` adds Lightstorm's floor pools.
+
+### Shows
+
+| Show | Port and differences from Unity | Check on a real track |
+| --- | --- | --- |
+| Murmuration | 1,500 glow sprites follow the figure eight. Four kick waves fold the wings. Gradient noise approximates Perlin, with a wider orbit and compression at the outer limits. | Watch the fold travel across the flock and check the nearest wing at maximum spread. |
+| Crystals | 600 instanced chrome bipyramids, 2,048 motes, roll and delayed kick displacement. Deterministic seeds and a simpler sky combine the nebula and sun in one plane. The longest tips clear the camera and the stones shrink before recycling. | Watch the near edge through a kick and a wrap. Check the sun behind the facets and the four-bar bloom. |
+| Fibres | All 320 × 220 roots, four gusts, four kick ripples and spectrum tips. Three curved spans replace six, with the tip in the same strip. Gusts cross sooner so the slots can be reused. | Check for lines joining tips, shimmer and gaps in the closest shot. Time this one especially. |
+| Kinetic | 324 winches, paying cables, five figures and kick rings. The spectrum history uses 50 ms per row. Balls use a lighter 12 × 8 mesh. | Follow a crest through the rows. Check that the ceiling and winches stay fixed and the cables meet the balls. |
+| Pixel Bars | 32 tilting bars, five patterns, eight twin blinders and a fixed truss. One batch of 768 lens quads carries neighbouring levels for spill. | Check the VU peaks, moving chase and palette handover, then the hinges and the blinders on a drop. |
+| Mirrors | 144 tilting panels, four figures and two moving spots. The reflected rays blend between sources near ties and end at 8 m. The camera stays behind the lights. | Check the glints against the moving pools, watch for rows flipping at the crossover and inspect the panel corners against the board. |
+| Lightstorm | 48 fixtures, six formations, paired shafts and cores, 30 floor pools and three haze layers. Uses the shared beam smoke, a 14–5 m horizontal fade and a setback orbit. | Watch all six one-beat changes. Check saturation, the nearest shafts and the fade to black beyond the puddles. |
+
+### Verification
+
+Static checks covered the 27 native registrations, all seven replacement records and all 41 control definitions. Rustfmt parsed the edited Rust. Added CPU tests in `batch_tests.rs` and `pass.rs` for cut-ins, beat wrap, counts, clearance, fixed supports, morph timing, instance ranges and roll. Builds, tests, shader validation, renders and timings still need the owner's machine.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap murmuration_3d,crystals_3d,fibres_3d,kinetic_3d,pixelbars_3d,mirrors_3d,lightstorm_3d --snap-size 960x540 --palette sunset --snap-bench 120
+```
+
+Compare the previous 20 native shows with the merged Round 4 baseline. Target about 0.5 ms per new show at 960 × 540 and 1.3 ms at 1080p on the 5070 Ti. Review at least 160 beats including a breakdown and drop, and try the closest zoom on each shot.
+
+## Round 6
+
+Crystals, Kinetic and Pixel Bars retain their Round 5 settings and shaders. The new beam fade defaults off. Only Lightstorm enables it.
+
+- **Murmuration** spreads the wings, keeps the turn around broadside and tracks part of the figure eight with a fixed 44.5° lens. The original camera clearance and near-wing compression stay in place. A 16:9 projection estimate across 128 cut-ins put the central 98% of the flock at a median 75% of frame width with bass at 0.5 and kick at 0.32. Check the visible span in sunset, the contraction on the kick and the outer wing on a drop.
+- **Mirrors** darkens the room and removes the constant glow across each spot. Two small moving footprints light the wall, with sharper glints where the tilted glass catches a source. The eased kick fans the tiles, opens both irises and shifts the pools in opposite directions by up to two rows. The direct footprints alone averaged about 7 of 144 tiles above 0.25 emission at rest and 15 at full kick in a white-palette calculation. Check dark gaps and glints across all four figures, including the spot crossover.
+- **Lightstorm** keeps the eye at least 48 m from the centre and eases the floor intercepts into a 35 m radius. The stretched pools stay clear of the lens. `Frame::beam_depth` in `show.rs` and `pass.rs` gives `effects.wgsl` an optional fade in both views. Shafts fade in over 11–23 m of camera depth at the centre and 25–40 m at the edges, in addition to the horizontal fade. Recheck 20 s, the closest zoom and wide cones during drops.
+- **Fibres** keeps the slow gusts and radial ripples. Four independent fronts in `fibres.rs` and `fibres.wgsl` launch on every kick onset, catch the eased peak over 100 ms and roll diagonally from front to back in under half a second. Check the sideways bend and recovery between kicks from the low and side shots.
+
+Added CPU regression tests in `batch_tests.rs` for framing, tile emission and movement, beam bounds and successive gusts. Rustfmt parsed the edits. The estimates above still need render verification. Run the tests and shader checks, then compare 1080p timings and real-track kick correlation with Round 5, particularly Mirrors (0.07) and Fibres (0.00).

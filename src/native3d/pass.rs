@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use super::mesh::{MeshData, V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
-use super::show::{Draw, Frame, GLOBALS, MAX_DRAWS, Pal, Show};
+use super::show::{Draw, Frame, GLOBALS, Geometry, MAX_DRAWS, MAX_INSTANCES, Pal, Show};
 use super::stage::{Beam, Glow, MAX_BEAMS, MAX_GLOWS};
 use crate::link::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
@@ -34,6 +34,7 @@ struct FrameU {
     g: [[f32; 4]; GLOBALS],
     // Appended so existing shaders still see their original prefix.
     ground: [f32; 4],
+    beam_depth: [f32; 4],
 }
 
 impl FrameU {
@@ -67,11 +68,34 @@ struct GpuMesh {
     n: u32,
 }
 
+// Each mesh has one shader, with material parameters per instance.
+// Keep the mirror prefix intact so either view can use the same upload.
+fn group_instances(frame: &mut Frame) {
+    let split = frame.floor.map_or(0, |m| m.draws.min(frame.draws.len()));
+    let (mirror, rest) = frame.draws.split_at_mut(split);
+    for part in [mirror, rest] {
+        part.sort_unstable_by_key(|d| (d.add, d.mesh));
+    }
+}
+
+fn batches(draws: &[Draw], add: bool) -> impl Iterator<Item = (usize, std::ops::Range<u32>)> + '_ {
+    let mut first = 0;
+    draws.chunk_by(|a, b| a.mesh == b.mesh && a.add == b.add).filter_map(move |batch| {
+        let range = first..first + batch.len() as u32;
+        first = range.end;
+        (batch[0].add == add).then_some((batch[0].mesh, range))
+    })
+}
+
 /// Left-handed look-at (Unity's: y up, +z forward) times a perspective
 /// projection onto wgpu's clip space (depth 0..1). Column-major.
 pub fn view_proj(pos: V3, look: V3, fov_deg: f32, aspect: f32) -> [[f32; 4]; 4] {
+    view_proj_up(pos, look, [0.0, 1.0, 0.0], fov_deg, aspect)
+}
+
+fn view_proj_up(pos: V3, look: V3, up: V3, fov_deg: f32, aspect: f32) -> [[f32; 4]; 4] {
     let f = norm(sub(look, pos));
-    let r = norm(cross([0.0, 1.0, 0.0], f));
+    let r = norm(cross(up, f));
     let u = cross(f, r);
     let t = 1.0 / (fov_deg.to_radians() * 0.5).tan();
     let (sx, sy) = (t / aspect, t);
@@ -120,13 +144,20 @@ fn pipeline(
     vs: &str,
     fs: Option<&str>,
     kind: Kind,
+    geometry: Geometry,
 ) -> wgpu::RenderPipeline {
     let mesh = matches!(kind, Kind::Depth | Kind::Opaque | Kind::Mirror | Kind::Add);
     let vb = [Some(wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+    }), Some(wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<DrawU>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
+            6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4],
     })];
+    let slots = if !mesh || geometry == Geometry::Strips { 0 } else if geometry == Geometry::Instanced { 2 } else { 1 };
     let additive = matches!(kind, Kind::Add | Kind::Batch);
     let blend = if additive {
         Some(wgpu::BlendState {
@@ -154,9 +185,10 @@ fn pipeline(
             module: shader,
             entry_point: Some(vs),
             compilation_options: Default::default(),
-            buffers: if mesh { &vb } else { &[] },
+            buffers: &vb[..slots],
         },
         primitive: wgpu::PrimitiveState {
+            topology: if geometry == Geometry::Strips { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
             front_face: if matches!(kind, Kind::Mirror) { wgpu::FrontFace::Ccw } else { wgpu::FrontFace::Cw },
             cull_mode: if mesh && !additive { Some(wgpu::Face::Back) } else { None },
             ..Default::default()
@@ -227,7 +259,7 @@ struct Effects {
 }
 
 impl Effects {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, show: &wgpu::ShaderModule) -> Self {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, show: &wgpu::ShaderModule, geometry: Geometry) -> Self {
         let buffer = |label: &str, size: usize, usage: wgpu::BufferUsages| device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: size as u64,
@@ -276,10 +308,10 @@ impl Effects {
         });
         Self {
             beams, glows, instances, reflected, reflected_bg,
-            mirror: pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror),
-            beam: pipeline(device, &pl, &sm, "vs_beam", Some("fs_beam"), Kind::Batch),
-            glow: pipeline(device, &pl, &sm, "vs_glow", Some("fs_glow"), Kind::Batch),
-            ground: pipeline(device, &mesh_pl, &sm, "vs_ground", Some("fs_ground"), Kind::Ground),
+            mirror: pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror, geometry),
+            beam: pipeline(device, &pl, &sm, "vs_beam", Some("fs_beam"), Kind::Batch, Geometry::Mesh),
+            glow: pipeline(device, &pl, &sm, "vs_glow", Some("fs_glow"), Kind::Batch, Geometry::Mesh),
+            ground: pipeline(device, &mesh_pl, &sm, "vs_ground", Some("fs_ground"), Kind::Ground, Geometry::Mesh),
         }
     }
 
@@ -310,6 +342,8 @@ impl Effects {
 pub struct Native {
     pub name: String,
     show: Box<dyn Show>,
+    geometry: Geometry,
+    capacity: usize,
     rx: Rx,
     drops: Drops,
     peak: SpecPeak,
@@ -344,8 +378,15 @@ impl Native {
             .validate(&module)
             .map_err(|e| anyhow!(e.emit_to_string(&src)))?;
 
-        let stride = (std::mem::size_of::<DrawU>() as u64)
-            .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment as u64);
+        let geometry = show.geometry();
+        let size = std::mem::size_of::<DrawU>() as u64;
+        let (stride, capacity, usage) = if geometry == Geometry::Instanced {
+            // Binding 1 stays at offset zero for the common effects layout.
+            (size, MAX_INSTANCES, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::VERTEX)
+        } else {
+            (size.next_multiple_of(device.limits().min_uniform_buffer_offset_alignment as u64),
+                MAX_DRAWS, wgpu::BufferUsages::UNIFORM)
+        };
         let frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("native3d frame"),
             size: std::mem::size_of::<FrameU>() as u64,
@@ -354,8 +395,8 @@ impl Native {
         });
         let draw_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("native3d draws"),
-            size: stride * MAX_DRAWS as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            size: stride * capacity as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -396,15 +437,17 @@ impl Native {
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
         // Hidden fragments otherwise run the whole line-light loop.
-        let pre = pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth);
-        let pipe = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque);
-        let add = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Add);
+        let pre = pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth, geometry);
+        let pipe = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry);
+        let add = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Add, geometry);
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
         let meshes = upload(device, show.build());
         Ok(Self {
             name: name.to_string(),
+            geometry,
+            capacity,
             show,
             rx: Rx::default(),
             drops: Drops::default(),
@@ -494,16 +537,21 @@ impl Native {
 
         let c = self.frame.cam;
         let fu = FrameU {
-            view_proj: view_proj(c.pos, c.look, c.fov, w as f32 / h.max(1) as f32),
+            view_proj: if self.frame.up == [0.0, 1.0, 0.0] {
+                view_proj(c.pos, c.look, c.fov, self.frame.aspect)
+            } else {
+                view_proj_up(c.pos, c.look, self.frame.up, c.fov, self.frame.aspect)
+            },
             cam: [c.pos[0], c.pos[1], c.pos[2], u.time],
             g: self.frame.g,
             ground: self.frame.floor.map_or([0.0, 1.0, 0.0, self.rx.flow], |m| [m.y, m.fog, m.gain, self.rx.flow]),
+            beam_depth: self.frame.beam_depth,
         };
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&fu));
         if self.frame.floor.is_some() || !self.frame.beams.is_empty() || !self.frame.glows.is_empty() {
             let effects = self.effects.get_or_insert_with(|| {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let fx = Effects::new(device, &self.layout, &self.draw_buf, &self.sm);
+                let fx = Effects::new(device, &self.layout, &self.draw_buf, &self.sm, self.geometry);
                 if let Some(e) = pollster::block_on(scope.pop()) {
                     let err = anyhow!("native3d {} (effects.wgsl): {e}", self.name);
                     eprintln!("{err}");
@@ -515,11 +563,16 @@ impl Native {
                 fx.upload(queue, &self.frame, fu);
             }
         }
-        if self.frame.draws.len() > MAX_DRAWS {
+        if self.frame.draws.len() > self.capacity {
             static WARN: std::sync::Once = std::sync::Once::new();
-            WARN.call_once(|| eprintln!("native3d: more than {MAX_DRAWS} draws, dropping excess"));
+            WARN.call_once(|| eprintln!("native3d {}: {} draws exceed capacity {}, dropping excess",
+                self.name, self.frame.draws.len(), self.capacity));
         }
-        let draws = &self.frame.draws[..self.frame.draws.len().min(MAX_DRAWS)];
+        self.frame.draws.truncate(self.capacity);
+        if self.geometry == Geometry::Instanced {
+            group_instances(&mut self.frame);
+        }
+        let draws = &self.frame.draws[..];
         let mut bytes = vec![0u8; self.stride as usize * draws.len()];
         for (i, d) in draws.iter().enumerate() {
             let du = DrawU { m: d.xf.rows(), n: d.xf.normal_rows(), p: d.p, e: d.e };
@@ -587,14 +640,30 @@ impl Native {
         }
     }
 
-    /// The draws whose `add` is `add`, each with its own uniform slot.
+    /// Both solid passes consume the same ranges in the packed upload.
     fn draw_all(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, draws: &[Draw], add: bool) {
+        if self.geometry == Geometry::Instanced {
+            pass.set_bind_group(0, bg, &[0]);
+            pass.set_vertex_buffer(1, self.draw_buf.slice(..));
+            for (mesh, range) in batches(draws, add) {
+                let Some(m) = self.meshes.get(mesh) else { continue };
+                pass.set_vertex_buffer(0, m.vb.slice(..));
+                pass.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.n, 0, range);
+            }
+            return;
+        }
         for (i, d) in draws.iter().enumerate() {
             if d.add != add {
                 continue;
             }
-            let Some(m) = self.meshes.get(d.mesh) else { continue };
             pass.set_bind_group(0, bg, &[(i as u64 * self.stride) as u32]);
+            if self.geometry == Geometry::Strips {
+                let (vertices, instances) = self.frame.strips[d.mesh];
+                pass.draw(0..vertices, 0..instances);
+                continue;
+            }
+            let Some(m) = self.meshes.get(d.mesh) else { continue };
             pass.set_vertex_buffer(0, m.vb.slice(..));
             pass.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..m.n, 0, 0..1);
@@ -611,12 +680,39 @@ mod tests {
     }
 
     #[test]
+    fn instance_ranges_share_the_mirrored_prefix() {
+        let mut f = Frame::default();
+        for mesh in [2, 1, 2, 1] {
+            f.draws.push(Draw::at(mesh, [0.0; 3], [0.0; 4]));
+        }
+        f.mirror_floor(0.0, 120.0, 0.3);
+        f.draws.push(Draw { add: true, ..Draw::at(0, [0.0; 3], [0.0; 4]) });
+        group_instances(&mut f);
+        let opaque: Vec<_> = batches(&f.draws, false).collect();
+        assert_eq!(opaque, [(1, 0..2), (2, 2..4)]);
+        let reflected = &f.draws[..f.floor.unwrap().draws];
+        assert_eq!(batches(reflected, false).collect::<Vec<_>>(), opaque);
+        assert_eq!(batches(&f.draws, true).collect::<Vec<_>>(), [(0, 4..5)]);
+    }
+
+    #[test]
+    fn roll_changes_the_axes_but_keeps_the_ray_through_the_centre() {
+        let m = view_proj_up([0.0; 3], [0.0,0.0,1.0], [1.0,0.0,0.0], 60.0, 1.0);
+        let ahead = apply(&m, [0.0,0.0,4.0]);
+        assert_eq!([ahead[0], ahead[1]], [0.0; 2]);
+        assert!(apply(&m, [1.0,0.0,4.0])[1] > 0.0);
+        assert!(apply(&m, [0.0,1.0,4.0])[0] < 0.0);
+        assert_eq!(std::mem::size_of::<DrawU>(), 8 * 16);
+    }
+
+    #[test]
     fn reflected_view_matches_geometry_mirrored_about_a_raised_floor() {
         let f = FrameU {
             view_proj: view_proj([3.0, 9.0, -6.0], [0.0, 2.0, 0.0], 52.0, 1.6),
             cam: [3.0, 9.0, -6.0, 1.0],
             g: [[0.0; 4]; GLOBALS],
             ground: [0.0; 4],
+            beam_depth: [0.0; 4],
         };
         let reflected = f.mirrored(2.0);
         assert_eq!(reflected.cam, [3.0, -5.0, -6.0, 1.0]);

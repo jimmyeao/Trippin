@@ -88,11 +88,15 @@ pub fn env(out: &mut Frame, rx: &Rx, pal: &Pal, mesh: usize, density: f32) {
 /// Use the closest point in plan view, including the middle of a tilted
 /// laser. The whole segment fades together as it approaches the lens.
 pub fn beam(out: &mut Frame, a: V3, b: V3, width: f32, colour: V3, intensity: f32, style: BeamStyle) {
-    let [x, _, z] = sub(out.cam.pos, a);
+    out.beam(a, b, width, colour, intensity * beam_fade(out.cam.pos, a, b), style);
+}
+
+pub fn beam_fade(eye: V3, a: V3, b: V3) -> f32 {
+    let [x, _, z] = sub(eye, a);
     let [dx, _, dz] = sub(b, a);
     let t = ((x * dx + z * dz) / (dx * dx + dz * dz).max(1e-8)).clamp(0.0, 1.0);
     let dist = (x - dx * t).hypot(z - dz * t);
-    out.beam(a, b, width, colour, intensity * smooth01((dist - 5.0) / 9.0), style);
+    smooth01((dist - 5.0) / 9.0)
 }
 
 /// Kit's orbit target. The camera clock already includes Speed.
@@ -113,6 +117,28 @@ impl BeatClock {
         let beat = self.0.map_or(beat_s, |last| beat_s + 4096.0 * ((last - beat_s) / 4096.0).round());
         self.0 = Some(beat);
         beat
+    }
+}
+
+/// Eight-bar camera cuts. Snap to the new rail before zoom, including
+/// the first frame after a show has been off air.
+#[derive(Default)]
+pub struct Shots {
+    rig: CamRig,
+    index: Option<usize>,
+}
+
+impl Shots {
+    pub fn camera(&mut self, beat: f32, dt: f32, zoom: f32, drift: f32,
+        pose: impl FnOnce(usize, f32) -> (V3, V3, f32)) -> Cam {
+        let index = (beat / 32.0).floor().rem_euclid(4.0) as usize % 4;
+        if self.index.replace(index) != Some(index) { self.rig.snap(); }
+        let sw = -(beat.rem_euclid(32.0) * TAU / 64.0).cos() * drift;
+        let (pos, look, closest) = pose(index, sw);
+        let (pos, look) = self.rig.step(pos, look, dt, 3.0);
+        let mut eye = add(look, mul(sub(pos, look), zoom.max(closest)));
+        eye[1] = eye[1].max(1.0);
+        Cam { pos: eye, look, fov: 52.0 }
     }
 }
 

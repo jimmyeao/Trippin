@@ -7,6 +7,7 @@ struct Frame {
     cam: vec4<f32>,
     g: array<vec4<f32>, 128>,
     ground: vec4<f32>, // floor y, fog distance, mirror gain, flow
+    beam_depth: vec4<f32>, // optional start/end at centre and edge
 };
 struct Beam {
     a: vec4<f32>, // start, width
@@ -87,7 +88,15 @@ fn fs_beam(i: Shaft) -> @location(0) vec4<f32> {
     let q = i.wp * 0.22 + vec3<f32>(0.0, -0.08, 0.05) * f.ground.w;
     let smoke = mix(1.0, smoothstep(0.25, 0.85, fbm(q)) * 1.6, i.shape.y);
     let along = (1.0 - smoothstep(min(i.shape.z, 0.9999), 1.0, i.uv.y)) * smoothstep(0.0, 0.02, i.uv.y);
-    let near_fade = smoothstep(1.5, 5.5, distance(f.cam.xyz, i.wp));
+    var near_fade = smoothstep(1.5, 5.5, distance(f.cam.xyz, i.wp));
+    if (f.beam_depth.y > 0.0) {
+        // The wide end of a cone can fill a corner even with its axis
+        // clear of the camera. Fade the actual fragments in both views.
+        let clip = f.view_proj * vec4<f32>(i.wp, 1.0);
+        let edge = max(abs(clip.x), abs(clip.y)) / max(clip.w, 0.001);
+        let limits = mix(f.beam_depth.xy, f.beam_depth.zw, smoothstep(0.65, 1.0, edge));
+        near_fade *= smoothstep(limits.x, limits.y, clip.w);
+    }
     let shaft = mix(1.0, 1.6 - i.uv.y, clamp(1.0 - hot * 2.0, 0.0, 1.0));
     let c = i.colour.rgb * (3.0 * core + halo) + core * hot;
     return vec4<f32>(c * shaft * smoke * along * near_fade * i.colour.w * ACES_MATCH, 0.0);

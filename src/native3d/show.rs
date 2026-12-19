@@ -10,6 +10,18 @@ use super::xf::Xf;
 pub const GLOBALS: usize = 128;
 /// Draws per frame (each gets a slot in the per-draw uniform buffer).
 pub const MAX_DRAWS: usize = 1024;
+pub const MAX_INSTANCES: usize = 8192;
+
+/// Vertex inputs for the show's vs_main. All three use the same Frame
+/// and replay exactly the same geometry for depth, colour and reflections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Geometry {
+    Mesh,
+    /// The eight vec4 rows of DrawU follow the mesh at locations 3..10.
+    Instanced,
+    /// No vertex buffers. Each draw names a strip size and instance count.
+    Strips,
+}
 
 /// Trippin's palette as the 8 colours the engine gets (`link::palette_colours`).
 #[derive(Clone, Debug)]
@@ -70,6 +82,11 @@ pub struct Frame {
     /// Width over height of the target (set before `Show::frame`).
     pub aspect: f32,
     pub cam: Cam,
+    pub up: V3,
+    /// Optional beam depth fade in camera space. Start/end at the
+    /// centre, then start/end at the frame edge. Zero keeps the Kit fade.
+    pub beam_depth: [f32; 4],
+    pub(super) strips: Vec<(u32, u32)>,
     pub g: [[f32; 4]; GLOBALS],
     pub draws: Vec<Draw>,
     pub(super) beams: Vec<Beam>,
@@ -81,6 +98,9 @@ impl Default for Frame {
     fn default() -> Self {
         Self {
             aspect: 16.0 / 9.0,
+            up: [0.0, 1.0, 0.0],
+            beam_depth: [0.0; 4],
+            strips: Vec::new(),
             cam: Cam { pos: [0.0, 1.0, -5.0], look: [0.0; 3], fov: 60.0 },
             g: [[0.0; 4]; GLOBALS],
             draws: Vec::new(),
@@ -93,10 +113,20 @@ impl Default for Frame {
 
 impl Frame {
     pub(super) fn begin(&mut self) {
+        self.up = [0.0, 1.0, 0.0];
+        self.beam_depth = [0.0; 4];
+        self.strips.clear();
         self.draws.clear();
         self.beams.clear();
         self.glows.clear();
         self.floor = None;
+    }
+
+    /// Geometry::Strips uses the mesh slot to index a generated draw.
+    pub fn strips(&mut self, vertices: u32, instances: u32, p: [f32; 4], add: bool) {
+        let id = self.strips.len();
+        self.strips.push((vertices, instances));
+        self.draws.push(Draw { add, ..Draw::at(id, [0.0; 3], p) });
     }
 
     /// BeamPool segment. Width in metres at a, colour at unit intensity.
@@ -140,6 +170,9 @@ impl Frame {
 }
 
 pub trait Show: Send {
+    fn geometry(&self) -> Geometry {
+        Geometry::Mesh
+    }
     /// The WGSL file in `shaders/native3d/` that draws it.
     fn shader(&self) -> &'static str;
     /// Its meshes, made once; `Draw::mesh` indexes this list.
@@ -177,6 +210,13 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "radar" => Some(Box::new(super::radar::Radar::default())),
         "tesseract" => Some(Box::new(super::tesseract::Tesseract::default())),
         "prism" => Some(Box::new(super::prism::Prism::default())),
+        "murmuration" => Some(Box::new(super::murmuration::Murmuration::default())),
+        "crystals" => Some(Box::new(super::crystals::Crystals::default())),
+        "fibres" => Some(Box::new(super::fibres::Fibres::default())),
+        "kinetic" => Some(Box::new(super::kinetic::Kinetic::default())),
+        "pixelbars" => Some(Box::new(super::pixelbars::PixelBars::default())),
+        "mirrors" => Some(Box::new(super::mirrors::Mirrors::default())),
+        "lightstorm" => Some(Box::new(super::lightstorm::Lightstorm::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),

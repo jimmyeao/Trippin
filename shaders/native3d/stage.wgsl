@@ -1,5 +1,5 @@
 // Kit stage meshes, selected by p.x: haze (0), Bass Core membrane (1),
-// Chladni plate (2), eclipse sphere (3), scope (4), contacts (5). Only the sphere
+// Chladni plate (2), eclipse sphere (3), scope (4), contacts (5), floor pools (6). Only the sphere
 // writes depth. The rest are two-sided additive.
 const ACES_MATCH: f32 = 0.6;
 
@@ -215,6 +215,11 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
         let dr = (dist - d.p.y * 2.8) / 0.005;
         let light = blip * (0.4 + 1.6 * d.p.z) + exp(-dr * dr) * 0.6;
         return vec4<f32>(d.e.rgb * d.e.rgb * light * d.e.w * f.g[0].y * ACES_MATCH, 0.0);
+    }
+    if (d.p.x == 6.0) {
+        let q = i.uv * 2.0 - 1.0;
+        let pool = exp(-dot(q,q) * 4.0) * (1.0 - smoothstep(0.6,1.0,length(q)));
+        return vec4<f32>(d.e.rgb * d.e.rgb * d.e.w * pool * ACES_MATCH, 0.0);
     }
     let r = i.uv.y;
     let rings = wire(r * 24.0);
