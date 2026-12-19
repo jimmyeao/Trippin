@@ -1,42 +1,68 @@
-// Oscilloscope: the spectrum drawn as a glowing phosphor trace with feedback
-// trails, plus a mirrored ghost. CRT grid, soft scan flicker on the beat.
+// Oscilloscope: the music's own triggered waveform as a crisp phosphor
+// trace on near-black, auto-gained so real music fills the tube. The bass
+// splits it into two traces and thickens them, the snare throws a short
+// secondary trace across, and a soft focus drifts along the tube over a
+// phrase. A light afterglow only (it was a 90% feedback mint-green wash).
+
+fn wave_peak() -> f32 {
+    var m = 0.0;
+    for (var i = 0u; i < 64u; i++) {
+        m = max(m, abs(u.wave[i / 4u][i % 4u]));
+    }
+    return m;
+}
+
+// Distance (screen units) from uv to the trace y = mid + wave(x) * amp.
+fn trace_d(uv: vec2<f32>, mid: f32, amp: f32) -> f32 {
+    let e = 1.0 / 128.0;
+    let y = mid + wave(uv.x) * amp;
+    let slope = (wave(uv.x + e) - wave(uv.x - e)) / (2.0 * e) * amp;
+    return abs(uv.y - y) / sqrt(1.0 + slope * slope);
+}
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let uv = in.uv;
+    let px = 1.0 / u.res_y;
 
-    // Feedback: the previous frame smeared slightly — phosphor decay.
-    var col = prev(uv * 0.998 + vec2<f32>(0.001, 0.0)) * 0.90;
+    // Afterglow: the last frame, dimmed hard so nothing builds up.
+    var col = prev(uv) * 0.3;
 
-    // The trace: amplitude curve across the screen, centred vertically.
-    let v = spec(uv.x);
-    let y1 = 0.5 + (v - 0.25) * (0.7 + 0.3 * u.intensity);
-    let y2 = 0.5 - (v - 0.25) * (0.7 + 0.3 * u.intensity); // mirrored ghost
+    // Auto gain: the peak fills ~30% of the tube; quiet passages lift.
+    let amp = min(4.0, 0.2 / max(wave_peak(), 0.03)) * (0.55 + 0.45 * rx_bass());
+    let split = 0.13 * rx_bass();
+    let thick = (1.2 + 2.2 * rx_bass()) * px;
+    // The focus: brightest where it is, drifting along over 8 bars.
+    let fx = 0.5 + 0.32 * sin(rx_beat() * PI / 16.0);
+    let focus = 0.45 + 0.55 * exp(-(uv.x - fx) * (uv.x - fx) * 7.0);
 
-    // (Square manually: pow() of a negative base is undefined in WGSL.)
-    let dy1 = (uv.y - y1) * 90.0;
-    let dy2 = (uv.y - y2) * 90.0;
-    let g1 = exp(-dy1 * dy1);
-    let g2 = exp(-dy2 * dy2) * 0.35;
+    let ca = mix(vec3<f32>(0.25, 1.0, 0.55), palette(0.35 + u.hue), 0.35);
+    let cb = mix(vec3<f32>(0.6, 0.9, 1.0), palette(0.75 + u.hue), 0.4);
+    var tr = vec3<f32>(0.0);
+    for (var k = 0; k < 2; k++) {
+        let side = select(-1.0, 1.0, k == 1);
+        let d = trace_d(uv, 0.5 + side * split, amp * side);
+        let core = exp(-(d / thick) * (d / thick));
+        let halo = exp(-d / (thick * 4.0)) * 0.1;
+        tr += ca * (core * 1.3 + halo);
+    }
+    // The snare: a short trace at twice the scale, crossing the tube as the
+    // hit decays.
+    let sn = rx_snare();
+    if sn > 0.02 {
+        let at = 1.0 - sn;
+        let d = trace_d(uv, 0.5, -amp * 1.6);
+        let seg = exp(-(uv.x - at) * (uv.x - at) * 60.0);
+        tr += cb * exp(-(d / thick) * (d / thick)) * seg * sn * 1.6;
+    }
+    col += tr * focus;
 
-    // Phosphor green tinted a little by the palette so hue still rotates.
-    let trace_col = mix(vec3<f32>(0.25, 1.0, 0.55), palette(0.35), 0.35);
-    col += trace_col * (g1 * (0.6 + v) + g2);
-
-    // Beat marker: a bright blob rides the trace where the kick lands.
-    let cx = fract(u.beat_phase);
-    let cv = spec(cx);
-    let blob = exp(-length((uv - vec2<f32>(cx, 0.5 + (cv - 0.25) * 0.8)) * vec2<f32>(14.0, 14.0)) * 3.0);
-    col += vec3<f32>(1.0, 0.9, 0.6) * blob * (0.4 + u.kick);
-
-    // Graticule.
-    let gx = smoothstep(0.02, 0.0, abs(fract(uv.x * 10.0) - 0.5) - 0.48);
-    let gy = smoothstep(0.02, 0.0, abs(fract(uv.y * 10.0) - 0.5) - 0.48);
-    col += vec3<f32>(0.05, 0.12, 0.07) * max(gx, gy);
-    col += vec3<f32>(0.1, 0.2, 0.12) * exp(-abs(uv.y - 0.5) * 120.0);
-
-    // Scan flicker with the beat.
-    col *= 0.92 + 0.08 * sin(uv.y * 900.0 + u.time * 30.0) * (0.3 + u.beat_phase * 0.7);
+    // Graticule, drawn fresh every frame (never through the afterglow).
+    let fresh = vec3<f32>(0.0);
+    let gx = smoothstep(1.5 * px, 0.0, abs(fract(uv.x * 10.0 + 0.5) - 0.5) / 10.0);
+    let gy = smoothstep(1.5 * px, 0.0, abs(fract(uv.y * 8.0 + 0.5) - 0.5) / 8.0);
+    let grat = vec3<f32>(0.02, 0.05, 0.03) * max(gx, gy) + fresh;
+    col = max(col - vec3<f32>(0.012), vec3<f32>(0.0)) + grat * 0.45;
 
     return vec4<f32>(finite(col), 1.0);
 }
