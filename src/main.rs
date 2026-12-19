@@ -2193,6 +2193,8 @@ fn render_loop(
             // The renderer fills these (set_finish).
             lens4: [0.0; 4],
             post4: [0.0; 4],
+            rx4: [0.0; 4],
+            rx5: [0.0; 4],
             cam4: if cam_layer {
                 [
                     s.camera_layer.index() + if s.camera_roto && !own_ctl { 4.0 } else { 0.0 },

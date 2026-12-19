@@ -60,6 +60,10 @@ struct U {
     // w = 1 when the lens pass ran this frame.
     lens4: vec4<f32>,
     post4: vec4<f32>,
+    // Eased audio, the same vocabulary as the native 3D shows (rx.rs). Use
+    // these for SHAPE (never feed them into a motion integrator):
+    rx4: vec4<f32>,   // kick, snare, tension (build), impact (drop)
+    rx5: vec4<f32>,   // beat (bar-aligned, continuous), bass, hats, mids
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -497,4 +501,31 @@ fn ext_look(c: vec3<f32>) -> vec3<f32> {
     let k = vec3<f32>(0.57735027);
     x = x * cos(a) + cross(k, x) * sin(a) + k * dot(k, x) * (1.0 - cos(a));
     return max(x, vec3<f32>(0.0));
+}
+
+// ---- Eased audio (u.rx4 / u.rx5, from native3d::rx::ShaderRx) ------------
+// Shaped for shape: a ~50 ms attack and a quarter-second release, so a kick
+// opens a form on the beat and lets it settle (not a flash).
+fn rx_kick() -> f32 { return u.rx4.x; }
+// Snare/clap: the mid-high transient (the backbeat), same shaping.
+fn rx_snare() -> f32 { return u.rx4.y; }
+// 0..1 through a build (rises while the drums are out or the energy climbs).
+fn rx_tension() -> f32 { return u.rx4.z; }
+// 1 on the drop, with a ~0.25 s attack, then decaying: the release.
+fn rx_impact() -> f32 { return u.rx4.w; }
+// Trippin's beat, continuous across tracker corrections and bar-aligned:
+// rx_beat() mod 4 == 0 on the bar's one (wraps at 4096). Use it for
+// formations ("a new shape every 4 bars"), never u.bar_phase for poses.
+fn rx_beat() -> f32 { return u.rx5.x; }
+fn rx_bass() -> f32 { return u.rx5.y; }
+fn rx_hats() -> f32 { return u.rx5.z; }
+fn rx_mids() -> f32 { return u.rx5.w; }
+// Which formation (0..n-1) is up and how far the morph into it is: a new
+// one every `bars` bars, eased over the first beat, landing on the one.
+fn rx_formation(bars: f32, n: f32) -> vec2<f32> {
+    let b = rx_beat() / (4.0 * bars);
+    let k = floor(b);
+    let into = (b - k) * 4.0 * bars;
+    let e = 1.0 - pow(1.0 - clamp(into, 0.0, 1.0), 3.0);
+    return vec2<f32>(k - n * floor(k / n), e);
 }
