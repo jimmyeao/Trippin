@@ -10,6 +10,7 @@ use super::mesh::{MeshData, V3, Vertex, cross, dot, norm, sub};
 use super::rx::{Drops, Feed, Rx, SpecPeak};
 use super::show::{Draw, Frame, GLOBALS, Geometry, MAX_DRAWS, MAX_INSTANCES, Pal, Show};
 use super::stage::{Beam, Glow, MAX_BEAMS, MAX_GLOWS};
+use super::show::Screen;
 use crate::link::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
 use crate::showparams::Tweak;
@@ -122,7 +123,7 @@ fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
                 vb: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("native3d vb"),
                     contents: bytemuck::cast_slice(&verts),
-                    usage: wgpu::BufferUsages::VERTEX,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 }),
                 ib: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("native3d ib"),
@@ -136,7 +137,7 @@ fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
 }
 
 /// Keep the existing mesh pipeline layout for every show. Only the
-/// billboard passes need the second bind group.
+/// billboard and full-screen passes need a second bind group.
 fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -146,7 +147,7 @@ fn pipeline(
     kind: Kind,
     geometry: Geometry,
 ) -> wgpu::RenderPipeline {
-    let mesh = matches!(kind, Kind::Depth | Kind::Opaque | Kind::Mirror | Kind::Add);
+    let mesh = matches!(kind, Kind::Depth | Kind::Opaque | Kind::Mirror | Kind::Add | Kind::Glass);
     let vb = [Some(wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -168,6 +169,8 @@ fn pipeline(
             },
             alpha: wgpu::BlendComponent::REPLACE,
         })
+    } else if matches!(kind, Kind::Glass | Kind::Alpha) {
+        Some(wgpu::BlendState::ALPHA_BLENDING)
     } else if matches!(kind, Kind::Ground) {
         Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)
     } else {
@@ -190,7 +193,7 @@ fn pipeline(
         primitive: wgpu::PrimitiveState {
             topology: if geometry == Geometry::Strips { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
             front_face: if matches!(kind, Kind::Mirror) { wgpu::FrontFace::Ccw } else { wgpu::FrontFace::Cw },
-            cull_mode: if mesh && !additive { Some(wgpu::Face::Back) } else { None },
+            cull_mode: if mesh && !additive && !matches!(kind, Kind::Glass) { Some(wgpu::Face::Back) } else { None },
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -218,6 +221,9 @@ fn pipeline(
 
 #[derive(Clone, Copy)]
 enum Kind {
+    Sky,
+    Alpha,
+    Glass,
     Depth,
     Opaque,
     Add,
@@ -252,7 +258,7 @@ struct Effects {
     instances: wgpu::BindGroup,
     reflected: wgpu::Buffer,
     reflected_bg: wgpu::BindGroup,
-    mirror: wgpu::RenderPipeline,
+    mirror: Option<wgpu::RenderPipeline>,
     beam: wgpu::RenderPipeline,
     glow: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
@@ -308,7 +314,8 @@ impl Effects {
         });
         Self {
             beams, glows, instances, reflected, reflected_bg,
-            mirror: pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror, geometry),
+            mirror: (geometry != Geometry::Screen).then(||
+                pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror, geometry)),
             beam: pipeline(device, &pl, &sm, "vs_beam", Some("fs_beam"), Kind::Batch, Geometry::Mesh),
             glow: pipeline(device, &pl, &sm, "vs_glow", Some("fs_glow"), Kind::Batch, Geometry::Mesh),
             ground: pipeline(device, &mesh_pl, &sm, "vs_ground", Some("fs_ground"), Kind::Ground, Geometry::Mesh),
@@ -339,6 +346,32 @@ impl Effects {
     }
 }
 
+struct MeshPipes {
+    pre: wgpu::RenderPipeline,
+    pipe: wgpu::RenderPipeline,
+    add: wgpu::RenderPipeline,
+}
+
+struct Screens {
+    maps: wgpu::BindGroup,
+    layers: Vec<(Screen, wgpu::RenderPipeline)>,
+}
+
+impl Screens {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, bg: &wgpu::BindGroup, sky: bool) {
+        for (layer, pipe) in &self.layers {
+            if (*layer == Screen::Sky) == sky {
+                pass.set_pipeline(pipe);
+                pass.set_bind_group(0, bg, &[0]);
+                pass.set_bind_group(1, &self.maps, &[]);
+                // The foreground triangle starts at the near plane.
+                // World-space overlays can supply a more precise frag_depth.
+                pass.draw(0..3, if sky { 0..1 } else { 1..2 });
+            }
+        }
+    }
+}
+
 pub struct Native {
     pub name: String,
     show: Box<dyn Show>,
@@ -348,13 +381,12 @@ pub struct Native {
     drops: Drops,
     peak: SpecPeak,
     frame: Frame,
-    pre: wgpu::RenderPipeline,
+    mesh_pipes: Option<MeshPipes>,
+    screens: Option<Screens>,
     sm: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     // Pipeline errors during a live cut must not panic or retry every frame.
     effects: Option<Result<Effects>>,
-    pipe: wgpu::RenderPipeline,
-    add: wgpu::RenderPipeline,
     frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
     stride: u64,
@@ -369,7 +401,7 @@ pub struct Native {
 }
 
 impl Native {
-    pub fn new(device: &wgpu::Device, shader_dir: &Path, name: &str) -> Result<Self> {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, statics: &crate::gfx::Statics, shader_dir: &Path, name: &str) -> Result<Self> {
         let mut show = super::show::by_name(name).ok_or_else(|| anyhow!("no native show {name}"))?;
         let path = shader_dir.join("native3d").join(show.shader());
         let src = std::fs::read_to_string(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
@@ -431,15 +463,36 @@ impl Native {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
+        let maps = if show.screens().is_empty() { None } else {
+            Some(super::maps::group(device, queue, statics, show.images())?)
+        };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: path.to_str(),
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
         // Hidden fragments otherwise run the whole line-light loop.
-        let pre = pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth, geometry);
-        let pipe = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry);
-        let add = pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Add, geometry);
+        let mesh_pipes = (geometry != Geometry::Screen).then(|| MeshPipes {
+            pre: pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth, geometry),
+            pipe: pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry),
+            add: pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), if show.alpha() { Kind::Glass } else { Kind::Add }, geometry),
+        });
+        let screens = maps.map(|(layout, maps)| {
+            let full = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("native3d full screen"),
+                bind_group_layouts: &[Some(&bgl), Some(&layout)],
+                immediate_size: 0,
+            });
+            let layers = show.screens().iter().map(|&layer| {
+                let (fs, kind) = match layer {
+                    Screen::Sky => ("fs_sky", Kind::Sky),
+                    Screen::Add => ("fs_add", Kind::Batch),
+                    Screen::Alpha => ("fs_alpha", Kind::Alpha),
+                };
+                (layer, pipeline(device, &full, &sm, "vs_full", Some(fs), kind, Geometry::Mesh))
+            }).collect();
+            Screens { maps, layers }
+        });
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
@@ -456,9 +509,8 @@ impl Native {
             sm,
             layout: bgl,
             effects: None,
-            pre,
-            pipe,
-            add,
+            mesh_pipes,
+            screens,
             frame_buf,
             draw_buf,
             stride,
@@ -519,6 +571,9 @@ impl Native {
         self.show.frame(&self.rx, pal, dt, &mut self.frame);
         if let Some(m) = self.show.new_meshes() {
             self.meshes = upload(device, m);
+        }
+        if let Some((slot, vertices)) = self.show.dynamic_mesh() {
+            queue.write_buffer(&self.meshes[slot].vb, 0, bytemuck::cast_slice(vertices));
         }
 
         if self.depth.as_ref().is_none_or(|d| d.1 != w || d.2 != h) {
@@ -595,8 +650,10 @@ impl Native {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pre);
-            self.draw_all(&mut pass, &self.bg, draws, false);
+            if let Some(p) = &self.mesh_pipes {
+                pass.set_pipeline(&p.pre);
+                self.draw_all(&mut pass, &self.bg, draws, false);
+            }
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native3d"),
@@ -613,15 +670,18 @@ impl Native {
             }),
             ..Default::default()
         });
+        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, true); }
         // Real opaque depth already masks the reflection. Reflected solids
         // write depth for their own light, then the ground seals the floor
         // so the real additive pass cannot shine through it from below.
         if let (Some(Ok(fx)), Some(m)) = (&self.effects, self.frame.floor) {
             let reflected = &draws[..m.draws.min(draws.len())];
-            if !reflected.is_empty() {
-                pass.set_pipeline(&fx.mirror);
+            if let (Some(mirror), Some(p)) = (&fx.mirror, &self.mesh_pipes)
+                && !reflected.is_empty()
+            {
+                pass.set_pipeline(mirror);
                 self.draw_all(&mut pass, &fx.reflected_bg, reflected, false);
-                pass.set_pipeline(&self.add);
+                pass.set_pipeline(&p.add);
                 self.draw_all(&mut pass, &fx.reflected_bg, reflected, true);
             }
             fx.batches(&mut pass, &fx.reflected_bg, m.beams, m.glows);
@@ -629,15 +689,18 @@ impl Native {
             pass.set_bind_group(0, &self.bg, &[0]);
             pass.draw(0..6, 0..1);
         }
-        pass.set_pipeline(&self.pipe);
-        self.draw_all(&mut pass, &self.bg, draws, false);
-        if draws.iter().any(|d| d.add) {
-            pass.set_pipeline(&self.add);
-            self.draw_all(&mut pass, &self.bg, draws, true);
+        if let Some(p) = &self.mesh_pipes {
+            pass.set_pipeline(&p.pipe);
+            self.draw_all(&mut pass, &self.bg, draws, false);
+            if draws.iter().any(|d| d.add) {
+                pass.set_pipeline(&p.add);
+                self.draw_all(&mut pass, &self.bg, draws, true);
+            }
         }
         if let Some(Ok(fx)) = &self.effects {
             fx.batches(&mut pass, &self.bg, self.frame.beams.len(), self.frame.glows.len());
         }
+        if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, false); }
     }
 
     /// Both solid passes consume the same ranges in the packed upload.

@@ -12,7 +12,7 @@ pub const GLOBALS: usize = 128;
 pub const MAX_DRAWS: usize = 1024;
 pub const MAX_INSTANCES: usize = 8192;
 
-/// Vertex inputs for the show's vs_main. All three use the same Frame
+/// Vertex inputs for the show's vs_main. All use the same Frame
 /// and replay exactly the same geometry for depth, colour and reflections.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Geometry {
@@ -21,6 +21,15 @@ pub enum Geometry {
     Instanced,
     /// No vertex buffers. Each draw names a strip size and instance count.
     Strips,
+    /// Only full-screen triangles. No mesh pipelines or vertex uploads.
+    Screen,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Sky,
+    Add,
+    Alpha,
 }
 
 /// Trippin's palette as the 8 colours the engine gets (`link::palette_colours`).
@@ -170,6 +179,13 @@ impl Frame {
 }
 
 pub trait Show: Send {
+    fn screens(&self) -> &'static [Screen] { &[] }
+    /// Up to two sRGB maps, cached on the renderer's device.
+    fn images(&self) -> &'static [super::maps::Map] { &[] }
+    /// Blend the transparent list back to front instead of summing it.
+    fn alpha(&self) -> bool { false }
+    /// A fixed topology mesh whose vertices alone change each frame.
+    fn dynamic_mesh(&self) -> Option<(usize, &[super::mesh::Vertex])> { None }
     fn geometry(&self) -> Geometry {
         Geometry::Mesh
     }
@@ -217,6 +233,15 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "pixelbars" => Some(Box::new(super::pixelbars::PixelBars::default())),
         "mirrors" => Some(Box::new(super::mirrors::Mirrors::default())),
         "lightstorm" => Some(Box::new(super::lightstorm::Lightstorm::default())),
+        "tunnel" => Some(Box::new(super::tunnel::Tunnel::default())),
+        "lava" => Some(Box::new(super::lava::Lava::default())),
+        "chrome" => Some(Box::new(super::chrome::Chrome::default())),
+        "ocean" => Some(Box::new(super::ocean::Ocean::default())),
+        "synthwave" => Some(Box::new(super::synthwave::Synthwave::default())),
+        "ink" => Some(Box::new(super::ink::Ink::default())),
+        "pendulum" => Some(Box::new(super::pendulum::Pendulum::default())),
+        "jellyfish" => Some(Box::new(super::jellyfish::Jellyfish::default())),
+        "tidal_cathedral" => Some(Box::new(super::tidal_cathedral::TidalCathedral::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),

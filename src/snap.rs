@@ -867,7 +867,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // Native 3D shows (`// @native <show>`): drawn into the target
         // before the scene pass, which then skips the scene's fs_main.
         let native = match crate::native3d::header_native(&body) {
-            Some(show) => match crate::native3d::Native::new(&device, &dir, &show) {
+            Some(show) => match crate::native3d::Native::new(&device, &queue, &statics, &dir, &show) {
                 Ok(mut n) => {
                     // A sign show spells the sample now-playing line.
                     n.set_text(&snap_line);

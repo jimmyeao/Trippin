@@ -2481,7 +2481,7 @@ impl Renderer {
         if let Some(name) = &native_name {
             if self.native.as_ref().is_none_or(|n| &n.name != name) && self.native_failed.as_ref() != Some(name) {
                 self.native = None;
-                match crate::native3d::Native::new(&self.device, &self.shader_dir, name) {
+                match crate::native3d::Native::new(&self.device, &self.queue, &self.statics, &self.shader_dir, name) {
                     Ok(n) => self.native = Some(n),
                     Err(e) => {
                         eprintln!("native show {name} failed:\n{e}");
@@ -3000,7 +3000,7 @@ impl Renderer {
         // second of the canned frame so its easing settles, drawn into the
         // scene target in place of the scene's stub.
         let native = self.scenes.get(scene).and_then(|s| s.native.clone()).is_some_and(|name| {
-            match crate::native3d::Native::new(&self.device, &self.shader_dir, &name) {
+            match crate::native3d::Native::new(&self.device, &self.queue, &self.statics, &self.shader_dir, &name) {
                 Ok(mut n) => {
                     let view = targets[1].create_view(&Default::default());
                     for i in 0..60u64 {

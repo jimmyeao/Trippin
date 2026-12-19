@@ -6,6 +6,195 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn screen_shows_keep_finite_poses_and_fixed_mesh_uploads() {
+    let pal = Pal(vec![[0.9, 0.3, 0.1]; 8]);
+    for (name, draws, beams, maps, vertices) in [
+        ("tunnel", 0, 0, 0, 0),
+        ("lava", 0, 0, 0, 0),
+        ("chrome", 0, 0, 2, 0),
+        ("ocean", 1, 4, 0, 0),
+        ("synthwave", 1, 0, 1, 0),
+        ("ink", 0, 0, 0, 0),
+        ("pendulum", 1, 6, 0, 3 * 260 * 8),
+        ("jellyfish", 9, 0, 0, 72 * 24 * 6),
+        ("tidal_cathedral", 25, 8, 1, 0),
+    ] {
+        let mut s = show::by_name(name).unwrap();
+        let meshes = s.build();
+        let mut f = Frame::default();
+        let mut rx = Rx::default();
+        rx.bpm = 144.0;
+        rx.spec.fill(1.0);
+        rx.bass_fast = 1.0;
+        rx.mid_fast = 1.0;
+        rx.high_fast = 1.0;
+        assert!(s.screens().contains(&show::Screen::Sky));
+        assert_eq!(s.images().len(), maps, "{name}");
+        assert_eq!(s.geometry() == Geometry::Screen, meshes.is_empty());
+        let defs = s.params();
+        assert!(defs.iter().all(|d| d.id != "speed" && d.id != "react"));
+        let knobs: Vec<_> = defs.iter().map(|d| if d.id == "zoom" { d.min } else { d.max }).collect();
+        s.set_params(&knobs);
+        s.cut_in();
+        for step in 0..32 {
+            rx.clk = (4095.5 + step as f32 * 0.04) % 4096.0;
+            rx.cam_beat = rx.clk;
+            rx.beat_s = rx.clk;
+            rx.kick_onset = step % 8 == 0;
+            rx.kick = (step % 8) as f32 / 7.0;
+            rx.dropped = step == 8;
+            rx.impact = rx.kick;
+            f.begin();
+            s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+            assert_eq!((f.draws.len(), f.beams.len()), (draws, beams), "{name}");
+            assert!(f.g.iter().flatten().all(|v| v.is_finite()), "{name}");
+            assert!(len(sub(f.cam.look, f.cam.pos)) > 0.5, "{name}");
+            assert!(f.draws.iter().all(|d| d.mesh < meshes.len()));
+            assert!(s.new_meshes().is_none());
+            if let Some((slot, data)) = s.dynamic_mesh() {
+                assert_eq!(data.len(), vertices);
+                assert_eq!(data.len(), meshes[slot].verts.len());
+                assert!(data.iter().all(|v| v.pos.iter().chain(&v.n).chain(&v.uv).all(|x| x.is_finite())));
+                assert!(data.iter().all(|v| len(sub(v.pos, f.cam.pos)) > 5.0));
+            } else {
+                assert_eq!(vertices, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn chrome_keeps_the_blended_surface_inside_the_frame() {
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut rx = Rx::default();
+    rx.bass_slow = 1.0;
+    rx.bass_fast = 1.0;
+    rx.spec.fill(1.0);
+    let mut f = Frame::default();
+    for aspect in [16.0 / 9.0, 9.0 / 16.0] {
+        f.aspect = aspect;
+        let mut s = show::by_name("chrome").unwrap();
+        let knobs: Vec<_> = s.params().iter().map(|d| if d.id == "zoom" { d.min } else { d.max }).collect();
+        s.set_params(&knobs);
+        for step in 0..512 {
+            rx.beat_s = step as f32 * 0.25;
+            rx.cam_beat = rx.beat_s;
+            rx.clk = rx.beat_s;
+            rx.kick_onset = step % 4 == 0;
+            rx.calm = if step % 128 < 64 { 1.0 } else { 0.0 };
+            rx.impact = 1.0 - rx.calm;
+            f.begin();
+            s.frame(&rx, &pal, 0.1, &mut f);
+            let vp = super::pass::view_proj(f.cam.pos, f.cam.look, f.cam.fov, aspect);
+            for &[x, y, z, radius] in &f.g[20..30] {
+                // Clip-space side planes pulled back into world space.
+                for axis in 0..2 {
+                    for sign in [-1.0, 1.0] {
+                        let plane = |i: usize| vp[i][3] + sign * vp[i][axis];
+                        let distance = (x * plane(0) + y * plane(1) + z * plane(2) + plane(3))
+                            / len([plane(0), plane(1), plane(2)]);
+                        assert!(distance > radius + 0.73 * f.g[0][1]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn synthwave_reshapes_the_sky_without_a_camera_or_road_punch() {
+    let mut s = show::by_name("synthwave").unwrap();
+    let mut f = Frame::default();
+    let mut rx = Rx::default();
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+    let (cam, road, sky) = (f.cam, f.g[0], f.g[1]);
+    assert_eq!(sky[3], 1.0);
+    rx.spec[10] = 1.0;
+    rx.kick = 1.0;
+    rx.bass_fast = 0.8;
+    f.begin();
+    s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+    assert_eq!((f.cam.pos, f.cam.look, f.cam.fov), (cam.pos, cam.look, cam.fov));
+    assert_eq!(f.g[0], road);
+    assert_eq!(&f.g[1][..3], &sky[..3]);
+    assert!((1.04..1.07).contains(&f.g[1][3]));
+    assert_eq!(f.g[2][0], rx.bass_fast);
+    assert!(f.g[22][1] > 0.3);
+    assert_eq!(f.g[24], [0.0; 4]);
+}
+
+#[test]
+fn jellyfish_all_squeeze_and_lift_on_the_envelope() {
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut rest = show::by_name("jellyfish").unwrap();
+    let mut pulse = show::by_name("jellyfish").unwrap();
+    rest.build();
+    pulse.build();
+    let (mut a, mut b) = (Frame::default(), Frame::default());
+    let mut rx = Rx::default();
+    // No onset event. A steady camera and the same free swimming in
+    // both runs isolate the extra thrust from the eased envelope.
+    for step in 0..10 {
+        a.begin();
+        b.begin();
+        rx.kick = 0.0;
+        rest.frame(&rx, &pal, 1.0 / 60.0, &mut a);
+        rx.kick = if step < 9 { 0.7 } else { 0.0 };
+        pulse.frame(&rx, &pal, 1.0 / 60.0, &mut b);
+        for i in 0..8 {
+            let (free, hit) = (a.draws[i], b.draws[i]);
+            if step < 9 {
+                assert!(hit.p[1] > free.p[1] + 0.5);
+            } else {
+                assert_eq!(hit.p[1], free.p[1]);
+                assert!(hit.xf.t[1] > free.xf.t[1] + 0.02);
+            }
+            assert_eq!(hit.e, free.e);
+        }
+    }
+}
+
+#[test]
+fn flights_cap_travel_at_two_repeats_even_across_wrap() {
+    let mut rx = Rx::default();
+    rx.bpm = 120.0;
+    let mut flight = super::scenery::Flight::default();
+    let mut last = 0.0;
+    for clock in [4095.8, 4095.95, 0.05, 0.2, 0.2, 350.0] {
+        rx.clk = clock;
+        let next = flight.step(&rx, 1.0 / 60.0, 36.0, 4.0);
+        assert!((0.0..=0.267).contains(&(next - last)));
+        last = next;
+    }
+    assert!((last - 0.8).abs() < 0.001);
+}
+
+#[test]
+fn tidal_arch_and_foot_transforms_are_independent_of_the_sails() {
+    let mut show = show::by_name("tidal_cathedral").unwrap();
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut frame = Frame::default();
+    let mut rx = Rx::default();
+    let mut capture = |rx: &Rx| {
+        frame.begin();
+        show.frame(rx, &pal, 1.0 / 60.0, &mut frame);
+        let fixed: Vec<_> = frame.draws.iter().filter(|d| !d.add).map(|d| d.xf).collect();
+        let sails: Vec<_> = frame.draws.iter().filter(|d| d.mesh == 2).map(|d| d.e[2]).collect();
+        (fixed, sails, frame.beams[0].end)
+    };
+    let (fixed, swings, aim) = capture(&rx);
+    rx.beat_s = 17.0;
+    rx.kick = 1.0;
+    rx.bass_fast = 1.0;
+    let (after, changed, new_aim) = capture(&rx);
+    assert_eq!(fixed.len(), 16);
+    assert_eq!(fixed, after);
+    assert_ne!(swings, changed);
+    assert_ne!(aim, new_aim);
+}
+
+#[test]
 fn fixed_counts_clear_the_lens_and_fit_the_uploads() {
     let mut f = Frame::default();
     let mut rx = Rx::default();

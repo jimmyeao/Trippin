@@ -532,9 +532,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first two
-  batches (spectrum through prism, murmuration through lightstorm) now
-  map to their own native `*_3d` scenes there.
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first three
+  port batches (spectrum through prism, murmuration through lightstorm,
+  tunnel through tidal_cathedral) map to their own native `*_3d` scenes there.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
 - **Native geometry** defaults to `Geometry::Mesh`. For repeated props,
@@ -546,6 +546,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   resets to world up each frame. The GearKit installation scripts give
   dimensions in metres, so `gear::finish` converts the entire rig and
   camera to 10 cm units together, after the beam fades.
+- **Native full-screen shows** opt into `Show::screens` and use
+  `Geometry::Screen` if there are no meshes. `vs_full` reconstructs a ray
+  with clip Y up. Instance 0 is the sky, 1 the foreground. Screen group 1
+  binds the repeat sampler, the renderer's noise volume and two optional
+  sRGB maps (`Show::images`, cached per device). Use `Show::dynamic_mesh`
+  for fixed-topology ribbons. Keep native knob ids distinct from `speed`
+  and `react`, which the renderer already exposes on every native scene.
 - **Native stage shows** use `Frame::beam`
   for cheap billboard segments (4096) and can use `Frame::glow` for soft
   sprites (8192). For beam fields, set `out.cam` first and use `stage::beam`

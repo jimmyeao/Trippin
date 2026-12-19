@@ -16,6 +16,7 @@ pub const BLUE_SIZE: u32 = 64;
 const BLOOM_LEVELS: usize = 6;
 
 pub struct Statics {
+    pub native_maps: crate::native3d::maps::Cache,
     _noise3: wgpu::Texture,
     pub noise3_view: wgpu::TextureView,
     _blue: wgpu::Texture,
@@ -289,6 +290,7 @@ impl Statics {
             view_formats: &[],
         });
         let me = Self {
+            native_maps: Default::default(),
             noise3_view: noise3.create_view(&Default::default()),
             _noise3: noise3,
             blue_view: blue.create_view(&Default::default()),

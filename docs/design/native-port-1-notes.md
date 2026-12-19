@@ -134,3 +134,49 @@ Crystals, Kinetic and Pixel Bars retain their Round 5 settings and shaders. The 
 - **Fibres** keeps the slow gusts and radial ripples. Four independent fronts in `fibres.rs` and `fibres.wgsl` launch on every kick onset, catch the eased peak over 100 ms and roll diagonally from front to back in under half a second. Check the sideways bend and recovery between kicks from the low and side shots.
 
 Added CPU regression tests in `batch_tests.rs` for framing, tile emission and movement, beam bounds and successive gusts. Rustfmt parsed the edits. The estimates above still need render verification. Run the tests and shader checks, then compare 1080p timings and real-track kick correlation with Round 5, particularly Mirrors (0.07) and Fibres (0.00).
+
+## Round 7
+
+### Batch 3 and renderer
+
+Nine native replacements follow Lightstorm in `src/config.rs`. Each has its own Rust show, standalone native WGSL and `*_3d` scene header. The tags and catalog records moved intact, and the corresponding Unity stubs and thumbnails are gone. The unsuffixed Tunnel, Ocean, Synthwave and Ink scenes are independent. This checkout had 27 native headers before the batch and now has 36, with 20 Unity headers remaining.
+
+- `show.rs` and `pass.rs` add optional `Show::screens()`. `Screen::Sky` draws at far depth against the opaque pre-pass. `Screen::Add` and `Screen::Alpha` composite into the same HDR attachment after the lights. A foreground shader can supply world depth via `frag_depth`. `vs_full` reconstructs a Y-up ray from the actual projection, including roll. `Geometry::Screen` skips mesh pipelines. `Show::alpha()` switches the double-sided transparent mesh list to straight alpha in submission order for Tidal Cathedral.
+- `ribbon.rs` packs a show's curves into one mesh. `Show::dynamic_mesh()` supplies a slot and vertex slice for one write per frame. The index buffer and vertex allocation persist. Normal length carries intensity. `scenery.rs` shares palette, eased bands, spectrum, camera helpers and the clock-delta flight cap.
+- `gfx.rs`, `render.rs` and `snap.rs` pass the device's existing resources to native materials. `maps.rs` binds the repeat sampler, the existing linear 64³ noise volume and up to two images selected by `Show::images()` at group 1. PNGs are embedded and decoded once per device on first use. Mips average in linear light with alpha weighting. Check the first cut separately from steady-state timings.
+
+The four sRGB PNGs in `assets/native3d/` total 3,859,014 bytes. The Unity texture import settings and origin references were checked. `HqChrome.shader` attributes HqStudio and HqNeonRoom (both now 1024 × 512) to Alice, `SynthwaveShow.cs` identifies HqSynthSky (896 × 512), and `unity/README.md` identifies TidalRose (768 × 768, alpha retained). No separate licence files were found alongside them. No other Unity textures were copied.
+
+### Shows and visual checks
+
+- **Tunnel** uses a curved cylinder intersection, 32 spectrum shutters, ribs, travelling packets and phrase roll. The light openings change shape while the structure stays fixed. The 4 m pitch limits travel to 8 m per beat. Check the vanishing point, the angular seam and distant shimmer at maximum bend and Speed.
+- **Lava** has three glass lamps, seven blobs and a pool in each, alternating kick lift, drop heat, metal caps and floor reflections. Each ray tests lamp cylinders before adaptive shell and wax steps. Refraction and liquid absorption are approximations. Check caps, wax joining the pool and lamp separation at closest zoom.
+- **Chrome** carries the spectrum on smooth-union radii and passes spring impulses around the cluster. Two room maps, film tint, ground reflections and one secondary bounce use bounded sphere tracing and analytic normals. A softer mip replaces background defocus. Check self-reflections, floor contact and camera clearance at maximum Melt and Spread on a drop.
+- **Ocean** uses a 256 × 256 grid, eight spectral swells with analytic slopes, four kick fronts, moonlight, foam and four searchlights. The sky reflection is procedural. Zoom adjusts the lens to keep the camera above the water. Check crest silhouettes, ripple travel and the merge into the distant sky.
+- **Synthwave** banks through a fixed ridged valley on a 300 × 360 grid. The illustrated sun is aligned to the mountain horizon. Kick packets travel along the side grid and fade before the lens. The flight cap uses the shorter grid or dash pitch. The local speed control is `roadspeed` (Road speed) to avoid colliding with built-in Speed. Check the horizon through banks and aliasing at minimum Grid size.
+- **Ink** seeds three established plumes, then uses eight slots for bar kicks, quiet drips and drop bursts. Separate head and stem bounds limit each ray to at most 26 adaptive jittered steps per intersected drop. Two volume fetches warp the lobes and veil. The shader composites whole drops in camera order, approximating the mixing of overlapping dyes. Check grain, falling direction, overlap order and peak cost on a burst.
+- **Pendulum** packs three 260-point, eight-sided harmonograph trails with paired supports, bright heads and wet-floor reflections. Six ratios change every eight bars by interpolating positions for one beat. Check trail continuity during the morph and the floor at large Size.
+- **Jellyfish** combines eight bell grids with 72 trails, six tentacles and three arms per animal. The stroke drives recoil and a delayed travelling wave. All trails use six sides. Optional marine snow uses 5,000 batched glows. Check bell attachments, tip clearance and recycling at the top and sides.
+- **Tidal Cathedral** keeps eight arches and feet rigid. Sail folds, the sea and eight beams respond to the track. Four beam cues morph over one beat. The rose projects onto a distant plane, the sea and sails blend in draw order and the mist tests waterline depth against the arches. Check translucent crossings, the rose edges and mist occlusion over a full camera cycle.
+
+### Verification
+
+`batch_tests.rs` adds CPU tests for cut-in and wrap, fixed uploads, finite poses, ribbon clearance, travel limits and rigid arches. Rustfmt parsed the edits. Static checks covered registrations, migrated metadata, controls and shader entry points. No build, test execution, shader validation, scene renders or GPU timings were possible here.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap tunnel_3d,lava_3d,chrome_3d,ocean_3d,synthwave_3d,ink_3d,pendulum_3d,jellyfish_3d,tidal_cathedral_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```
+
+Lava, Chrome and Ink use the existing `// @heavy` gate on their scene headers pending measurements. Target 1.3 ms per frame at 1080p on the 5070 Ti. Compare the earlier native shows against 3fbaf817 and review the new ones on a real track through quiet sections, drops and cuts. Unity depth of field remains off.
+
+## Round 8
+
+The owner's Batch 3 build passed 297 tests and shader validation. Reported 1080p times were 0.70 ms for Ink, 0.61 ms for Chrome, 0.31 ms for Lava and 0.23–0.25 ms for the others. The existing performance tags stay in place. Tidal Cathedral's unused frame argument is now `_dt`. No visual changes to the six accepted shows.
+
+- **Chrome** uses the full room panorama, including its glossy floor, with a gradual falloff in both the background and the metal. The old plane replaced the lower hemisphere and traced the balls a second time. That reflection could produce a detached dark sphere at the bottom edge. Chrome has no separate sphere draw. The extra floor trace is gone and the balls still reflect each other. The orbit now eases inward near the frame edges, accounting for radius, smooth union and aspect ratio without a kick-driven zoom. Recheck 20 s and 31 s in both rooms, plus maximum Spread and Melt at closest zoom.
+- **Synthwave** maps 16 smoothed spectrum samples across the distant ridges. Displacement fades in from 80 to 205 m and stays clear of the road. The shader widens the eight painted gaps in HqSynthSky using `rx.bass_fast` and expands the disc by up to 5.5% on `rx.kick`. The zoom fades out at the horizon and in the halo. Check stripe stability through banks, the mountain silhouette against the sun and the fixed foreground grid. Compare loudness and kick correlations with the previous 0.00 on both.
+- **Jellyfish** contracts every bell on the eased kick while preserving individual swim cycles. A bounded velocity follower adds upward thrust. Three successive delays carry the squeeze from the rim to the tentacle tips. Check the rim attachments, relaxation between kicks and ascent on a dense passage. Previous kick correlation was 0.14.
+
+Added regression tests in `batch_tests.rs` for Chrome's blended silhouettes in landscape and portrait, Synthwave's independent shape inputs and Jellyfish's contraction, lift and release. Rustfmt passed. The diagnosis of Chrome's stray sphere is based on shader inspection. The new tests, shader validation, track replay and timing checks still need the render machine.

@@ -1108,6 +1108,15 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_pixelbars", "pixelbars_3d"),
     ("unity_mirrors", "mirrors_3d"),
     ("unity_lightstorm", "lightstorm_3d"),
+    ("unity_tunnel", "tunnel_3d"),
+    ("unity_lava", "lava_3d"),
+    ("unity_chrome", "chrome_3d"),
+    ("unity_ocean", "ocean_3d"),
+    ("unity_synthwave", "synthwave_3d"),
+    ("unity_ink", "ink_3d"),
+    ("unity_pendulum", "pendulum_3d"),
+    ("unity_jellyfish", "jellyfish_3d"),
+    ("unity_tidal_cathedral", "tidal_cathedral_3d"),
     // Retired, not ported (owner-approved, Codex triage): the native
     // scene that already covers each look stands in.
     ("unity_aurora", "aurora"),
