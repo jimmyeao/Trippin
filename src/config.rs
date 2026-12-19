@@ -1093,6 +1093,8 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_light_forest", "light_forest_3d"),
     ("unity_gallery_cube", "gallery_cube_3d"),
     ("unity_chains", "chains_3d"),
+    ("unity_spectrum", "spectrum_3d"),
+    ("unity_basscore", "basscore_3d"),
     // Retired, not ported (owner-approved, Codex triage): the native
     // scene that already covers each look stands in.
     ("unity_aurora", "aurora"),
