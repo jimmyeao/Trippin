@@ -21,11 +21,11 @@ rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 symphonia = { version = "=0.6.0", default-features = false, features = ["mp3", "flac", "wav", "vorbis", "aac", "alac", "ogg", "isomp4", "pcm"] }
-ureq = { version = "3.4.2", features = ["json", "platform-verifier"] }
+ureq = { version = "3.6", features = ["json", "platform-verifier"] }
 wgpu = "30.0.1"
 winit = "0.30.13"
 # Now-playing: rekordbox master.db (SQLCipher) + Mixxx library, pure Rust crypto.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 aes = "0.8"
 cbc = "0.1"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
@@ -38,7 +38,7 @@ rten-tensor = "0.24"
 # Lyrics by ear (ear.rs): whisper.cpp for the words; Demucs runs on rten.
 whisper-rs = "0.16"
 memmap2 = "0.9.11"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tungstenite = "0.30.0"
 if-addrs = "0.15"
 mdns-sd = "0.21.4"
@@ -46,7 +46,7 @@ rosc = "0.11.4"
 base64 = "0.23.1"
 webrtc-dtls = "0.12"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 
 [build-dependencies]
 # Embeds logo.ico as the exe's icon resource on Windows.
@@ -92,3 +92,10 @@ objc2-core-media = "0.3.2"
 objc2-foundation = "0.3.2"
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "CALayer", "CAMetalLayer"] }
 objc2-screen-capture-kit = "0.3.2"
+
+# whisper-rs-sys 0.15.0 (the latest) bundles whisper.cpp 1.8.3, whose Vulkan
+# shaders don't build with Vulkan SDK 1.4.370+ (rte.glsl included twice: "RoundingModeRTE
+# execution mode must not be specified multiple times"). Its crate, vendored with
+# whisper.cpp as a submodule at a current release, until whisper-rs catches up.
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

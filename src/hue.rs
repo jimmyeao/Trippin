@@ -114,7 +114,7 @@ struct Reply {
 /// One HTTPS request to the bridge. `pin` empty = first contact (pairing):
 /// accept the certificate and report its fingerprint.
 fn call(ip: &str, pin: &str, method: &str, path: &str, key: &str, body: Option<&str>) -> Result<Reply> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let want = if pin.is_empty() {
         None
     } else {
