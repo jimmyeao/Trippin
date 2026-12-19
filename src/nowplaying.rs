@@ -1023,13 +1023,13 @@ mod media {
             if !playing {
                 return Ok(None);
             }
-            let app = sess.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default();
+            let app = sess.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default();
             let props = sess
                 .TryGetMediaPropertiesAsync()
                 .and_then(|op| op.join())
                 .map_err(|e| e.to_string())?;
-            let title = props.Title().map(|s| s.to_string()).unwrap_or_default();
-            let artist = props.Artist().map(|s| s.to_string()).unwrap_or_default();
+            let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+            let artist = props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
             if title.is_empty() {
                 return Ok(None);
             }
@@ -1039,7 +1039,7 @@ mod media {
             // seeks, not continuously).
             let (pos, duration) = match sess.GetTimelineProperties() {
                 Ok(tl) => {
-                    let ticks = |t: windows::Foundation::TimeSpan| t.Duration as f64 / 1e7;
+                    let ticks = |t: windows::Foundation::TimeSpan| t.duration as f64 / 1e7;
                     let p = tl.Position().map(ticks).unwrap_or(-1.0);
                     let end = tl.EndTime().map(ticks).unwrap_or(0.0);
                     let since = tl.LastUpdatedTime().ok().map(|d| {
@@ -1047,7 +1047,7 @@ mod media {
                             .duration_since(SystemTime::UNIX_EPOCH)
                             .map_or(0.0, |d| d.as_secs_f64());
                         // DateTime ticks count from 1601.
-                        now - (d.UniversalTime as f64 / 1e7 - 11_644_473_600.0)
+                        now - (d.universal_time as f64 / 1e7 - 11_644_473_600.0)
                     });
                     let p = match since {
                         Some(s) if (0.0..3600.0).contains(&s) => p + s,

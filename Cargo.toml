@@ -64,7 +64,7 @@ whisper-rs = { version = "0.16", features = ["vulkan"] }
 nokhwa = { version = "0.10.11", features = ["input-msmf"] }
 # Now-playing from the OS media session (Spotify etc.).
 # Spout output: D3D11 shared texture + the Spout shared-memory registry.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Media_Control",
     "Foundation",
     "Storage_Streams",

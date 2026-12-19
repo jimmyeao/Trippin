@@ -29,4 +29,4 @@ eframe = "0.38"
 
 [target.'cfg(windows)'.dependencies]
 # SMTC media session (Spotify, Apple Music for Windows, browsers…).
-windows = { version = "0.62", features = ["Media_Control", "Foundation", "Storage_Streams"] }
+windows = { version = "0.101", features = ["Media_Control", "Foundation", "Storage_Streams"] }
