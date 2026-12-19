@@ -3,6 +3,7 @@
 
 use super::mesh::{MeshData, V3};
 use super::rx::Rx;
+use super::stage::{Beam, BeamStyle, Floor, Glow, MAX_BEAMS, MAX_GLOWS};
 use super::xf::Xf;
 
 /// Up to this many vec4 globals per show (its shader's `f.g`).
@@ -71,6 +72,9 @@ pub struct Frame {
     pub cam: Cam,
     pub g: [[f32; 4]; GLOBALS],
     pub draws: Vec<Draw>,
+    pub(super) beams: Vec<Beam>,
+    pub(super) glows: Vec<Glow>,
+    pub(super) floor: Option<Floor>,
 }
 
 impl Default for Frame {
@@ -80,7 +84,59 @@ impl Default for Frame {
             cam: Cam { pos: [0.0, 1.0, -5.0], look: [0.0; 3], fov: 60.0 },
             g: [[0.0; 4]; GLOBALS],
             draws: Vec::new(),
+            beams: Vec::new(),
+            glows: Vec::new(),
+            floor: None,
         }
+    }
+}
+
+impl Frame {
+    pub(super) fn begin(&mut self) {
+        self.draws.clear();
+        self.beams.clear();
+        self.glows.clear();
+        self.floor = None;
+    }
+
+    /// BeamPool segment. Width in metres at a, colour at unit intensity.
+    pub fn beam(&mut self, a: V3, b: V3, width: f32, colour: V3, intensity: f32, style: BeamStyle) {
+        if self.beams.len() >= MAX_BEAMS {
+            static WARN: std::sync::Once = std::sync::Once::new();
+            WARN.call_once(|| eprintln!("native3d: more than {MAX_BEAMS} beams, dropping excess"));
+            return;
+        }
+        self.beams.push(Beam {
+            start: [a[0], a[1], a[2], width],
+            end: [b[0], b[1], b[2], style.spread],
+            colour: [colour[0], colour[1], colour[2], intensity],
+            shape: [style.core, style.smoke, style.fade, style.hot],
+        });
+    }
+
+    /// GlowPool sprite. Size is the full diameter, colour linear HDR.
+    #[allow(dead_code)] // The first two stage ports use beams only.
+    pub fn glow(&mut self, pos: V3, size: f32, colour: V3) {
+        if self.glows.len() >= MAX_GLOWS {
+            static WARN: std::sync::Once = std::sync::Once::new();
+            WARN.call_once(|| eprintln!("native3d: more than {MAX_GLOWS} glows, dropping excess"));
+            return;
+        }
+        self.glows.push(Glow {
+            centre: [pos[0], pos[1], pos[2], size],
+            colour: [colour[0], colour[1], colour[2], 0.0],
+        });
+    }
+
+    /// Reflect everything submitted so far. Add unreflected props (haze,
+    /// Basscore's shafts) afterwards. The reflections cost no extra slots.
+    pub fn mirror_floor(&mut self, y: f32, fog: f32, gain: f32) {
+        self.floor = Some(Floor {
+            y, fog, gain,
+            draws: self.draws.len(),
+            beams: self.beams.len(),
+            glows: self.glows.len(),
+        });
     }
 }
 
@@ -114,6 +170,8 @@ pub fn params_of(name: &str) -> Vec<crate::showparams::ParamDef> {
 /// A show by its `// @native <name>` id.
 pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
     match name {
+        "spectrum" => Some(Box::new(super::spectrum::Spectrum::default())),
+        "basscore" => Some(Box::new(super::basscore::Basscore::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),
