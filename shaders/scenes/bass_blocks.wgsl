@@ -1,8 +1,8 @@
 // @heavy — raymarched neon city canyon: streets through an endless block
 // grid, the camera turning left or right at a crossroads on every bar line
-// (direction) with the sun swinging round as it goes. Each tower's windows
-// burn with its own slice of the spectrum; the kick drops the camera a
-// touch.
+// (direction) with the sun swinging round as it goes. The towers stand
+// still (architecture never moves); each one's windows are a meter: its
+// slice of the spectrum sets how far up the facade the lights climb.
 
 const CELL: f32 = 3.2;      // block grid pitch
 const STREETS: f32 = 4.0;   // a street every four cells, both ways
@@ -101,12 +101,9 @@ fn sd_box(p: vec3<f32>, b: vec3<f32>) -> f32 {
     return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
 }
 
-// Height and glow of the tower in cell `id`; street cells stay clear.
-// Shape: each tower rises and sinks with its own spectrum band (a street
-// of equaliser bars).
+// Half-height of the tower in cell `id`: fixed (street cells stay clear).
 fn tower_h(id: vec2<f32>) -> f32 {
-    let band = hash21(id + 31.0);
-    return 0.5 + 3.0 * hash21(id * 3.17 + 11.0) * (0.55 + 0.7 * spec(band));
+    return 0.5 + 2.7 * hash21(id * 3.17 + 11.0);
 }
 
 struct Hit {
@@ -144,27 +141,31 @@ fn map(p: vec3<f32>) -> Hit {
     return h;
 }
 
-// Window emission for a tower face: a lit grid whose fill follows a spectrum
-// band picked per block.
+// Window emission for a tower face: a lit grid that fills from the street up
+// to the height its spectrum band reaches, the top floor lit brightest.
 fn windows(pos: vec3<f32>, h: Hit) -> vec3<f32> {
     let face_x = abs(h.local.x) > abs(h.local.z);
     let along = select(h.local.z, h.local.x, face_x);
-    let win = vec2<f32>(fract(along * 2.4), fract(pos.y * 1.5));
-    let lit_cell = hash21(h.id * 9.7 + floor(vec2<f32>(along * 2.4, pos.y * 1.5)));
-    let on = step(0.55, lit_cell);
-    let pane = smoothstep(0.9, 0.6, win.x) * smoothstep(0.85, 0.55, win.y);
+    let win = vec2<f32>(fract(along * 5.0), fract(pos.y * 3.4));
+    let lit_cell = hash21(h.id * 9.7 + floor(vec2<f32>(along * 5.0, pos.y * 3.4)));
+    let on = step(0.4, lit_cell);
+    let pane = smoothstep(0.8, 0.6, win.x) * smoothstep(0.72, 0.5, win.y);
     let band = hash21(h.id + 31.0);
-    return palette(band) * spec(band) * on * pane * 2.2;
+    let lvl = 0.12 + 0.88 * smoothstep(0.02, 0.45, spec(band));
+    let up = (pos.y) / (2.0 * h.half.y);
+    let fill = smoothstep(lvl + 0.03, lvl - 0.03, up);
+    let crest = exp(-abs(up - lvl) * 18.0);
+    return palette(band) * on * pane * fill * (0.5 + 1.6 * crest) * 1.4;
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    // Street-centre camera, turning at a crossroads each bar (flight());
-    // dips on the kick, weaves lazily across the lane.
+    // Street-centre camera, turning at a crossroads each bar (flight()),
+    // weaving lazily across the lane (no kick dip: a flight never punches).
     let cam = flight();
     let right = right_of(cam.fwd);
-    let ro = cam.pos + right * sin(u.flow * 0.2) * 0.4 + vec3<f32>(0.0, 1.05 - 0.10 * beat_pulse(8.0), 0.0);
+    let ro = cam.pos + right * sin(u.flow * 0.2) * 0.4 + vec3<f32>(0.0, 1.05, 0.0);
     // centred() has +y pointing down the screen — negate so up is up.
     let rl = rot(sin(u.flow * 0.2) * 0.06 + 0.1 * cam.turn) * vec2<f32>(p.x * 0.8, -p.y * 0.7 + 0.12);
     var rd = normalize(right * rl.x + vec3<f32>(0.0, rl.y, 0.0) + cam.fwd);
@@ -200,7 +201,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Sky: dusk gradient with a molten sun hung at the end of the road.
     let sun_dir = normalize(vec3<f32>(sin(u.time * 0.05) * 0.2, 0.16, 1.0));
     let sun = pow(max(dot(rd, sun_dir), 0.0), 14.0);
-    var col = palette(0.52) * 0.10 * (1.0 - rd.y) + palette(0.62) * sun * (1.2 + u.energy);
+    var col = palette(0.52) * 0.035 * (1.0 - rd.y) + palette(0.62) * sun * (1.2 + u.energy);
 
     if hit {
         let pos = ro + rd * t;
@@ -221,7 +222,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     let fog = 1.0 - exp(-t * 0.03);
-    col = mix(col, palette(0.55) * (0.12 + 0.3 * u.energy), fog);
+    col = mix(col, palette(0.55) * (0.035 + 0.06 * u.energy), fog);
     col += prev(uncentred(centred(in.uv) * 0.985)) * 0.15;
     return vec4<f32>(col, 1.0);
 }

@@ -11,8 +11,9 @@ fn shape_n() -> f32 {
 }
 
 fn twist() -> f32 {
-    // Shape: the portal twist deepens with mid presence.
-    return (floor(u.seed * 7.0) % 3.0) * 0.12 + 0.12 * u.pres4.y;
+    // Fixed per cut: it's multiplied by the portal's index, which grows
+    // without end, so any live term here spun far portals ever faster.
+    return (floor(u.seed * 7.0) % 3.0) * 0.12 + 0.06;
 }
 
 // Signed distance to a regular n-gon with apothem r (after Inigo Quilez).
@@ -50,7 +51,15 @@ fn neon(ang: f32, k: f32) -> vec3<f32> {
     let pink = vec3<f32>(1.0, 0.15, 0.7);
     let cyan = vec3<f32>(0.1, 0.7, 1.0);
     let m = 0.5 + 0.5 * sin(ang + k * 0.9 + u.hue * TAU);
-    return mix(pink, cyan, m);
+    // The frames never move: the music is in their light. A lit arc runs
+    // round each frame (an eighth of a turn a beat, each portal offset), as
+    // long as the bass is heavy; the snare lights a short arc opposite.
+    let a01 = fract((ang + k * 0.7) / TAU - u.flow * 0.125);
+    let off = abs(a01 - 0.5) * 2.0;
+    let cov = 0.3 + 0.6 * rx_bass();
+    let lit = smoothstep(cov, cov - 0.06, off);
+    let opp = smoothstep(0.16, 0.08, 1.0 - off) * rx_snare();
+    return mix(pink, cyan, m) * (0.3 + 0.9 * lit + 1.4 * opp);
 }
 
 // March `ro`,`rd` up to `tmax`, accumulating neon glow; returns glow.

@@ -24,26 +24,24 @@ fn sign_info(k: f32) -> vec3<f32> {
 fn sign_level(k: f32) -> f32 {
     let inf = sign_info(k);
     let base = (0.7 + 1.0 * spec(inf.z * 0.8 + 0.05)) * (0.6 + 0.7 * u.intensity);
-    // Each sign has a rhythm role:
-    //  0 steady (breathes with its band), 1 punches on the kick,
-    //  2 chase — lit on its own beat of the bar, so light runs down the
-    //    alley, 3 hi-hat strobe, 4 faulty flicker.
+    // Each sign has a role (no beat strobes: the alley is a flight):
+    //  0 steady (breathes with its band), 1 swells with the bass,
+    //  2 chase — a smooth wave of light running down the alley, a sign a
+    //    beat, 3 shimmers with the hats' presence, 4 faulty: an occasional
+    //    dip, on its own clock, never the beat's.
     let role = i32(hash21(vec2<f32>(k, 3.3)) * 5.0);
-    let flash = beat_pulse(6.0);
     var l = base;
     if role == 1 {
-        l = base * (0.35 + 1.6 * u.kick);
+        l = base * (0.45 + 1.0 * rx_bass());
     } else if role == 2 {
-        let my_beat = f32(((i32(k) % 4) + 4) % 4);
-        let on = select(0.0, 1.0, abs(floor(u.beat) % 4.0 - my_beat) < 0.5);
-        l = base * (0.3 + 2.0 * on * flash);
+        let w = 0.5 + 0.5 * cos(TAU * (u.flow - k) / 4.0);
+        l = base * (0.3 + 1.5 * w * w * w * w);
     } else if role == 3 {
-        l = base * (0.4 + 1.4 * u.high * step(0.5, fract(u.beat * 4.0)));
+        l = base * (0.55 + 0.7 * u.pres4.w);
     } else if role == 4 {
-        l = base * (1.0 - 0.8 * step(0.4, u.kick) * step(0.5, fract(u.time * 23.0)));
+        l = base * (1.0 - 0.5 * step(0.96, hash21(vec2<f32>(floor(u.time * 9.0), k))));
     }
-    // Drops: the whole alley flares.
-    return l * (1.0 + 1.2 * u.flash);
+    return l;
 }
 
 // Neon tube shape of sign k in its local frame (blade sign perpendicular to

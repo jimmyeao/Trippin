@@ -387,7 +387,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         // Chase lights running forward along the rails with the beat.
         let chase = pow(0.5 + 0.5 * cos(th_i * 260.0 - u.flow * TAU), 8.0);
         let rail_c = mix(palette(0.55 + u.hue), vec3<f32>(1.0, 0.3, 0.9), 0.4);
-        let lvl = (0.5 + 1.8 * chase * (0.4 + spec(0.1))) * (0.6 + 0.9 * beat_pulse(6.0)) * drive;
+        let lvl = (0.5 + 1.8 * chase * (0.4 + spec(0.1))) * drive;
         let fade = exp(-dist * 0.004);
         if ok && prev_ok {
             // Deck: the dark track structure between the rails (a screen
@@ -452,7 +452,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let trim = exp(-abs(p.y - nose_y) * 180.0) * smoothstep(1.3, 0.3, abs(p.x));
     let lap_bar = smoothstep(0.012, 0.0, abs(p.y - (0.9 + 0.02 * p.x * p.x))) * step(abs(p.x), 0.9);
     col = mix(col, vec3<f32>(0.006, 0.006, 0.01) + col * 0.05, nose);
-    col += vec3<f32>(0.2, 0.9, 1.0) * trim * (0.6 + 1.6 * beat_pulse(6.0)) * drive;
+    col += vec3<f32>(0.2, 0.9, 1.0) * trim * (0.8 + 0.6 * rx_bass()) * drive;
     col += vec3<f32>(0.8, 0.2, 0.7) * lap_bar * 0.35 * nose;
 
     // Speed streaks at the frame edges when flying.

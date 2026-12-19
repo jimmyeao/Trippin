@@ -5,12 +5,14 @@
 // downbeat of the phrase.
 // Analytic box geometry per zone (tunnel / station) with a zone-hopping
 // trace (≤3 hops), lights drawn as motion-streaked capsules. Cheap.
-// Travel is locked to the tempo clock (12 m per beat); each tunnel light is
-// tied to a spectrum band, stations light up with the track's intensity.
+// Travel is locked to the tempo clock (8 m per beat: two lights a beat, the
+// race limit); each tunnel light is tied to a spectrum band, stations light
+// up with the track's intensity. The tunnel never changes size: the bass
+// sets how much of each wall's LED chase is lit instead.
 
-const SPEED: f32 = 12.0;       // metres per beat
+const SPEED: f32 = 8.0;        // metres per beat (2 lights)
 const LIGHT_P: f32 = 4.0;      // light spacing
-const ST_P: f32 = 192.0;       // station period (16 beats)
+const ST_P: f32 = 128.0;       // station period (16 beats)
 const ST_LEN: f32 = 70.0;
 
 struct Zone {
@@ -27,8 +29,7 @@ fn zone_at(z: f32) -> Zone {
         zn.ceil = 5.5;
         zn.station = 1.0;
     } else {
-        // Shape: the tunnel walls breathe with bass presence.
-        zn.hw = 2.1 + 0.5 * u.pres4.x;
+        zn.hw = 2.35;
         zn.ceil = 4.2;
         zn.station = 0.0;
     }
@@ -194,12 +195,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             col += light_col(k) * (exp(-dist * dist * 900.0) * 3.0 + exp(-dist * 8.0) * 0.08) * drive;
         }
     }
-    // Continuous LED guide strips low on both walls, pulsing with the bass —
-    // a coloured line racing into the distance.
+    // LED guide strips low on both walls: dashes chasing along the tunnel
+    // (reversing every 8 bars), each dash as long as the bass is heavy, and
+    // the kick lighting them up.
     if abs(h.n.x) > 0.5 && zn_st < 0.5 {
         let strip = smoothstep(0.05, 0.015, abs(hp.y - 0.9));
         let band = fract(hp.z * 0.004 - u.clock4.x * 0.05);
-        col += palette(band + select(0.0, 0.5, hp.x > 0.0)) * strip * (0.4 + 1.6 * u.bass) * drive;
+        // The integral of 0.5*sin(flow*PI/32): speed swings forward and back.
+        let run = 0.5 * 32.0 / PI * (1.0 - cos(u.flow * PI / 32.0));
+        let chase = fract(hp.z / 6.0 - run);
+        let lit = smoothstep(0.0, 0.03, 0.15 + 0.7 * rx_bass() - chase);
+        col += palette(band + select(0.0, 0.5, hp.x > 0.0)) * strip * lit * (0.6 + 1.2 * rx_kick()) * drive;
     }
     // Station ceiling strip lights.
     if zn_st > 0.5 && h.n.y < -0.5 {

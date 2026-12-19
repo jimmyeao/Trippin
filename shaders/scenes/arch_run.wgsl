@@ -1,16 +1,24 @@
-// @heavy — cathedral run: endless pointed arches sweeping past, lit from
-// within on the beat. Unlike rave_hall's pillars these are solid vaults —
-// heavier, more monumental.
+// @heavy — cathedral run: endless pointed arches sweeping past. Unlike
+// rave_hall's pillars these are solid vaults — heavier, more monumental.
+// The stone never moves: the bass sets how far up each arch its rim light
+// climbs, and the light leans left or right over each eight bars.
+
+const SPRING: f32 = -0.2;   // where the arch springs from the jambs
+const HALF_W: f32 = 1.7;    // half the opening's width
+const ARC_R: f32 = 2.5;     // radius of each arc
+const APEX: f32 = 2.17;     // SPRING + sqrt(ARC_R^2 - (ARC_R - HALF_W)^2)
 
 fn arch2d(q: vec2<f32>) -> f32 {
-    // Pointed-arch opening centred on x=0: two mirrored arcs meeting at a
-    // point above. Negative inside the opening.
-    // Shape: openings widen as the bass builds.
-    let w = 0.9 + 0.5 * u.pres4.x;
-    let r = 1.6;
-    let d1 = length(q - vec2<f32>(-w * 0.5, -0.2)) - r;
-    let d2 = length(q - vec2<f32>(w * 0.5, -0.2)) - r;
-    return max(min(d1, d2), -q.y - 0.4); // cap the opening's bottom
+    // Gothic pointed arch: straight jambs up to the springline, then two
+    // arcs, each centred on the far side, meeting at a point. Negative
+    // inside the opening.
+    if q.y < SPRING {
+        return abs(q.x) - HALF_W;
+    }
+    let c = ARC_R - HALF_W;
+    let d1 = length(q - vec2<f32>(c, SPRING)) - ARC_R;
+    let d2 = length(q - vec2<f32>(-c, SPRING)) - ARC_R;
+    return max(d1, d2);
 }
 
 fn map(p: vec3<f32>) -> f32 {
@@ -50,7 +58,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         // Arch rims glow: nearer the opening edge, hotter the light.
         let rim = smoothstep(0.35, 0.0, arch2d(vec2<f32>(pos.x, pos.y)));
         var stone = vec3<f32>(0.04, 0.032, 0.05);
-        stone += lamp * rim * (0.3 + beat_pulse(3.0) * 1.6);
+        // The rim light climbs from the floor to the point with the bass,
+        // brightest at its crest, and leans to one side over eight bars.
+        let up = (pos.y + 1.0) / (APEX + 1.0);
+        let lvl = 0.15 + 0.85 * rx_bass();
+        let lit = smoothstep(lvl + 0.04, lvl - 0.04, up);
+        let crest = exp(-abs(up - lvl) * 14.0);
+        let lean = 0.65 + 0.35 * sign(pos.x) * sin(u.flow * PI / 32.0);
+        stone += lamp * rim * (0.12 + (lit * 0.8 + crest * 1.2) * lean);
         // Floor sheen.
         if pos.y < -0.95 {
             stone = vec3<f32>(0.03, 0.025, 0.04) + palette(0.8 + u.hue) * 0.05;

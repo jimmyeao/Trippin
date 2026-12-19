@@ -2,7 +2,7 @@
 // glowing horizon line, spectrum-lit line colour. The run turns 90 degrees
 // left or right on every bar line, the grid swinging round (direction).
 
-const PATH_D: f32 = 3.0;   // a bar's run: three grid lines a beat
+const PATH_D: f32 = 2.0;   // a bar's run: two grid lines a beat (race limit)
 const PATH_START: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
 const TURN_W: f32 = 0.5;   // beats either side of the bar line to turn
 
@@ -99,7 +99,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Sky: gradient with a bright horizon glow.
     var col = mix(vec3<f32>(0.04, 0.01, 0.08), vec3<f32>(0.0, 0.0, 0.015),
                   clamp(-p.y * 1.5 + 0.5, 0.0, 1.0));
-    col += palette(0.9 + u.hue) * exp(-abs(p.y) * 14.0) * (0.6 + u.kick * 1.2);
+    col += palette(0.9 + u.hue) * exp(-abs(p.y) * 14.0) * (0.6 + 0.6 * rx_bass());
 
     if (p.y > 0.005) {
         // Perspective depth: 1/y, clamped so the horizon isn't infinite.
@@ -117,7 +117,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let band = spec(fract(p.x / aspect() * 0.5 + 0.5));
         let line_col = mix(palette(0.5 + u.hue), palette(0.85 + u.hue), band);
         // Bright near horizon (converge), taper at the very bottom.
-        let gain = (0.6 + band * 1.4 + u.hits4.x * 0.6) * (0.5 + z * 0.12);
+        let gain = (0.6 + band * 1.4) * (0.5 + z * 0.12);
         col += line_col * (lx + ly) * gain;
         // Dark ground fill between lines.
         col = mix(col, vec3<f32>(0.008, 0.004, 0.03),

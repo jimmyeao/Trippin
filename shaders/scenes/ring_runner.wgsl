@@ -1,6 +1,7 @@
 // @heavy — raymarched. Flying through a tunnel of glowing gate rings —
-// the warp-tunnel festival staple. Each ring pulses with a spectrum band,
-// the bore squeezes on drops, and the camera sways inside the safe middle.
+// the warp-tunnel festival staple. Each ring glows with a spectrum band,
+// the bore never changes size and there are no beat flashes (a flight);
+// the camera sways inside the safe middle.
 
 const SPACING: f32 = 3.0;   // ring spacing along z
 const RING_R: f32 = 1.15;   // ring radius (base)
@@ -21,7 +22,7 @@ fn ring_hue(z: f32) -> f32 {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
     let z = u.clock4.x * 3.0;
-    let squeeze = clamp(u.build, 0.0, 1.0);
+    let squeeze = 0.0; // the bore is fixed
 
     // Camera: gentle sway, always well inside the ring bore.
     let ro = vec3<f32>(
@@ -48,7 +49,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let id = floor(pos.z / SPACING + 0.5);
         let band = hash21(vec2<f32>(id, 3.7));
         glow += palette(ring_hue(pos.z)) * exp(-max(d, 0.0) * 48.0)
-              * last * (0.06 + spec(band) * 0.35 + u.kick * 0.10);
+              * last * (0.06 + spec(band) * 0.35 + rx_bass() * 0.08);
         if d < 0.0015 * (1.0 + t * 0.4) {
             hit = true;
             hue = ring_hue(pos.z);
@@ -68,7 +69,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     col += glow;
     if hit {
         col = mix(col, palette(hue) * (0.6 + spec(fract(hue * 3.0)) * 1.8
-                  + beat_pulse(5.0) * 0.7), 1.0 - fog);
+                  + rx_bass() * 0.5), 1.0 - fog);
     }
     col *= 0.85 + u.intensity * 0.6;
 
