@@ -336,10 +336,18 @@ pub enum Transition {
     Whip,
     /// A white flash on the cut.
     Flash,
+    /// The new scene opens out of the middle in a growing circle, a neon
+    /// rim on its edge (~1 beat).
+    Iris,
+    /// The same as a hexagon, turning as it grows.
+    Hex,
+    /// A chevron sweeps across, the new scene behind it.
+    Chevron,
 }
 
 impl Transition {
-    pub const ALL: [Transition; 5] = [Self::Cut, Self::Dissolve, Self::Zoom, Self::Whip, Self::Flash];
+    pub const ALL: [Transition; 8] =
+        [Self::Cut, Self::Dissolve, Self::Zoom, Self::Whip, Self::Flash, Self::Iris, Self::Hex, Self::Chevron];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -348,6 +356,9 @@ impl Transition {
             Self::Zoom => "zoom",
             Self::Whip => "whip",
             Self::Flash => "flash",
+            Self::Iris => "iris",
+            Self::Hex => "hex",
+            Self::Chevron => "chevron",
         }
     }
 
@@ -358,6 +369,9 @@ impl Transition {
             "zoom_through" | "zoom through" => Some(Self::Zoom),
             "whip_pan" | "whip pan" | "pan" => Some(Self::Whip),
             "hard" | "none" => Some(Self::Cut),
+            "circle" | "iris_wipe" | "wipe" => Some(Self::Iris),
+            "hexagon" | "hex_wipe" => Some(Self::Hex),
+            "chevron_wipe" | "arrow" => Some(Self::Chevron),
             _ => None,
         })
     }
@@ -369,6 +383,9 @@ impl Transition {
             Self::Dissolve => Some((1, 2.0)),
             Self::Zoom => Some((2, 1.0)),
             Self::Whip => Some((3, 0.75)),
+            Self::Iris => Some((4, 1.0)),
+            Self::Hex => Some((5, 1.0)),
+            Self::Chevron => Some((6, 1.0)),
             Self::Cut | Self::Flash => None,
         }
     }

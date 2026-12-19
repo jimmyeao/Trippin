@@ -1088,7 +1088,8 @@ boundaries and cue transitions land on the "one", not just on beats.
   (cuts 8, 4, 2 and 1 beats before the drop, with the scenes speeding up),
   and drops and peaks cut at least every 2 bars between scenes of one
   family. Scene changes can **dissolve**, **zoom** through the old scene,
-  **whip** pan or **flash**; builds can add **echo** trails and **drive**
+  **whip** pan, **flash**, or wipe through a neon-edged **iris**, **hex**
+  or **chevron**; builds can add **echo** trails and **drive**
   (scene speed-up), and grooves an **accent** overlay. These are timeline
   cues too ("transitions & builds" in the editor library). While words are
   on screen, the show keeps out of their way: no cuts, fx, strobes, echo or
