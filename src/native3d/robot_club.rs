@@ -54,16 +54,53 @@ fn decode(data: &[u8]) -> Option<MeshData> {
     Some(mesh)
 }
 
+// These four shells have a narrow neck above y=.85. The Mech and Tin
+// models carry shoulder hardware up past the jaw, so keep them whole.
+const HELMETS: [usize; 4] = [0, 1, 2, 4];
+
+fn helmet(source: &MeshData) -> MeshData {
+    let mut head = MeshData::default();
+    let mut remap = vec![u32::MAX; source.verts.len()];
+    for tri in source.idx.chunks_exact(3) {
+        if tri.iter().all(|&i| source.verts[i as usize].pos[1] < 0.85) {
+            continue;
+        }
+        for &index in tri {
+            let i = index as usize;
+            if remap[i] == u32::MAX {
+                let mut v = source.verts[i];
+                // Tuck the cut ends inside the chrome collar so the
+                // moving head doesn't carry bits of the back plate.
+                if v.pos[1] < 0.85 {
+                    v.pos = [v.pos[0] * 0.25, 0.84, v.pos[2] * 0.25];
+                }
+                v.pos[1] -= 0.92;
+                remap[i] = head.verts.len() as u32;
+                head.verts.push(v);
+            }
+            head.idx.push(remap[i]);
+        }
+    }
+    head
+}
+
 #[derive(Default)]
 pub(super) struct Crowd {
     first: usize,
+    bodies: usize,
 }
 impl Crowd {
     pub fn build(&mut self, m: &mut Vec<MeshData>) {
         self.first = m.len();
         m.push(super::mesh::sphere(0.5, 12, 8));
         m.push(super::gear::lathe(&[[0., 0.5], [0.5, 0.5], [0.5, -0.5], [0., -0.5]], 8));
+        m.push(super::mesh::rounded_box([1.; 3], 0.22, 2));
+        self.bodies = m.len();
         m.extend(DESIGNS.iter().map(|d| decode(d).expect("invalid embedded TCRW robot")));
+        for design in HELMETS {
+            let shell = helmet(&m[self.bodies + design]);
+            m.push(shell);
+        }
     }
 
     pub fn draw(&self, r: &mut PartPool<'_>) {
@@ -74,8 +111,8 @@ impl Crowd {
         for j in 0..45 {
             let row = j / 15;
             let x = ((j % 15) as f32 - 7. + 0.5 * (row % 2) as f32) * 2.04 + (h(j, 11) - 0.5) * 0.5;
-            let z = 2. + row as f32 * 3.1 + (h(j, 12) - 0.5) * 0.65;
-            let height = 3.55 + 0.45 * h(j, 13) - 0.12 * row as f32;
+            let z = 4.2 + row as f32 * 2.42 + (h(j, 12) - 0.5) * 0.55;
+            let height = 3.48 + 0.40 * h(j, 13) - 0.09 * row as f32;
             let seed = h(j, 16);
             let style = (h(j, 15) * 7.) as i32;
             let b = r.b + (h(j, 21) * 16.).floor() * 0.5;
@@ -117,7 +154,8 @@ impl Crowd {
                 eye: 0.,
                 core: 0.,
             };
-            Android { height, phones: j % 4 == 1 }.audience(r, pose, self.first, seed, film);
+            let shell = self.bodies + DESIGNS.len() + (h(j, 23) * HELMETS.len() as f32) as usize;
+            Android { height, phones: false }.audience(r, pose, self.first, shell, seed, film);
         }
         // Three pairs of interleaved ranks. The narrowing pitch and
         // perspective compress the far crowd into a single dance floor.
@@ -135,8 +173,10 @@ impl Crowd {
             let bounce = (0.5 - 0.5 * (b * TAU).cos()) * (0.14 + 0.24 * seed) * (1. - 0.8 * r.rx.calm);
             let lean = (b * TAU * 0.5).sin();
             let xf = Xf::trs([x, bounce, z], euler(4. + 4. * lean, yaw, 4. * swing), [height; 3]);
-            let mesh = self.first + 2 + (h(k, 15) * DESIGNS.len() as f32) as usize;
-            r.out.draws.push(Draw { mesh, xf, p: [16., seed, 0.035 * lean, 0.], e: [0.; 4], add: false });
+            let design = (h(k, 15) * DESIGNS.len() as f32) as usize;
+            let mesh = self.bodies + design;
+            let metal = [0.12, 0.92, 0.4, 0.76, 0.3, 0.7][design];
+            r.out.draws.push(Draw { mesh, xf, p: [16., seed, 0.035 * lean, 0.], e: [metal, 0., 0., 0.], add: false });
         }
         // Finish the depth ramp behind the last rank and before the booth.
         let mut spill = Draw::at(3, [0., 5., 26.], [20., r.hue, 0.16 * r.gain, 0.]);
@@ -155,6 +195,16 @@ impl Crowd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moving_helmets_fit_the_collar() {
+        for design in HELMETS {
+            let head = helmet(&decode(DESIGNS[design]).unwrap());
+            assert!(head.idx.len() >= 300 * 3);
+            assert!(head.idx.iter().all(|&i| (i as usize) < head.verts.len()));
+            assert!(head.verts.iter().all(|v| v.pos[0].abs() < 0.1 && v.pos[1].abs() < 0.09));
+        }
+    }
+
     #[test]
     fn crowd_records_are_complete_and_indices_are_checked() {
         for data in DESIGNS {

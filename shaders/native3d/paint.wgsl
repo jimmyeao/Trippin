@@ -53,14 +53,26 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
 }
 @compute @workgroup_size(8, 8) fn curl(@builtin(global_invocation_id) id: vec3u) {
     let p = vec2i(id.xy);
-    let c = at(src, p+dx).y-at(src, p-dx).y-at(src, p+dy).x+at(src, p-dy).x;
+    // As in divergence, convert the velocity components from UV/s to
+    // cells/s first. Confinement converts back after applying the curl.
+    let c = size.y*(at(src, p+dx).y-at(src, p-dx).y)-size.x*(at(src, p+dy).x-at(src, p-dy).x);
     textureStore(dst, p, vec4f(0.5*c, 0.0, 0.0, 0.0));
 }
 @compute @workgroup_size(8, 8) fn confine(@builtin(global_invocation_id) id: vec3u) {
     let p = vec2i(id.xy);
     let n = 0.5*vec2f(abs(at(aux, p+dx).x)-abs(at(aux, p-dx).x), abs(at(aux, p+dy).x)-abs(at(aux, p-dy).x));
-    let force = f.g[0].w*at(aux, p).x*vec2f(n.y, -n.x)/(length(n)+1e-5)/size;
-    textureStore(dst, p, vec4f(clamp(at(src, p)+force*f.g[0].x, vec2f(-8.0), vec2f(8.0)), 0.0, 0.0));
+    // Restore the little rolls lost on the velocity grid without
+    // amplifying the already strong shear at the edge of a fresh jet.
+    let omega = at(aux, p).x;
+    let spin = 0.12*f.g[0].w*omega/(1.0+abs(omega)/16.0);
+    let force = spin*vec2f(n.y, -n.x)/(length(n)+1e-5)/size;
+    let v = at(src, p)+force*f.g[0].x;
+    // Limit the fastest tips in screen heights/s. They used to cross
+    // several splat widths in one frame and stretch dye into streaks.
+    let speed = length(v*aspect);
+    let excess = max(0.0, speed-1.2);
+    let limit = 1.2+excess*inverseSqrt(1.0+excess*excess);
+    textureStore(dst, p, vec4f(v*(limit/max(speed,limit)), 0.0, 0.0));
 }
 @compute @workgroup_size(8, 8) fn vortex(@builtin(global_invocation_id) id: vec3u) {
     let uv = uv_of(id.xy);
@@ -99,9 +111,20 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
     let q = uv_of(id.xy)-textureLoad(src, id.xy, 0).xy*f.g[0].x;
     textureStore(dst, id.xy, sample_at(src, q)*f.g[0].y);
 }
-@compute @workgroup_size(8, 8) fn dye(@builtin(global_invocation_id) id: vec3u) {
-    let uv = uv_of(id.xy);
-    textureStore(dst, id.xy, sample_at(src, uv-sample_at(vel, uv).xy*f.g[0].x)*f.g[0].z);
+// Follow the bend of a fast eddy in two midpoint steps. Only sample
+// pigment at the final departure point, never along the path.
+fn departure(t: texture_2d<f32>, uv: vec2f) -> vec2f {
+    let dt = 0.5*f.g[0].x;
+    var p = uv;
+    for (var j = 0; j<2; j++) {
+        let mid = p-0.5*dt*sample_at(t, p).xy;
+        p -= dt*sample_at(t, mid).xy;
+    }
+    return saturate(p);
+}
+@compute @workgroup_size(8, 8) fn flow_fluid(@builtin(global_invocation_id) id: vec3u) {
+    let q = departure(src, uv_of(id.xy));
+    textureStore(dst, id.xy, sample_at(src, q)*f.g[0].y);
 }
 
 // Catmull-Rom with the positive middle two taps folded into one
@@ -125,6 +148,10 @@ fn cubic(t: texture_2d<f32>, uv: vec2f) -> vec4f {
     let l = textureLoad(t, q, 0); let m = textureLoad(t, q+dx, 0);
     let n = textureLoad(t, q+dy, 0); let o = textureLoad(t, q+dx+dy, 0);
     return clamp(r, min(min(l, m), min(n, o)), max(max(l, m), max(n, o)));
+}
+@compute @workgroup_size(8, 8) fn dye(@builtin(global_invocation_id) id: vec3u) {
+    let q = departure(vel, uv_of(id.xy));
+    textureStore(dst, id.xy, cubic(src, q)*f.g[0].z);
 }
 @compute @workgroup_size(8, 8) fn marble(@builtin(global_invocation_id) id: vec3u) {
     let uv = uv_of(id.xy);

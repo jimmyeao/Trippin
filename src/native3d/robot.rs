@@ -214,7 +214,7 @@ pub struct Android {
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     Stage,
-    Crowd,
+    Crowd(usize),
     Dancer,
 }
 
@@ -246,15 +246,19 @@ impl Android {
         self.pose(r, p, hue, Role::Dancer);
     }
 
-    /// Keep the DJ's articulation but drop the hidden face electronics
-    /// and use coarse spheres and sleeves for the backlit rows.
-    pub fn audience(&self, r: &mut PartPool<'_>, p: AndroidPose, first: usize, seed: f32, film: bool) {
+    /// The crowd shares the stage IK. Keep the shell and joint finishes
+    /// distinct under the same backlight as the complete Alice meshes.
+    pub fn audience(&self, r: &mut PartPool<'_>, p: AndroidPose, first: usize, helmet: usize, seed: f32, film: bool) {
         let start = r.out.draws.len();
-        self.pose(r, p, 0., Role::Crowd);
+        self.pose(r, p, 0., Role::Crowd(helmet));
         for d in &mut r.out.draws[start..] {
-            if d.mesh == 1 || d.mesh == 2 {
-                d.mesh = first + d.mesh - 1;
-            }
+            d.mesh = match d.mesh {
+                0 => first + 2,
+                1 => first,
+                2 => first + 1,
+                mesh => mesh,
+            };
+            d.e[0] = if d.p[0] == 11. { 0.94 } else { 0.12 + 0.42 * seed };
             d.p = [16., seed, 0., 1.];
         }
         if film {
@@ -269,6 +273,7 @@ impl Android {
     fn pose(&self, r: &mut PartPool<'_>, p: AndroidPose, hue: f32, role: Role) {
         let h = self.height;
         let dance = role == Role::Dancer;
+        let crowd = matches!(role, Role::Crowd(_));
         let body = euler(0., 180. + p.yaw, 0.);
         let rot = |[x, y, z]: V3| euler(x, y, z);
         let chest = m3_mul(&body, &rot(p.chest));
@@ -280,21 +285,43 @@ impl Android {
         let face = |v| add(skull, local(&head, v));
         r.ball(p.pelvis, 0.052 * h, Chrome);
         r.cyl(p.pelvis, torso([0., 0.15, 0.]), 0.048 * h, Ceramic);
-        r.ellipsoid(torso([0., 0.2, 0.]), chest, mul([0.235, 0.2, 0.13], h), Ceramic);
-        r.ellipsoid(skull, head, mul([0.125, 0.15, 0.135], h), Ceramic);
-        r.cyl(torso([0., 0.295, 0.]), face([0., -0.055, 0.]), 0.022 * h, Chrome);
+        if let Role::Crowd(shell) = role {
+            // Seen over the shoulders, the yoke, collar and helmet seam
+            // carry more of the character than a visor on the far side.
+            r.rotated(torso([0., 0.199, 0.]), chest, mul([0.232, 0.19, 0.149], h), Ceramic);
+            r.rotated(torso([0., 0.271, -0.009]), chest, mul([0.269, 0.086, 0.15], h), Chrome);
+            r.rotated(torso([0., 0.228, -0.076]), chest, mul([0.125, 0.116, 0.036], h), Ceramic);
+            r.cyl(torso([0., 0.302, 0.]), face([0., -0.045, 0.]), 0.052 * h, Chrome);
+            r.part(shell, Xf::trs(skull, head, [h; 3]), Ceramic);
+        } else {
+            r.ellipsoid(torso([0., 0.2, 0.]), chest, mul([0.235, 0.2, 0.13], h), Ceramic);
+            r.ellipsoid(skull, head, mul([0.125, 0.15, 0.135], h), Ceramic);
+            r.cyl(torso([0., 0.295, 0.]), face([0., -0.055, 0.]), 0.022 * h, Chrome);
+        }
         for (i, s) in [-1., 1.].into_iter().enumerate() {
             let shoulder = torso([s * 0.118, 0.28, 0.]);
             let hip = add(p.pelvis, local(&body, [s * 0.055, -0.02, 0.]));
             let (elbow, wrist) =
                 limb(shoulder, p.hands[i], 0.165 * h, 0.155 * h, m3_apply(&body, [s * 0.6, -1., -0.4]), dance);
             let (knee, ankle) = limb(hip, p.feet[i], 0.245 * h, 0.245 * h, m3_apply(&body, [s * 0.1, 0., 1.]), dance);
-            for (a, b, radius) in
-                [(shoulder, elbow, 0.034), (elbow, wrist, 0.030), (hip, knee, 0.043), (knee, ankle, 0.03655)]
-            {
-                r.cyl(a, b, radius * h, Ceramic);
+            if crowd {
+                r.rotated(torso([s * 0.132, 0.278, 0.]), chest, mul([0.115, 0.107, 0.139], h), Ceramic);
+                for (a, b, width) in [(shoulder, elbow, 0.095), (elbow, wrist, 0.088)] {
+                    let axis = sub(b, a);
+                    let q = super::xf::look_rotation(axis, m3_apply(&body, [0., 0., -1.]));
+                    r.cyl(a, b, 0.033 * h, Chrome);
+                    r.rotated(lerp3(a, b, 0.49), q, [width * h, width * h, 0.69 * len(axis)], Ceramic);
+                }
+                r.cyl(hip, knee, 0.05 * h, Ceramic);
+                r.cyl(knee, ankle, 0.043 * h, Ceramic);
+            } else {
+                for (a, b, radius) in
+                    [(shoulder, elbow, 0.034), (elbow, wrist, 0.030), (hip, knee, 0.043), (knee, ankle, 0.03655)]
+                {
+                    r.cyl(a, b, radius * h, Ceramic);
+                }
+                r.ellipsoid(torso([s * 0.138, 0.295, 0.]), chest, mul([0.085, 0.07, 0.085], h), Ceramic);
             }
-            r.ellipsoid(torso([s * 0.138, 0.295, 0.]), chest, mul([0.085, 0.07, 0.085], h), Ceramic);
             let mut palm = add(wrist, mul(norm(sub(wrist, elbow)), 0.035 * h));
             let mut toe = local(&body, [0., -0.015, 0.045]);
             if dance {
@@ -324,7 +351,7 @@ impl Android {
                 r.cyl(a, face([0., 0.098, 0.]), 0.0085 * h, Dark);
             }
         }
-        if role == Role::Crowd {
+        if crowd {
             return;
         }
         r.ball(torso([0., 0.225, 0.072]), (0.029 + 0.006 * p.core) * h, Glow(hue, 0.3 + 2.2 * p.core));

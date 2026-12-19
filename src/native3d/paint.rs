@@ -30,7 +30,8 @@ pub fn build(b: &Factory<'_>, p: &mut Passes, marble: bool) {
         p.steps.extend(pair.iter().cloned());
     }
     p.steps.push(step("project", &vb, &pa, &va));
-    p.steps.push(b.step("flow", &[b.frame(), (1, Sampler(&s)), (2, T(&va)), (5, T(&vb))], grid));
+    let advect = if marble { "flow" } else { "flow_fluid" };
+    p.steps.push(b.step(advect, &[b.frame(), (1, Sampler(&s)), (2, T(&va)), (5, T(&vb))], grid));
     if marble {
         let (ha, hc) = (large(), large());
         let next = |x, y, u, v| {
@@ -55,7 +56,9 @@ pub fn build(b: &Factory<'_>, p: &mut Passes, marble: bool) {
         p.alternate = Some(next(&c, &hc, &a, &ha));
     } else {
         p.steps.push(b.step("deposit", &[b.frame(), (2, T(&a)), (5, T(&c))], full));
-        p.steps.push(b.step("dye", &[b.frame(), (1, Sampler(&s)), (2, T(&c)), (4, T(&vb)), (5, T(&a))], full));
+        // Backtrace through the projected current used for this step,
+        // before self-advection shifts the jet downstream for the next.
+        p.steps.push(b.step("dye", &[b.frame(), (1, Sampler(&s)), (2, T(&c)), (4, T(&va)), (5, T(&a))], full));
         p.layers.push(b.layer("vs_full", "fs_fluid", Mode::Solid, &[b.frame(), (1, Sampler(&s)), (2, T(&a))], 3, 1));
     }
 }

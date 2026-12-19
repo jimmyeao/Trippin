@@ -58,7 +58,12 @@ impl Show for Fluid {
         let rad = 0.03 * size;
         let aspect = 16. / 9.;
         let g = &mut out.g;
-        g[0] = [dt, (-dt / flow).exp(), (-dt / (dye * (1. + 1.5 * rx.calm))).exp(), swirl * (0.6 + 0.6 * rx.mid_slow)];
+        g[0] = [
+            dt,
+            (-dt / flow).exp(),
+            (-0.7 * dt / (dye * (1. + 1.5 * rx.calm))).exp(),
+            swirl * (0.6 + 0.6 * rx.mid_slow),
+        ];
         let [r, gc, b] = pal.at(hue);
         g[1] = [r, gc, b, shine];
         g[2][0] = rx.gain(0.75, 1.3);
@@ -81,12 +86,16 @@ impl Show for Fluid {
             // empty water can disappear almost entirely under projection.
             let (s, c) = (self.orbit + 1.25 * phrase.sin()).sin_cos();
             let radius = 0.205 + 0.055 * (2. * phrase).cos();
-            let speed = 3. * (1.55 + 2.4 * rx.bass_fast) * force;
+            let speed = 1.8 * (1.55 + 2.4 * rx.bass_fast) * force;
             // Carry the impulse through the rest of the tank as a broad
             // circulation. Reverse with the phrase like the three jets.
             let turn = swing.signum();
-            let spin = (0.23 * speed).min(2.8) * turn;
-            g[7] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * 6.5, rad * 1.95];
+            // A tank-wide turn swirled everything into one disc, even pulsed
+            // on the kick (kicks every beat add up). The kick stays in the jet.
+            let spin = 0.0 * turn;
+            // The circulation moves the field. Keep the jet local so
+            // its two counter-rotating curls fit inside the dyed ring.
+            g[7] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * 2.6, rad * 1.05];
             g[12] = [(-s * turn - 0.35 * c) * speed / aspect, (c * turn - 0.35 * s) * speed, spin, 0.];
             self.colour = pal.hue(hue + 0.5 + 0.15 * phrase.sin());
             self.ink = 0.9;
@@ -94,7 +103,7 @@ impl Show for Fluid {
         let amount = self.ink * dt * (18. + 36. * rx.mid_fast);
         let [r, gc, b] = mul(self.colour, amount);
         g[17] = [r, gc, b, amount];
-        self.ink *= (-dt * 10.).exp();
+        self.ink *= (-dt * 20.).exp();
         g[8] = [0.5, 0.5, rad * 4., 0.];
         g[13] = [0., 5.4 * rx.impact * force * dt, 0., 0.];
     }

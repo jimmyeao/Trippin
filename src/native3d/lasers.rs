@@ -36,18 +36,41 @@ pub fn build(b: &Factory<'_>, p: &mut Passes, s: &crate::gfx::Statics) {
     p.layers.push(b.layer("vs_beam", "fs_beam", Mode::Add, &air, 6, 84));
 }
 
-fn aim(k: usize, p: usize, j: usize, beat: f32, spread: f32, scan: f32, rx: &Rx) -> V3 {
+#[derive(Clone, Copy)]
+struct Fan {
+    base: f32,
+    kick: f32,
+    scan: f32,
+}
+impl Fan {
+    fn multiplier(self) -> f32 {
+        1. + 0.25 * self.kick
+    }
+    fn spread(self) -> f32 {
+        self.base * self.multiplier()
+    }
+}
+
+fn aim(k: usize, p: usize, j: usize, beat: f32, fan: Fan, rx: &Rx) -> V3 {
     let floor = p >= 4;
     let x = j as f32 / 6.5 - 1.;
     let px = (p % 4) as f32 / 1.5 - 1.;
-    let sp = spread * (0.8 + 0.5 * rx.bass_fast);
-    let arc = |a: f32, el| [a.sin(), el, -a.cos()];
+    let sp = fan.spread();
+    let scan = fan.scan;
+    // From the audience a flat fan can just slide along its own sheet.
+    // Open it in elevation too. Opposite banks hinge opposite ways,
+    // keeping the centre of each scan on its programmed path.
+    let bank = if p % 2 == 0 { 1. } else { -1. };
+    let arc = |a: f32, el: f32| [a.sin(), el + bank * x * 0.16 * fan.kick, -a.cos()];
+    // Open the two tiers of cones away from one another as they expand.
+    // That carries the whole ring even when the tips are already spinning.
+    let lift = fan.kick * if floor { -0.085 } else { 0.085 };
     let phase = beat * TAU;
     let angle = j as f32 * TAU / 14.;
     let d = match k {
         1 => {
             let a = angle + phase * 0.25 * if p % 2 == 0 { 1. } else { -1. };
-            let axis = norm([-px * 0.15 + scan, if floor { 0.25 } else { -0.18 }, -1.]);
+            let axis = norm([-px * 0.15 + scan, (if floor { 0.25 } else { -0.18 }) + lift, -1.]);
             let u = norm(cross(axis, [0., 1., 0.]));
             let v = cross(u, axis);
             add(axis, mul(add(mul(u, a.cos()), mul(v, a.sin())), (0.16 + 0.12 * rx.mid_fast) * sp))
@@ -58,13 +81,14 @@ fn aim(k: usize, p: usize, j: usize, beat: f32, spread: f32, scan: f32, rx: &Rx)
                 + scan * 0.38
                 + (0.02 + 0.05 * rx.high_fast) * (x * 4. + phase * 0.25 + p as f32).sin(),
         ),
-        3 => arc((-px * 0.5 + x * 0.18) * sp, if floor { 0.4 } else { -0.2 + 0.05 * x }),
+        3 => arc(-px * 0.5 * fan.base + x * 0.18 * sp, if floor { 0.4 } else { -0.2 + 0.05 * x }),
         4 => {
-            arc((x * 0.22 + 0.7 * (phase * 0.125 + p as f32 * 0.4).sin()) * sp + scan, if floor { 0.3 } else { -0.12 })
+            let sweep = 0.7 * (phase * 0.125 + p as f32 * 0.4).sin() * fan.base;
+            arc(x * 0.22 * sp + sweep + scan, if floor { 0.3 } else { -0.12 })
         }
         5 => {
             let a = angle + p as f32 * 0.7 + phase / 128.;
-            [a.cos() * 0.55 * sp, a.sin() * 0.385 * sp + if floor { 0.3 } else { -0.1 }, -1.]
+            [a.cos() * 0.55 * sp, a.sin() * 0.385 * sp + lift + if floor { 0.3 } else { -0.1 }, -1.]
         }
         _ => arc(x * 0.75 * sp, (if floor { 0.32 } else { -0.16 + 0.06 * (phase / 128.).sin() }) + scan * 0.32),
     };
@@ -81,7 +105,7 @@ pub struct Lasers {
     clock: BeatClock,
     wind: V3,
     density: f32,
-    frame: u32,
+    trace: Option<LaserTrace>,
 }
 impl Default for Lasers {
     fn default() -> Self {
@@ -92,10 +116,59 @@ impl Default for Lasers {
             clock: BeatClock::default(),
             wind: [0.; 3],
             density: 0.75,
-            frame: 0,
+            trace: matches!(std::env::var("TRIPPIN_LASERS_DEBUG").as_deref(), Ok("1")).then(LaserTrace::default),
         }
     }
 }
+// A single sample each second can miss every transient on a 120 BPM
+// track. Track the whole interval, including the final rays sent to WGSL.
+#[derive(Default)]
+struct LaserTrace {
+    elapsed: f32,
+    samples: u32,
+    onsets: u32,
+    peak: f32,
+    min: f32,
+    max: f32,
+    last: Option<V3>,
+    motion: f32,
+    onset_motion: f32,
+}
+impl LaserTrace {
+    fn record(&mut self, dt: f32, rx: &Rx, formation: usize, spread: f32, out: &Frame) {
+        let [x, y, z, _] = out.g[45];
+        let ray = [x, y, z];
+        if let Some(prev) = self.last.replace(ray) {
+            let step = dot(ray, prev).clamp(-1., 1.).acos().to_degrees();
+            self.motion = self.motion.max(step);
+            if rx.kick_onset {
+                self.onset_motion = self.onset_motion.max(step);
+            }
+        }
+        self.elapsed += dt;
+        self.min = if self.samples == 0 { spread } else { self.min.min(spread) };
+        self.max = self.max.max(spread);
+        self.peak = self.peak.max(rx.kick);
+        self.onsets += rx.kick_onset as u32;
+        self.samples += 1;
+        if self.elapsed >= 1. - 1e-5 {
+            eprintln!(
+                "lasers beat={:.2} formation={formation} kick={:.3} peak={:.3} onsets={} spread={spread:.3} range={:.3}..{:.3} max_ray_step_deg={:.2} onset_step_deg={:.2} frames={}",
+                rx.beat_s,
+                rx.kick,
+                self.peak,
+                self.onsets,
+                self.min,
+                self.max,
+                self.motion,
+                self.onset_motion,
+                self.samples
+            );
+            *self = Self { elapsed: (self.elapsed - 1.).max(0.), last: self.last, ..Default::default() };
+        }
+    }
+}
+
 #[derive(Default)]
 struct Scan {
     index: usize,
@@ -151,13 +224,21 @@ impl Show for Lasers {
     fn cut_in(&mut self) {
         self.scan = Scan::default();
         self.stroke = KickStroke::default();
+        if let Some(trace) = &mut self.trace {
+            *trace = LaserTrace::default();
+        }
     }
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
         let [beams, spread, haze, hue, drift] = self.k;
         let beat = self.clock.step(rx.beat_s);
         let scan = self.scan.step(rx.kick_onset, dt);
-        let fan = 1. + 0.25 * self.stroke.step(rx, dt);
-        let spread = spread * fan;
+        // Separate the slow aperture from the 32 ms throw. Keep a direct
+        // response to eased kicks below the onset detector's threshold.
+        let fan = Fan {
+            base: spread * (0.8 + 0.35 * rx.bass_slow),
+            kick: self.stroke.step(rx, dt).max(rx.kick.powf(2.4)),
+            scan,
+        };
         let block = (beat / 16.).floor() as i32;
         let order = [0, 1, 2, 4, 3, 1, 5, 2, 0, 4];
         let old = order[(block - 1).rem_euclid(10) as usize];
@@ -183,9 +264,8 @@ impl Show for Lasers {
         self.density += (0.75 + 0.6 * rx.tension + 0.5 * rx.impact - self.density) * (1. - (-1.5 * dt).exp());
         self.wind = add(self.wind, mul([0.15 * (beat * TAU / 256.).sin(), 0.05, -0.3 - 0.25 * rx.tension], dt));
         out.g[0] = [self.wind[0], self.wind[1], self.wind[2], self.density * haze];
-        out.g[1] = [sheet, beam, close, self.frame as f32];
-        out.g[2] = [fan, scan, 0., 0.];
-        self.frame = (self.frame + 1) % 64;
+        out.g[1] = [sheet, beam, close, 0.];
+        out.g[2] = [fan.multiplier(), scan, fan.spread(), new as f32];
         for (i, c) in [a, b].into_iter().enumerate() {
             let [r, g, b] = lerp3(c, [1.; 3], 0.12 * rx.impact);
             out.g[23 + i] = [r, g, b, 1.];
@@ -226,8 +306,8 @@ impl Show for Lasers {
             Material([0.02; 3], 0.2, 0.25).draw(out, 4, Xf::t(ap), mul(add(a, b), 0.75 + gain));
             out.g[26 + p] = [ap[0], ap[1], ap[2], 1.];
             for j in 0..14 {
-                let from = aim(old, p, j, beat, spread, scan, rx);
-                let to = aim(new, p, j, beat, spread, scan, rx);
+                let from = aim(old, p, j, beat, fan, rx);
+                let to = aim(new, p, j, beat, fan, rx);
                 let angle = dot(from, to).clamp(-1., 1.).acos();
                 let dir = if angle < 0.001 {
                     to
@@ -238,6 +318,9 @@ impl Show for Lasers {
                 let fade = (1. - rx.calm * (0.3 + 0.65 * x)) * if p >= 4 { 1. - 0.8 * rx.calm } else { 1. };
                 out.g[32 + p * 14 + j] = [dir[0], dir[1], dir[2], gain * fade];
             }
+        }
+        if let Some(trace) = &mut self.trace {
+            trace.record(dt, rx, new, fan.spread(), out);
         }
     }
 }

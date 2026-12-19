@@ -146,7 +146,9 @@ fn density(p: vec3f) -> f32 {
     let t1 = min(min(h.x, h.y), min(h.z, limit));
     if t1<=t0 { return vec4f(0.0); }
     let dt = (t1-t0)/24.0;
-    let jitter = fract(52.9829189*fract(dot(i.pos.xy, vec2f(0.06711056, 0.00583715))+f.g[1].w*0.618034));
+    // No temporal resolve here. Dither the samples across pixels, keeping
+    // them fixed between frames so the smoke moves only with wind and light.
+    let jitter = fract(52.9829189*fract(dot(i.pos.xy, vec2f(0.06711056, 0.00583715))));
     var trans = 1.0;
     var col = vec3f(0.0);
     for (var k = 0; k<24; k++) {

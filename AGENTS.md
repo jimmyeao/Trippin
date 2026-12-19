@@ -776,6 +776,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `TRIPPIN_RX_DEBUG=1` logs them per frame. For native Fluid, Lasers and
   Leviathan, compare the `native_rx` lines too. They show the show's own
   feed after Reactivity, the onset, eased kick and values bound for the GPU.
+  `TRIPPIN_LASERS_DEBUG=1` reports the formation, peak kick, onset count,
+  spread range and outer beam's angular step on hits once per second.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light

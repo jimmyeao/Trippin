@@ -73,6 +73,8 @@ fn fluid_kicks_push_once_but_deposit_dye_over_time() {
     show.frame(&rx, &pal, 1. / 60., &mut f);
     assert!(f.g[12][0].hypot(f.g[12][1]) > 4.5);
     assert!(f.g[12][2] > 1.);
+    assert!(f.g[7][2] < 0.09 && f.g[7][3] < 0.04);
+    assert!(f.g[0][2] > (-1.0_f32 / (60. * 1.6)).exp());
     let first = f.g[12];
     let dye = f.g[14][3];
     let ink = f.g[17][3];
@@ -81,7 +83,7 @@ fn fluid_kicks_push_once_but_deposit_dye_over_time() {
     rx.clk = 0.02;
     show.frame(&rx, &pal, 1. / 60., &mut f);
     assert_eq!(f.g[12], [0.; 4]);
-    assert!(f.g[17][3] > 0. && f.g[17][3] < ink);
+    assert!(f.g[17][3] > 0. && f.g[17][3] < 0.8 * ink);
     assert!((jet[0] - f.g[4][0]).abs() < 0.01);
     rx.kick_onset = true;
     rx.bass_fast = 1.;
@@ -165,12 +167,18 @@ fn laser_kick_widens_the_fan_and_steps_the_sheet_in_eighty_ms() {
         rx.kick_onset = onset;
         show.frame(&rx, &pal, 0.04, &mut f);
         let [x, y, z, _] = f.g[45];
-        [x.atan2(-z), y / x.hypot(z)]
+        let [lx, ly, lz, _] = f.g[32];
+        // The mean slope tracks the scanner, the difference tracks
+        // the hinge. Measure both on the rays sent to the GPU.
+        let left = ly / lx.hypot(lz);
+        let right = y / x.hypot(z);
+        [x.atan2(-z), 0.5 * (left + right), right - left]
     };
     let rest = sample(0., false);
     let mid = sample(1., true);
     let end = sample(1., false);
     assert!((end[0] / rest[0] - 1.25).abs() < 1e-4);
+    assert!(rest[2].abs() < 1e-4 && (end[2] - 0.32).abs() < 1e-4);
     assert!(end[1] > rest[1] + 0.02);
     assert!((mid[1] - 0.5 * (rest[1] + end[1])).abs() < 1e-4);
     assert_eq!(sample(1., false), end);
@@ -179,6 +187,28 @@ fn laser_kick_widens_the_fan_and_steps_the_sheet_in_eighty_ms() {
     }
     let released = sample(0., false);
     assert!((released[0] / rest[0] - 1.).abs() < 0.015);
+}
+
+#[test]
+fn eased_kick_alone_moves_every_laser_formation() {
+    let mut show = show::by_name("lasers").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for block in 0..10 {
+        rx.beat_s = 16. * block as f32 + 2.;
+        let mut sample = |kick| {
+            f.begin();
+            rx.kick = kick;
+            show.frame(&rx, &pal, 1. / 60., &mut f);
+            let [x, y, z, _] = f.g[45];
+            ([x, y, z], f.g[2][2])
+        };
+        let (rest, spread) = sample(0.);
+        let (open, wide) = sample(1.);
+        assert!((wide / spread - 1.25).abs() < 1e-4);
+        assert!(len(sub(open, rest)) > 0.02, "stationary beam in block {block}");
+    }
 }
 
 #[test]
@@ -298,6 +328,10 @@ fn robot_stages_keep_their_geometry_and_clearance_on_cut_and_wrap() {
                     .map(|d| d.p[1].to_bits())
                     .collect::<std::collections::HashSet<_>>();
                 assert_eq!(actors.len(), 45);
+                let mut helmets = f.draws.iter().filter(|d| d.mesh >= meshes.len() - 4);
+                assert_eq!(helmets.clone().count(), 45);
+                assert!(helmets.all(|d| d.p[0] == 16. && d.e[0] > 0. && d.xf.t[2] - f.cam.pos[2] > 11.));
+                assert!(f.draws.iter().any(|d| d.p[0] == 16. && d.p[3] == 1. && d.e[0] > 0.9));
                 assert!(f.draws.iter().filter(|d| d.p[0] == 16.).all(|d| !d.add && d.xf.t[2] - f.cam.pos[2] > 6.));
             }
         }

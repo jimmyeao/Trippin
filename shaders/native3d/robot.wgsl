@@ -126,12 +126,19 @@ fn audience(i:V,n:vec3<f32>,v:vec3<f32>)->vec3<f32>{
     // the eye would reject most of the visible grazing normals.
     let wall = normalize(vec3f(-0.45*i.wp.x, 16.0-i.wp.y, 42.0-i.wp.z));
     let grazing = abs(dot(n,v));
-    let rim = 1.0-smoothstep(0.15,0.47,grazing);
+    let rim = 1.0-smoothstep(0.17,0.51,grazing);
     let wall_wrap = 0.34+0.66*smoothstep(-0.48,0.32,dot(n,wall));
     let lamp = club_light(f.g[0].x+0.14*i.p.y+0.004*i.wp.x);
-    let bounce = 0.035*max(0.0,-n.y)*(1.0-smoothstep(1.0,4.2,i.wp.y));
-    let strength = mix(0.46,1.32,i.p.w);
-    return vec3f(0.002)+club_air(i.wp)+lamp*(bounce+strength*rim*wall_wrap);
+    // The same grazing light catches the complete meshes and the moving
+    // shells. Let the floor reveal the bevels without front-lighting them.
+    let metal = i.e.x;
+    let finish = mix(lamp,vec3f(0.85,0.91,1.0),0.16+0.22*metal);
+    let bounce = (0.024+0.083*saturate(0.25-n.y))*(1.0-smoothstep(1.8,5.5,i.wp.y));
+    let r = reflect(-v,n);
+    let strip = smoothstep(0.74,0.98,abs(r.x))*(1.0-smoothstep(0.12,0.65,abs(r.y)));
+    let sheen = 0.055*saturate(n.y+0.18)*(1.0-0.65*metal)+strip*(0.055+0.19*metal);
+    let strength = mix(0.51,1.08,i.p.w);
+    return vec3f(0.003)+club_air(i.wp)+finish*(bounce+sheen+strength*rim*wall_wrap);
 }
 
 fn armour(i:V,n:vec3<f32>,v:vec3<f32>) -> vec3<f32> {

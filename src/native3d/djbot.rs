@@ -171,7 +171,7 @@ impl Show for DjBot {
         let sw = (r.phrase * 0.5).sin() * sway;
         let (z, scale) = if self.club.is_some() {
             // Keep the bottom ray at shoulder height in the first row.
-            r.camera([sw * 4., 6.45 + 0.13 * sway * r.phrase.sin(), -8.5 + 0.55 * rx.tension], [0., 10.8, 36.], 52.);
+            r.camera([sw * 4., 7.42 + 0.13 * sway * r.phrase.sin(), -8.5 + 0.55 * rx.tension], [0., 11.45, 36.], 52.);
             (36., 1.5)
         } else {
             r.camera([sw * 5., 6.5 + 0.5 * sway * r.phrase.sin(), -6.8 + 1.5 * rx.tension], [0., 7., 4.], 52.);
