@@ -232,5 +232,11 @@
   "warp_grid": ["retro", "neon", "flight", "driving"],
   "waveform": ["analyser", "retro", "neon"],
   "waveshaper": ["abstract", "neon", "analyser"],
-  "wire_terrain": ["retro", "neon", "flight"]
+  "wire_terrain": ["retro", "neon", "flight"],
+  "light_cage": ["stage", "geometric", "neon"],
+  "heartbeat": ["analyser", "dark", "neon"],
+  "mirror_cubes_3d": ["stage", "dark", "geometric"],
+  "glass_orb_3d": ["neon", "geometric", "dark"],
+  "moving_heads_3d": ["stage", "neon", "driving"],
+  "neon_shapes_3d": ["neon", "geometric", "dark"]
 }

@@ -1383,7 +1383,7 @@ order, covering EVERY block of every clip:\n\
   \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
   \"finish\": \"clean|cinematic|dreamy|club lights|old film|glitch|starburst\", // optional: lens & film finish, latches\n\
-  \"transition\": \"cut|dissolve|zoom|whip|flash\", // optional: how scene changes move from here, latches\n\
+  \"transition\": \"cut|dissolve|zoom|whip|flash|iris|hex|chevron\", // optional: how scene changes move from here, latches\n\
   \"echo\": 0.4-1.0, // optional: echo trails across THIS block, building to the amount by its end\n\
   \"drive\": 1.1-1.8, // optional: scenes speed up across THIS block to x times, back to 1 after it\n\
   \"accent\": \"ACCENT_NAME\", // optional: a light overlay (from \"accents\") over THIS block\n\
@@ -1426,7 +1426,8 @@ words name what it shows (the app swaps out any further use).
 - transition: how cuts move, latching until the next one. cut (hard, the default for fast \
 runs), dissolve (calm sections: intros, breakdowns, outros), zoom (flies through the old scene: \
 into a drop or a new section), whip (a fast pan: grooves, a section change mid-energy), flash \
-(a white hit: the drop's first beat, big moments). Set it per section: dissolve in the \
+(a white hit: the drop's first beat, big moments), iris / hex / chevron (a neon-edged shape \
+wipe, a beat long: a lift between grooves, a new phrase in a build; sparingly). Set it per section: dissolve in the \
 breakdown, zoom on the block before the drop (it moves the drop's cut), cut inside the drop.\n\
 - accent: a light overlay over the scene for a block (\"accents\" lists them). For lift in a \
 groove or a peak, 2-4 per track; never in breakdowns, never over flight or 3D scenes.\n\

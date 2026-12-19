@@ -164,5 +164,11 @@
   "gallery_cube_3d": 0.21,
   "gimbal_rings_3d": 0.04,
   "light_forest_3d": 0.45,
-  "neon_wall_3d": 0.03
+  "neon_wall_3d": 0.03,
+  "glass_orb_3d": 0.02,
+  "light_cage": 0.45,
+  "heartbeat": 0.51,
+  "mirror_cubes_3d": 0.63,
+  "moving_heads_3d": 0.13,
+  "neon_shapes_3d": 0.2
 }
