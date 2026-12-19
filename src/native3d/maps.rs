@@ -24,6 +24,8 @@ pub enum Map {
     CdjScreen1,
     Forest,
     Village,
+    Dichroic,
+    Stained,
     Lake,
 }
 
@@ -34,6 +36,8 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, map: Map) -> image::ImageR
     let bytes: &[u8] = match map {
         Map::Forest => include_bytes!("../../assets/native3d/HqForest.jpg"),
         Map::Village => include_bytes!("../../assets/native3d/HqVillage.jpg"),
+        Map::Dichroic => include_bytes!("../../assets/native3d/HqGlassDichroic.jpg"),
+        Map::Stained => include_bytes!("../../assets/native3d/HqGlassStained.jpg"),
         Map::Lake => include_bytes!("../../assets/native3d/HqLake.jpg"),
         Map::Studio => include_bytes!("../../assets/native3d/HqStudio.png"),
         Map::Neon => include_bytes!("../../assets/native3d/HqNeonRoom.png"),
@@ -115,6 +119,15 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, map: Map) -> image::ImageR
     Ok(texture.create_view(&Default::default()))
 }
 
+pub(super) fn view<'a>(
+    device: &wgpu::Device, queue: &wgpu::Queue, s: &'a Statics, map: Map,
+) -> anyhow::Result<&'a wgpu::TextureView> {
+    s.native_maps.0[map as usize]
+        .get_or_init(|| upload(device, queue, map).map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("native texture: {e}"))
+}
+
 pub fn group(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -124,10 +137,7 @@ pub fn group(
 ) -> anyhow::Result<(wgpu::BindGroupLayout, wgpu::BindGroup)> {
     let mut views = vec![&s.blue_view; slots.max(2).max(maps.len())];
     for (slot, &map) in views.iter_mut().zip(maps) {
-        *slot = s.native_maps.0[map as usize]
-            .get_or_init(|| upload(device, queue, map).map_err(|e| e.to_string()))
-            .as_ref()
-            .map_err(|e| anyhow::anyhow!("native texture: {e}"))?;
+        *slot = view(device, queue, s, map)?;
     }
     let entry =
         |binding, ty| wgpu::BindGroupLayoutEntry { binding, ty, visibility: wgpu::ShaderStages::FRAGMENT, count: None };

@@ -15,7 +15,7 @@ use crate::link::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
 use crate::showparams::Tweak;
 
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(super) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const NEAR: f32 = 0.1;
 const FAR: f32 = 900.0;
 
@@ -390,6 +390,7 @@ pub struct Native {
     mesh_pipes: Option<MeshPipes>,
     screens: Option<Screens>,
     particles: Option<super::particles::Particles>,
+    private: Option<super::private::Passes>,
     sm: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     // Pipeline errors during a live cut must not panic or retry every frame.
@@ -511,12 +512,15 @@ impl Native {
             add: pipeline(device, colour, &sm, "vs_main", Some("fs_main"), if show.alpha() { Kind::Glass } else { Kind::Add }, geometry),
         });
         let particles = (!counts.is_empty()).then(|| super::particles::Particles::new(device, &bgl, counts));
+        let private = super::private::Passes::new(name, device, queue, statics, &sm, &frame_buf);
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
         }
+        let private = private?;
         let meshes = upload(device, show.build());
         Ok(Self {
             name: name.to_string(),
+            private,
             geometry,
             capacity,
             show,
@@ -596,6 +600,7 @@ impl Native {
             queue.write_buffer(&self.meshes[slot].vb, 0, bytemuck::cast_slice(vertices));
         }
 
+        let smoke = self.name == "lasers";
         if self.depth.as_ref().is_none_or(|d| d.1 != w || d.2 != h) {
             let t = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("native3d depth"),
@@ -604,10 +609,14 @@ impl Native {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | if smoke { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
                 view_formats: &[],
             });
             self.depth = Some((t.create_view(&Default::default()), w, h));
+            if let Some(p) = &mut self.private {
+                p.resize(device, &self.depth.as_ref().unwrap().0);
+            }
         }
 
         let c = self.frame.cam;
@@ -623,6 +632,7 @@ impl Native {
             beam_depth: self.frame.beam_depth,
         };
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&fu));
+        if let Some(p) = &mut self.private { p.prepare(enc); }
         if let Some(p) = &mut self.particles {
             p.step(queue, enc, &self.bg, &self.frame.fields, dt, cut);
         }
@@ -689,7 +699,8 @@ impl Native {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: dv,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load,
+                    store: if smoke { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard } }),
                 stencil_ops: None,
             }),
             ..Default::default()
@@ -732,6 +743,14 @@ impl Native {
         }
         if let Some(s) = &self.screens { s.draw(&mut pass, &self.bg, false, self.frame.sprites); }
         if let Some(p) = &self.particles { p.draw(&mut pass, &self.bg); }
+        if let Some(p) = &self.private {
+            if smoke {
+                drop(pass);
+                p.smoke(enc, target, dv);
+            } else {
+                p.draw(&mut pass);
+            }
+        }
     }
 
     /// Both solid passes consume the same ranges in the packed upload.

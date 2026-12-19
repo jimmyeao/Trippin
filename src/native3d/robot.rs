@@ -195,6 +195,7 @@ pub fn ik(a: V3, target: V3, l1: f32, l2: f32, pole: V3) -> (V3, V3) {
     (add(a, add(mul(dir, along), mul(norm(bend), height))), add(a, mul(dir, reach)))
 }
 
+#[derive(Clone, Copy)]
 pub struct AndroidPose {
     pub pelvis: V3,
     pub yaw: f32,
@@ -210,9 +211,64 @@ pub struct Android {
     pub height: f32,
     pub phones: bool,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Stage,
+    Crowd,
+    Dancer,
+}
+
+// The usual downward elbow pole can fold an arm through the floor
+// in a handstand. Bend towards the upper side of the same IK circle.
+fn limb(a: V3, target: V3, l1: f32, l2: f32, pole: V3, floor: bool) -> (V3, V3) {
+    let (joint, end) = ik(a, target, l1, l2, pole);
+    let limit = 0.23 * l1;
+    if !floor || joint[1] >= limit {
+        return (joint, end);
+    }
+    // Rotate only as far as contact, preserving both bone lengths.
+    // Switching poles altogether would snap the elbow on the way down.
+    let axis = norm(sub(end, a));
+    let centre = add(a, mul(axis, dot(axis, sub(joint, a))));
+    let offset = sub(joint, centre);
+    let radius = len(offset);
+    let side = norm(cross(axis, [0., 1., 0.]));
+    let up = cross(side, axis);
+    let y = ((limit - centre[1]) / up[1].max(1e-6)).clamp(-radius, radius);
+    let x = (radius * radius - y * y).max(0.).sqrt().copysign(dot(side, offset));
+    (add(centre, add(mul(side, x), mul(up, y))), end)
+}
 impl Android {
     pub fn apply(&self, r: &mut PartPool<'_>, p: AndroidPose, hue: f32) {
+        self.pose(r, p, hue, Role::Stage);
+    }
+    pub fn dance(&self, r: &mut PartPool<'_>, p: AndroidPose, hue: f32) {
+        self.pose(r, p, hue, Role::Dancer);
+    }
+
+    /// Keep the DJ's articulation but drop the hidden face electronics
+    /// and use coarse spheres and sleeves for the backlit rows.
+    pub fn audience(&self, r: &mut PartPool<'_>, p: AndroidPose, first: usize, seed: f32, film: bool) {
+        let start = r.out.draws.len();
+        self.pose(r, p, 0., Role::Crowd);
+        for d in &mut r.out.draws[start..] {
+            if d.mesh == 1 || d.mesh == 2 {
+                d.mesh = first + d.mesh - 1;
+            }
+            d.p = [16., seed, 0., 1.];
+        }
+        if film {
+            let h = self.height;
+            let phone = add(p.hands[0], [0., 0.06 * h, 0.]);
+            r.block(phone, mul([0.054, 0.099, 0.013], h), Dark);
+            r.out.draws.last_mut().unwrap().p = [16., seed, 0., 1.];
+            r.block(add(phone, [0., 0., -0.008 * h]), mul([0.044, 0.078, 0.003], h), Glow(r.hue + seed * 0.3, 0.32));
+        }
+    }
+
+    fn pose(&self, r: &mut PartPool<'_>, p: AndroidPose, hue: f32, role: Role) {
         let h = self.height;
+        let dance = role == Role::Dancer;
         let body = euler(0., 180. + p.yaw, 0.);
         let rot = |[x, y, z]: V3| euler(x, y, z);
         let chest = m3_mul(&body, &rot(p.chest));
@@ -230,16 +286,25 @@ impl Android {
         for (i, s) in [-1., 1.].into_iter().enumerate() {
             let shoulder = torso([s * 0.118, 0.28, 0.]);
             let hip = add(p.pelvis, local(&body, [s * 0.055, -0.02, 0.]));
-            let (elbow, wrist) = ik(shoulder, p.hands[i], 0.165 * h, 0.155 * h, m3_apply(&body, [s * 0.6, -1., -0.4]));
-            let (knee, ankle) = ik(hip, p.feet[i], 0.245 * h, 0.245 * h, m3_apply(&body, [s * 0.1, 0., 1.]));
+            let (elbow, wrist) =
+                limb(shoulder, p.hands[i], 0.165 * h, 0.155 * h, m3_apply(&body, [s * 0.6, -1., -0.4]), dance);
+            let (knee, ankle) = limb(hip, p.feet[i], 0.245 * h, 0.245 * h, m3_apply(&body, [s * 0.1, 0., 1.]), dance);
             for (a, b, radius) in
                 [(shoulder, elbow, 0.034), (elbow, wrist, 0.030), (hip, knee, 0.043), (knee, ankle, 0.03655)]
             {
                 r.cyl(a, b, radius * h, Ceramic);
             }
             r.ellipsoid(torso([s * 0.138, 0.295, 0.]), chest, mul([0.085, 0.07, 0.085], h), Ceramic);
-            let palm = add(wrist, mul(norm(sub(wrist, elbow)), 0.035 * h));
-            let foot = add(ankle, local(&body, [0., -0.015, 0.045]));
+            let mut palm = add(wrist, mul(norm(sub(wrist, elbow)), 0.035 * h));
+            let mut toe = local(&body, [0., -0.015, 0.045]);
+            if dance {
+                // The ankle is a world anchor. Let the hips twist over a
+                // planted foot and only turn the toe once it's lifted.
+                toe = lerp3(mul([0., -0.015, -0.045], h), toe, smooth01((ankle[1] / h - 0.05) / 0.08));
+                let contact = smooth01((wrist[1] / h - 0.071) / 0.035);
+                palm[1] = 0.036 * h + (palm[1] - 0.036 * h).max(0.) * contact;
+            }
+            let foot = add(ankle, toe);
             for (c, radius) in [
                 (shoulder, 0.042),
                 (elbow, 0.037),
@@ -258,6 +323,9 @@ impl Android {
                 r.cyl(face([s * 0.076, 0., 0.]), a, 0.0085 * h, Dark);
                 r.cyl(a, face([0., 0.098, 0.]), 0.0085 * h, Dark);
             }
+        }
+        if role == Role::Crowd {
+            return;
         }
         r.ball(torso([0., 0.225, 0.072]), (0.029 + 0.006 * p.core) * h, Glow(hue, 0.3 + 2.2 * p.core));
         r.rotated(face([0., 0.014, 0.062]), head, mul([0.1, 0.04, 0.012], h), Glow(hue + 0.08, 0.25 + 1.4 * p.eye));

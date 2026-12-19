@@ -34,9 +34,6 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) 
     var local = pos;
     var attr = vec4<f32>(0);
     if d.p.x == 16.0 {
-        // The two UV words hold exact byte pairs. Unpack before interpolation.
-        let bytes = u32(uv.x) | (u32(uv.y) << 16u);
-        attr = vec4<f32>(unpack4x8unorm(bytes).rgb, pos.y);
         local.x += d.p.z * pos.y * pos.y;
     } else if d.p.x == 17.0 {
         let q = n*d.e.y + vec3<f32>(0.3,0.17,-0.23)*f.g[0].z*0.3;
@@ -110,12 +107,13 @@ fn screen(i:V) -> vec3<f32> {
 }
 
 fn audience(i:V,n:vec3<f32>,v:vec3<f32>)->vec3<f32>{
-    let hue = pal(0.35+i.p.y*0.3);
-    let rim = pow(1.0-saturate(dot(n,v)),3.0)*1.4*(0.35+0.65*f.g[2].w);
-    let key = saturate(dot(n,normalize(vec3<f32>(0,0.35,1))))*(0.25+0.6*f.g[2].x)*(1.0-0.5*f.g[1].x);
-    let wash = saturate(n.y)*(0.06+0.22*f.g[1].y);
-    let c = i.attr.rgb*i.attr.rgb*(0.025+key*hue*1.6+wash*pal(0.7+i.p.y*0.2))+hue*rim*0.5;
-    return min(c,vec3<f32>(1))*smoothstep(0.0,0.12,i.attr.w);
+    // A narrow grazing reflection inside the opaque contour. Keep it
+    // below bloom and mask the underside away from the wall.
+    let light = normalize(vec3<f32>(-0.5*i.wp.x, 13.0-i.wp.y, 44.0-i.wp.z));
+    let edge = 1.0-smoothstep(0.035,0.21,abs(dot(n,v)));
+    let facing = smoothstep(-0.15,0.42,dot(n,light));
+    let hue = pal(f.g[0].x+0.22*i.p.y+0.004*i.wp.x);
+    return vec3<f32>(0.001,0.0012,0.0018)+hue*edge*facing*(0.36+0.12*f.g[2].w);
 }
 
 fn armour(i:V,n:vec3<f32>,v:vec3<f32>) -> vec3<f32> {
@@ -185,6 +183,13 @@ fn fs_main(i:V) -> @location(0) vec4<f32> {
         let rim=pow(1.0-saturate(abs(dot(n,v))),2.5);
         let hot=smoothstep(0.05,0.45,i.attr.w);
         col=colour(i.p.y+i.attr.w*0.8+n.y*0.15)*(0.18+1.4*rim+1.2*hot*hot)*i.p.z;
+    } else if i.p.x==20.0 {
+        // The low spill from the wall is behind the crowd and depth
+        // tested. It lights the gaps between people, never their backs.
+        let y = i.uv.y-mix(0.23,0.52,i.p.w);
+        let edge = min(i.uv,1.0-i.uv);
+        let falloff = smoothstep(0.0,0.16,min(edge.x,edge.y));
+        col=pal(i.p.y+0.25*i.uv.x)*exp(-9.0*y*y)*i.p.z*falloff;
     } else if i.p.x==19.0 {
         let q = i.uv-0.5;
         col = colour(i.p.y)*i.p.z*exp(-24.0*dot(q,q));

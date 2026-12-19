@@ -282,3 +282,55 @@ cargo run --release -- --snap djbot_3d,robot_rave_3d,assembly_3d,robot_club_3d,r
 ```
 
 Target 1.3 ms per show on the 5070 Ti. Check Robot Club first for triangle cost, then compare Decks and CDJ against Batch 5. Replay a real track through a breakdown, a tracker correction and a drop.
+
+## Round 13
+
+### Renderer and replacements
+
+- `pass.rs` and `private.rs` let a show own compute dispatches, offscreen draws and procedural layers. Pipelines and bind groups are made on show creation. The frame uniform is shared. Only Lasers requests sampleable depth and a second HDR pass, rebinding the read-only depth view on resize. The existing 2D laser scenes are unchanged.
+- `maps.rs` caches the two sRGB glass maps with linear-light mips. The two Alice originals from the Unity textures directory and the skinned android and rig from Resources/Android are copied verbatim into `assets/native3d/` (4,507,392 bytes together). `scenery.rs` shares the energy clock delta across cuts and wraps.
+- `mod.rs` and `show.rs` register all six. Their native stubs replace the six Unity stubs. Removed the old thumbnails, moved both JSON entries for each show and appended the six replacement pairs in `config.rs`. Kept the original C# control IDs, labels, ranges and defaults, the owner's disabled-scene migration, the Colossus character tag and the Lasers stage tag. There are 56 built-in native stubs and no built-in Unity stubs. The external engine and Unity sources remain in place.
+
+### Shows and parity checks
+
+- **Fluid** (`fluid.rs`, shared `paint.rs` and `paint.wgsl`) runs the free-slip 256×144 velocity solver with curl confinement, divergence, 24 Jacobi iterations, gradient subtraction and semi-Lagrangian advection. The 1280×720 RGBA16F dye carries colour and height for glossy shading. Three band jets, one-shot kick velocity, lingering kick ink and an eased central drop flood drive it. The native onset replaces Unity's threshold crossing, and the radial drift wraps cleanly. Watch the plumes after several seconds, at phrase reversals and in quiet passages. The native renderer owns one active show, so leaving the show for another native scene releases the simulation.
+- **Marble** (`marble.rs`, same solver and shader) uses two moving vortices, 20 pressure iterations and paired 1920×1080 pigment and relief/metal fields. The bounded cubic resampling, inverse area displacement, four growing drop slots, two-bar breakdown drops, drop burst, alternating eight-bar comb, relief, softboxes and gold flakes are present. Initial bands are laid in the first advection dispatch with a fixed seed. Check nested rings at the bar's site, comb direction, long-run edge retention and whether the gold catches the light. Benchmark after the first frame, when both cubic samples run.
+- **Kaleido** (`kaleido.rs`, `kaleido.wgsl`) renders a light box and 110 tumbling extruded glass polygons back to front into a private 1024² HDR chamber. A separate pass samples it through radial and triangular mirrors, with colour separation, tube rim and faint outer reflection. Transmission and specular glints share a single blend per pane. A kick adds angular velocity and the mirror mode morphs for a beat every eight bars. The Unity raw-chamber debug switch is omitted. Check the jewel colours, edge glints, overlap order and a full mirror change.
+- **Lasers** (`lasers.rs`, `lasers.wgsl`) uses four overhead and two low projectors, real truss and housings, 84 beams, six formations, four audience rails and four subdivisions between each pair of rays. The 96×32×120 RGBA16F compute bake sums narrow and wide light kernels and writes density in alpha. The 24-step jittered march clips to the box and opaque depth, using one volume fetch and at most one fine noise fetch per step. Sheets and cores evaluate the same wind and density, fade near the lens and use hardware depth testing. The noise octaves use offsets of the renderer's baked smooth channel. The one-beat morph interpolates two moving formations and hue, and the close-beam fade reaches zero. Unity's formation pin is omitted. Marked `@heavy` for the screen-wide march. Check smoke wisps against the saturated cores, the closed cone, the low rail, truss occlusion and a live resize. Benchmark the widest fan and rolling sheet.
+- **Colossus** (`colossus.rs`, `colossus.wgsl`) decodes the 18,364-vertex TCRC body. Both active weights, bone IDs and RGB8 fit exactly in two UV floats. All 11 joint transforms drive the same skinning in depth, colour and reflection. The head uses a displaced UV sphere, camera-tracking pupils and a hinged jaw driven by eased upper mids. The pump uses the aligned beat. The native city uses a different deterministic layout, a procedural sky glow, ten searchlights and the shared puddle floor. Four overlapping city waves let the front reach the first towers 80 m away even above 105 BPM. The camera stays on a front arc at 17–54 m. Check silhouette, seams and eye direction at the extremes, the wet reflection and the skyline during sustained kicks.
+- **Leviathan** (`leviathan.rs`, `leviathan.wgsl`) follows a 96-point spine, computes 33 samples per rib and integrates 1,024 strands of 24 nodes with Verlet length constraints. The opaque spotted skin has gills, moving caustics and glowing margins. Additive filaments and 6,000 drifting motes respect its depth. The unused Unity stringer buffer is omitted. Tangent frames come from the swimming spine, steering uses smooth sines, motes wrap analytically and the pulse history measures 0.75 seconds independent of frame rate. Wing beats and sway follow the beat grid. The camera starts on the creature's own orbit and clears the projected bounds of every rib. Check the bank into a turn, wing-tip sweep, tail pulse and strand roots on a cut and a drop at minimum camera distance.
+
+### Verification
+
+Rustfmt parsed the changed Rust. Static checks covered shader delimiters, reserved identifiers and per-entry resource lists, all six registrations and metadata moves, original asset identity, TCRC lengths, index bounds, weights and winding. `batch_tests.rs` adds one CPU test per show. No build, Rust tests, Naga validation, GPU rendering or timings were run here. Visual parity and the 1.3 ms target at 1080p on the 5070 Ti remain open, particularly for Lasers and Marble.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap fluid_3d,marble_3d,kaleido_3d,lasers_3d,colossus_3d,leviathan_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```
+
+## Round 14
+
+### Robot shows
+
+- **Robot Club** (`djbot.rs`, `robot_club.rs`, `robot.rs`, `robot.wgsl`, scene stub). Raised and pulled back the club camera. At full tension the nearest row centres are still over 9.6 m away along Z. The first three rows use 45 articulated Androids facing the booth, with lower-detail instanced parts and no hidden visor electronics. Half-beat offsets, individual bounce heights and seven gesture choices mix pumps on 1 and 3, raised arms, breakdown sway and three phones. Eased impact and sustained loudness bring different pockets of the crowd up. The 117 Alice instances farther back lean, turn and bounce in staggered, tighter ranks.
+- The audience is outside the reflected draw range. I found no duplicate additive crowd draw. The old material had a broad coloured rim over front-lit bodies, a likely source of the fringe. The new opaque silhouettes have tiny ambient light and a narrow grazing rim facing the LED wall. Depth-tested wall and floor spill light the gaps. Reduced club bloom from 0.60 to 0.36. The referenced club PNG was unavailable here. Check the shoulder crop, thin outlines at 1080p, separation between rows and the DJ's visibility during a drop. Measure against **1.0 ms** with all 162 present.
+- **Robot Rave** (`robot_rave.rs`, `robot.rs`, scene stub). Seven staggered two-bar routines blend over half a beat. Toprock, running man, half-beat robot holds with 60 ms transitions, arm wave, shuffle, one-beat freeze, windmill, six-step and tuck jump use full-body IK. Breakdowns use slower grooves. A drop starts a bar of power moves. In the last bar of every eight the centre takes a rotating solo while the others step back and clap. The sequencer uses the kit's continuous, non-reversing beat. Dancers adjust hip height for planted feet, turn toes in the air and constrain low elbows, knees and palms. Tension no longer slides their floor marks. Watch the freeze hand, scissoring legs, transitions into ground moves and cypher clearance at minimum spread.
+
+### Audio and assets
+
+- **Fluid** (`fluid.rs`). Each onset pushes once across a broad patch of the dyed ring. The emitter swings with the phrase, eased bass sets impulse strength and eased mids feed both the continuous jets and the decaying dye deposit. Check that a kick visibly turns the flow even after the canvas fills.
+- **Lasers** (`lasers.rs`). The eased kick widens the fan by up to 15%. Onsets move the scan to the next bounded stop over 80 ms. Both sides of the four-bar formation morph use the same aim for beams, sheets and smoke. The existing laser name and stage tag keep distortion off. Check the sheet and cone through a morph on a real track.
+- **Leviathan** (`leviathan.rs`, `leviathan.wgsl`). The leading fin tips bottom out on whole beats, with amplitude from eased bass and extra kick downstroke. The existing 0.75 s head-to-tail pulse now expands luminous spots. Camera bounds are unchanged. Check the downstroke against the track and the trailing spots at minimum zoom.
+- **Kaleido** (`maps.rs`, `assets/native3d/HqGlass*.jpg`). The shader uses only RGB. Quality-95 JPEGs retain both 1024 × 1024 maps, sRGB sampling and linear-light mips. Combined size fell from 3,626,093 to 865,438 bytes. Unity originals are unchanged. Check fine coloured edges for compression.
+
+### Verification
+
+Added tests for post-IK hand and foot clearance, planted ankles, spin direction across tracker wrap and correction, freeze duration, cypher selection and laser timing. Extended the crowd, fluid and fin checks in `batch_tests.rs`. Rustfmt parsed the edits and both JPEGs decoded locally. Build, tests, Naga validation, real-track response, rendered appearance and GPU timings still need the owner's machine.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap robot_club_3d,robot_rave_3d,fluid_3d,lasers_3d,leviathan_3d,kaleido_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```

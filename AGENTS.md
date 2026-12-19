@@ -532,10 +532,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first six
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The seven
   port batches (spectrum through prism, murmuration through lightstorm,
   tunnel through tidal_cathedral, groovebox through cdj, fireflies through
-  fire, djbot through dj_battle) map to their own native `*_3d` scenes there.
+  fire, djbot through dj_battle, fluid through leviathan) map to their
+  own native `*_3d` scenes there. No built-in Unity stubs remain.
+  Native show-local compute and offscreen passes live in `private.rs`.
+  Each entry point infers its own bind group, so include exactly the
+  resources that entry uses. Laser smoke samples the opaque depth in
+  a second pass with a read-only depth attachment (`depth_ops: None`).
+  Rebind the depth view on resize. Keep the same scene depth test for
+  the additive sheets and cores.
   Native RobotKit (`src/native3d/robot.rs`) takes world-space targets, left
   first (+x at zero yaw). `robot_club.rs` reads Alice TCRW meshes, flipping
   X and swapping triangle indices 1 and 2 together. The UVs carry RG and BA

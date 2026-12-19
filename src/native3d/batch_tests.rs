@@ -6,6 +6,172 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn fluid_kicks_push_once_but_deposit_dye_over_time() {
+    let mut show = show::by_name("fluid").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    rx.kick_onset = true;
+    rx.clk = 4095.99;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    assert!(f.g[12][0].hypot(f.g[12][1]) > 0.5);
+    let first = f.g[12];
+    let dye = f.g[14][3];
+    let ink = f.g[17][3];
+    let jet = f.g[4];
+    rx.kick_onset = false;
+    rx.clk = 0.02;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    assert_eq!(f.g[12], [0.; 4]);
+    assert!(f.g[17][3] > 0. && f.g[17][3] < ink);
+    assert!((jet[0] - f.g[4][0]).abs() < 0.01);
+    rx.kick_onset = true;
+    rx.bass_fast = 1.;
+    rx.mid_fast = 1.;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    assert!(f.g[12][0].hypot(f.g[12][1]) > first[0].hypot(first[1]) * 2.);
+    assert!(f.g[14][3] > dye);
+}
+
+#[test]
+fn marble_inherits_unspent_area_and_keeps_the_canvas() {
+    let mut show = show::by_name("marble").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    rx.kick_onset = true;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    let area = f.g[8][2];
+    assert_eq!(f.g[0][2], 1.);
+    rx.beat_s = 1.;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    assert_eq!(f.g[0][2], 0.);
+    assert_eq!(f.g[0][3], 1.);
+    assert!(f.g[8][2] > area && f.g[2][2] > 0.);
+    rx.dropped = true;
+    show.frame(&rx, &pal, 1. / 60., &mut f);
+    assert_eq!(f.g[0][3], 4.);
+}
+
+#[test]
+fn kaleido_folds_the_same_chamber_over_a_beat() {
+    let mut show = show::by_name("kaleido").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for (beat, mode) in [(31.99, 0.), (32., 0.), (32.5, 0.5), (33., 1.)] {
+        rx.beat_s = beat;
+        show.frame(&rx, &pal, 1. / 60., &mut f);
+        assert_eq!(f.g[0][2], mode);
+        let mut ids = f.g[4..114].iter().map(|g| g[3] as usize).collect::<Vec<_>>();
+        ids.sort_unstable();
+        assert_eq!(ids, (0..110).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn lasers_keep_the_truss_fixed_and_morph_the_cone_from_the_audience() {
+    let mut show = show::by_name("lasers").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut rig = None;
+    for beat in [15.99, 16., 16.5, 17., 32., 48., 64., 80., 96., 112., 128., 144.] {
+        f.begin();
+        rx.beat_s = beat;
+        rx.bass_fast = 1.;
+        show.frame(&rx, &pal, 1. / 60., &mut f);
+        let fixed = f.draws.iter().map(|d| d.xf).collect::<Vec<_>>();
+        assert_eq!(&fixed, &*rig.get_or_insert_with(|| fixed.clone()));
+        assert!(f.cam.pos[2] <= -10. && f.cam.look[2] > f.cam.pos[2]);
+        if beat == 16.5 {
+            assert_eq!(f.g[1][2], 0.5);
+        }
+        for &[x, y, z, w] in &f.g[32..116] {
+            assert!((len([x, y, z]) - 1.).abs() < 1e-4 && w > 0.);
+        }
+    }
+}
+
+#[test]
+fn laser_kick_widens_the_fan_and_steps_the_sheet_in_eighty_ms() {
+    let mut show = show::by_name("lasers").unwrap();
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    // Freeze both clocks on the open fan and isolate the two controls.
+    rx.beat_s = 2.;
+    let mut sample = |kick, onset| {
+        f.begin();
+        rx.kick = kick;
+        rx.kick_onset = onset;
+        show.frame(&rx, &pal, 0.04, &mut f);
+        let [x, y, z, _] = f.g[45];
+        [x.atan2(-z), y / x.hypot(z)]
+    };
+    let rest = sample(0., false);
+    let mid = sample(1., true);
+    let end = sample(1., false);
+    assert!((end[0] / rest[0] - 1.15).abs() < 1e-4);
+    assert!(end[1] > rest[1] + 0.02);
+    assert!((mid[1] - 0.5 * (rest[1] + end[1])).abs() < 1e-4);
+    assert_eq!(sample(1., false), end);
+}
+
+#[test]
+fn colossus_skin_and_city_clear_the_closest_camera() {
+    let mut show = show::by_name("colossus").unwrap();
+    let meshes = show.build();
+    assert_eq!(meshes[0].verts.len(), 18364);
+    assert!(meshes[0].outward_share() > 0.99 && meshes[2].outward_share() > 0.99);
+    show.set_params(&[2., 2., 2., 3., 0.4, 0.5]);
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for beat in [4095.98, 0., 0.5, 1.] {
+        f.begin();
+        rx.kick = 1.;
+        rx.beat_s = beat;
+        show.frame(&rx, &pal, 1. / 60., &mut f);
+        assert!(f.draws.len() > 1024 && f.draws.len() < show::MAX_INSTANCES);
+        assert!(f.floor.is_some() && f.beams.len() == 10);
+        assert!(f.cam.pos[2] > 10.);
+        assert!(f.draws.iter().all(|d| len(sub(f.cam.pos, d.xf.t)) > 10.));
+        assert!(f.g[21..54].iter().flatten().all(|x| x.is_finite()));
+    }
+}
+
+#[test]
+fn leviathan_pulse_travels_and_the_eye_clears_every_rib() {
+    let mut show = show::by_name("leviathan").unwrap();
+    show.set_params(&[2., 3., 2., 1., 1., 0.15, 0.5]);
+    let mut rx = Rx::default();
+    let mut f = Frame::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for i in 0..120 {
+        if i == 0 || i == 90 {
+            show.cut_in();
+        }
+        rx.beat_s = (4095. + i as f32 / 30.).rem_euclid(4096.);
+        rx.clk = i as f32 / 30.;
+        rx.kick = if i < 5 { 1. } else { 0. };
+        rx.bass_fast = if i < 5 { 1. } else { 0. };
+        show.frame(&rx, &pal, 1. / 60., &mut f);
+        if i == 0 || i == 30 {
+            assert_eq!(f.g[0][2], 0.);
+            assert_eq!(f.g[22][2], 2. * rx.kick);
+            assert_eq!(f.g[0][3] > 2., i == 0);
+        }
+        for (j, &[x, y, z, _]) in f.g[32..].iter().enumerate() {
+            assert!(len(sub(f.cam.pos, [x, y, z])) > if j < 55 { 25.9 } else { 7.9 });
+        }
+        if i == 46 {
+            assert!(f.g[127][3] > 1. && f.g[32][3] == 0.);
+        }
+    }
+}
+
+#[test]
 fn robot_stages_keep_their_geometry_and_clearance_on_cut_and_wrap() {
     let pal = Pal(vec![[1.; 3]; 8]);
     for (id, beams) in
@@ -40,7 +206,15 @@ fn robot_stages_keep_their_geometry_and_clearance_on_cut_and_wrap() {
                 assert!(len(sub(d.xf.t, f.cam.pos)) > 4., "{id} at {beat}");
             }
             if id == "robot_club" {
-                assert_eq!(f.draws.iter().filter(|d| d.p[0] == 16.).count(), 162);
+                assert_eq!(f.draws.iter().filter(|d| d.p[0] == 16. && d.p[3] == 0.).count(), 117);
+                let actors = f
+                    .draws
+                    .iter()
+                    .filter(|d| d.p[0] == 16. && d.p[3] == 1.)
+                    .map(|d| d.p[1].to_bits())
+                    .collect::<std::collections::HashSet<_>>();
+                assert_eq!(actors.len(), 45);
+                assert!(f.draws.iter().filter(|d| d.p[0] == 16.).all(|d| !d.add && d.xf.t[2] - f.cam.pos[2] > 6.));
             }
         }
     }

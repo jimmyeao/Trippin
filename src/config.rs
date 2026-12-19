@@ -1131,6 +1131,12 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_robot_club", "robot_club_3d"),
     ("unity_robot_band", "robot_band_3d"),
     ("unity_dj_battle", "dj_battle_3d"),
+    ("unity_fluid", "fluid_3d"),
+    ("unity_marble", "marble_3d"),
+    ("unity_kaleido", "kaleido_3d"),
+    ("unity_lasers", "lasers_3d"),
+    ("unity_colossus", "colossus_3d"),
+    ("unity_leviathan", "leviathan_3d"),
     // Retired, not ported (owner-approved, Codex triage): the native
     // scene that already covers each look stands in.
     ("unity_aurora", "aurora"),

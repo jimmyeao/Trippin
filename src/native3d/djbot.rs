@@ -170,8 +170,8 @@ impl Show for DjBot {
         let hue = r.hue;
         let sw = (r.phrase * 0.5).sin() * sway;
         let (z, scale) = if self.club.is_some() {
-            // The old six metre build push ended inside the first row.
-            r.camera([sw * 7., 5.2 + 0.6 * sway * r.phrase.sin(), -8. + 2. * rx.tension], [0., 9.5, 36.], 52.);
+            // Keep the bottom ray at shoulder height in the first row.
+            r.camera([sw * 4., 6.45 + 0.13 * sway * r.phrase.sin(), -8.5 + 0.55 * rx.tension], [0., 10.8, 36.], 52.);
             (36., 1.5)
         } else {
             r.camera([sw * 5., 6.5 + 0.5 * sway * r.phrase.sin(), -6.8 + 1.5 * rx.tension], [0., 7., 4.], 52.);

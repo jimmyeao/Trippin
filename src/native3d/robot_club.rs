@@ -61,25 +61,93 @@ pub(super) struct Crowd {
 impl Crowd {
     pub fn build(&mut self, m: &mut Vec<MeshData>) {
         self.first = m.len();
+        m.push(super::mesh::sphere(0.5, 12, 8));
+        m.push(super::gear::lathe(&[[0., 0.5], [0.5, 0.5], [0.5, -0.5], [0., -0.5]], 8));
         m.extend(DESIGNS.iter().map(|d| decode(d).expect("invalid embedded TCRW robot")));
     }
+
     pub fn draw(&self, r: &mut PartPool<'_>) {
-        // The source loop is nine rows of eighteen. Keep the slow, continuous
-        // upper-body drift separate from the grid-locked bounce.
-        for j in 0..9 * 18 {
+        use super::lit::smooth01;
+        use super::mesh::{add, lerp3, mul};
+        use super::robot::{Android, AndroidPose};
+        // Stagger the second rank so its hands appear between heads.
+        for j in 0..45 {
+            let row = j / 15;
+            let x = ((j % 15) as f32 - 7. + 0.5 * (row % 2) as f32) * 2.04 + (h(j, 11) - 0.5) * 0.5;
+            let z = 2. + row as f32 * 3.1 + (h(j, 12) - 0.5) * 0.65;
+            let height = 3.55 + 0.45 * h(j, 13) - 0.12 * row as f32;
             let seed = h(j, 16);
-            let x = ((j % 18) as f32 - 8.5) * 2.5 + (h(j, 11) - 0.5) * 1.2;
-            let z = 1.5 + (j / 18) as f32 * 2.6 + (h(j, 12) - 0.5) * 1.2;
-            let height = 3. + h(j, 13);
-            let yaw = (h(j, 14) - 0.5) * 40.;
-            let phase = r.b - if seed < 0.15 { 0.5 } else { 0. };
-            let bounce =
-                (0.5 - 0.5 * (phase * TAU).cos()).powi(3) * (1. - r.rx.calm) * (0.05 + 0.09 * seed) * (1. + r.rx.kick);
-            let sway = (r.t * TAU * 0.25 + seed * 20.).sin() * (0.03 + 0.05 * r.rx.lum);
-            let xf = Xf::trs([x, bounce, z], euler(0., yaw, 0.), [height; 3]);
-            let mesh = self.first + (h(j, 15) * DESIGNS.len() as f32) as usize;
-            r.out.draws.push(Draw { mesh, xf, p: [16., seed, sway / height, 0.], e: [0.; 4], add: false });
+            let style = (h(j, 15) * 7.) as i32;
+            let b = r.b + (h(j, 21) * 16.).floor() * 0.5;
+            let beat = (b * TAU).cos();
+            let sway = (b * TAU / 4.).sin();
+            let wave = (b * TAU / 8.).sin();
+            let live = 1. - r.rx.calm;
+            let bounce = (0.5 - 0.5 * beat) * (0.045 + 0.05 * seed) * live;
+            let hips = [x + height * (0.025 + 0.03 * seed) * sway, height * (0.413 + bounce + 0.025 * r.rx.calm), z];
+            // Different thresholds let an excited pocket rise before
+            // its neighbours. Keep some heads visible even at the drop.
+            let peak = smooth01((r.rx.lum - 0.52 - 0.29 * seed) / 0.22);
+            let raised = smooth01((r.rx.impact - 0.18 * seed) * 1.85).max(peak);
+            let lift = if style == 0 { 0.22 * raised } else { raised.max(r.rx.calm * (0.6 + 0.4 * seed)) };
+            let film = style == 6 && j % 2 == 0;
+            let mut hands = [[0.; 3]; 2];
+            for (i, s) in [-1., 1.].into_iter().enumerate() {
+                let pump = (0.5 + 0.5 * (r.b * TAU * 0.5).cos()).powi(3);
+                let swing = (b * TAU * 0.5).sin() * s;
+                let free = match style {
+                    1 | 2 if (i == 0) == (style == 1) => [s * 0.19, 0.24 + 0.31 * pump, -0.05 + 0.16 * (1. - pump)],
+                    3 => [s * (0.16 + 0.055 * sway), 0.32 + 0.14 * swing, 0.11],
+                    4 => [s * (0.11 + 0.09 * swing), 0.24 + 0.07 * beat, 0.18],
+                    5 => [s * 0.23 + 0.095 * wave, 0.39 + 0.085 * sway, 0.09],
+                    _ => [s * 0.185, 0.095 + 0.055 * swing, 0.15],
+                };
+                let high = [s * (0.18 + 0.04 * seed) + 0.10 * wave, 0.53 + 0.035 * swing, 0.05 + 0.045 * sway];
+                let hand = if film && i == 0 { [-0.16 + 0.025 * wave, 0.465, 0.12] } else { lerp3(free, high, lift) };
+                hands[i] = add(hips, mul(hand, height));
+            }
+            let feet = [-1., 1.].map(|s| [x + s * 0.085 * height, 0.05 * height, z]);
+            let pose = AndroidPose {
+                pelvis: hips,
+                yaw: 180. - x * 0.9 + 9. * wave,
+                chest: [5. + 4. * beat * live, 10. * sway, 6. * wave],
+                head: [-8. + 5. * beat * live, 12. * wave, 4. * sway],
+                feet,
+                hands,
+                eye: 0.,
+                core: 0.,
+            };
+            Android { height, phones: j % 4 == 1 }.audience(r, pose, self.first, seed, film);
         }
+        // Three pairs of interleaved ranks. The narrowing pitch and
+        // perspective compress the far crowd into a single dance floor.
+        for j in 0..117 {
+            let row = 2 * (j / 39) + if j % 39 < 19 { 0 } else { 1 };
+            let col = if j % 39 < 19 { (j % 39) as f32 - 9. } else { (j % 39) as f32 - 28.5 };
+            let k = j + 45;
+            let seed = h(k, 16);
+            let x = col * (2.12 - 0.055 * row as f32) + (h(k, 11) - 0.5) * 0.65;
+            let z = 11. + row as f32 * 2.23 + (h(k, 12) - 0.5) * 0.78;
+            let height = 3.05 + 0.68 * h(k, 13) - 0.065 * row as f32;
+            let b = r.b + 0.5 * (h(k, 14) * 8.).floor();
+            let swing = (b * TAU / 4.).sin();
+            let yaw = -1.15 * x + 18. * swing + 12. * (seed - 0.5);
+            let bounce = (0.5 - 0.5 * (b * TAU).cos()) * (0.14 + 0.24 * seed) * (1. - 0.8 * r.rx.calm);
+            let lean = (b * TAU * 0.5).sin();
+            let xf = Xf::trs([x, bounce, z], euler(4. + 4. * lean, yaw, 4. * swing), [height; 3]);
+            let mesh = self.first + 2 + (h(k, 15) * DESIGNS.len() as f32) as usize;
+            r.out.draws.push(Draw { mesh, xf, p: [16., seed, 0.035 * lean, 0.], e: [0.; 4], add: false });
+        }
+        let mut spill = Draw::at(3, [0., 4., 43.], [20., r.hue, 0.29 * r.gain, 0.]);
+        spill.xf = Xf::trs(spill.xf.t, super::xf::I3, [64., 16., 1.]);
+        spill.add = true;
+        r.out.draws.push(spill);
+        // Looking down past the near shoulders, the ray hits the dance
+        // floor before the wall. Catch the same spill in those gaps.
+        let mut pool = Draw::at(3, [0., 0.025, 21.], [20., r.hue, 0.15 * r.gain, 1.]);
+        pool.xf = Xf::trs(pool.xf.t, euler(90., 0., 0.), [65., 40., 1.]);
+        pool.add = true;
+        r.out.draws.push(pool);
     }
 }
 
