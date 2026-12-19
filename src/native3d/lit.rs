@@ -30,6 +30,7 @@ pub const GLASS: f32 = 12.0;
 pub const GLOW: f32 = 13.0;
 /// A mirror tile: chrome plus `e` as the light it throws at the eye.
 pub const MIRROR: f32 = 14.0;
+#[allow(dead_code)] // projectors: a kit feature no current show uses
 const MAX_SPOTS: usize = 3;
 
 /// A gobo projector (`Lit::spot`): its patterned light lands on every
@@ -168,6 +169,9 @@ impl Lit {
         out.draws.clear();
         self.lights.clear();
         self.spots.clear();
+        // g[10]: x = how patchy the beams' smoke is (1 = the clouds, 0 =
+        // an even haze); a show sets it after tick.
+        out.g[10] = [1.0, 0.0, 0.0, 0.0];
         let k = self.knobs.use_palette;
         let wa = mix3(look.classic_a, pal.hue(look.spots[0]), k);
         let wb = mix3(look.classic_b, mix3(pal.hue(look.spots[1]), [1.0; 3], look.spots[2]), k);
@@ -193,6 +197,7 @@ impl Lit {
     }
 
     /// A gobo projector lighting the surfaces (up to 3 a frame).
+    #[allow(dead_code)] // projectors: a kit feature no current show uses
     pub fn spot(&mut self, s: Spot) {
         if self.spots.len() < MAX_SPOTS {
             self.spots.push(s);

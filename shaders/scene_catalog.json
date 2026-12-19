@@ -234,7 +234,7 @@
   "wire_terrain": {"see": "wireframe mountains, flying over neon terrain", "mood": "retro-future, synthwave, journey", "colour": "palette lines, dusk sky"},
   "xmas_icons": {"see": "Christmas tree, star, bauble, candy cane, bell, present, wreath, snow", "mood": "festive, cheerful", "colour": "fixed: festive coloured lights"},
   "xmas_snowflakes": {"see": "giant snowflakes growing", "mood": "wintry, magical, cold, festive", "colour": "palette snowflakes"},
-  "gobo_3d": {"see": "three gobo projectors in a smoky room throwing patterned beams (stars, rings, flowers) onto the floor and wall", "mood": "club, theatrical, moody", "colour": "palette"},
+  "light_cage": {"see": "a glowing polygon of light bars throwing shafts of light outward through haze, dark shadow wedges between them", "mood": "club, bold, hypnotic", "colour": "palette"},
   "heartbeat": {"see": "a glowing heart monitor line drawing a heartbeat on every beat", "mood": "tense, alive, pulse", "colour": "palette"},
   "mirror_cubes_3d": {"see": "a cube of mirror tiles turning under spotlights, scattering beams and sparkles round a dark room", "mood": "club, glamorous, hypnotic", "colour": "palette"},
   "glass_orb_3d": {"see": "a glass sphere with glowing neon rings turning inside it over a black mirror floor", "mood": "hypnotic, elegant, futuristic", "colour": "palette"},

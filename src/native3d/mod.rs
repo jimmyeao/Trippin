@@ -8,7 +8,6 @@ pub mod chrome_helix;
 pub mod gallery_cube;
 pub mod gimbal_rings;
 pub mod glass_orb;
-pub mod gobo;
 pub mod light_forest;
 pub mod lit;
 pub mod mirror_cubes;

@@ -519,9 +519,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   favourites, finishes, show controls and remote names over to the port.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
-- **Native lighting rigs** (gobo_3d, moving_heads_3d, mirror_cubes_3d;
-  also glass_orb_3d, neon_shapes_3d; the owner asked for these "not using
-  unity", after VDJ Toolkit 5): lit.wgsl has, besides the LitKit modes,
+- **Native lighting rigs** (moving_heads_3d, mirror_cubes_3d; also
+  glass_orb_3d, neon_shapes_3d, and the 2D light_cage and heartbeat; the
+  owner asked for these "not using unity", after VDJ Toolkit 5). The
+  first cut "lacked the polish of the reference": match the reference's
+  *composition* (square-on to the rig, one bold figure filling the frame,
+  saturated colour gradients, black elsewhere), not just its idea. A
+  gobo-projector room was dropped for light_cage, whose crisp shafts are
+  exact in 2D (the bar under each ray, found analytically). lit.wgsl has, besides the LitKit modes,
   11 BEAM (a `mesh::cone` drawn additive with its *back* faces shaded:
   the ray's span inside the cone is marched in the cone's own space,
   taken from the draw matrix, through smoke, with the gobo cut in),
@@ -536,7 +541,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   7 march steps (mirror_cubes draws ~100: 1.8 -> 0.6 ms), and a mirror's
   reflected beams and sparkles are worked out on the CPU (`hit_room`).
   `--snap-energy` rates these dark rigs near 0; their blurbs say "club"
-  so `scene_meta` lifts them to 0.6.
+  so `scene_meta` lifts them to 0.6. `g[10]` (reset by `Lit::tick`): x is
+  how cloudy the beams' smoke is (moving heads want an even haze), y the
+  brightness of the studio a MIRROR tile reflects.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle

@@ -20,7 +20,7 @@
 //    p.w a second gobo blended in by e.w; e.rgb the beam's colour.
 //  12 glass (additive): a clear shell, only its reflections and a rim.
 //  13 glow (additive, a plane): a soft round spot of e.rgb (a reflected
-//    sparkle on a wall), uv-centred.
+//    sparkle on a wall), uv-centred; e.w adds a hard disc (a lens).
 //  14 mirror tile: chrome, plus e.rgb as the light it reflects at the eye
 //    (the show works out what each tile sees) and a faint silver sheen.
 // Projectors (g[1].w of them, 5 vec4 each from g[112]): pos + cos of the
@@ -287,7 +287,8 @@ fn beam(i: VOut) -> vec3<f32> {
         let q = lp.xy / z;
         let m = gobo_mix(d.p.y, d.p.w, d.e.w, q, d.p.z);
         let wp = f.cam.xyz + rd_w * tt;
-        let smoke = 0.35 + 1.3 * smoothstep(0.2, 0.75, f3s(wp * 0.45 + vec3<f32>(flow * 0.05, -flow * 0.02, flow * 0.03)));
+        let cloud = 0.35 + 1.3 * smoothstep(0.2, 0.75, f3s(wp * 0.45 + vec3<f32>(flow * 0.05, -flow * 0.02, flow * 0.03)));
+        let smoke = mix(1.0, cloud, f.g[10].x);
         // Brightest near the lens, spreading and thinning with distance.
         let fall = 1.0 / (0.25 + 6.0 * z * z) * smoothstep(1.0, 0.75, z) * smoothstep(0.0, 0.02, z);
         // Fade within a few metres of the lens, or a beam fills the frame.
@@ -366,7 +367,8 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     if (mode == 13) {
         let q = i.uv * 2.0 - 1.0;
         let r2 = dot(q, q);
-        let g = exp(-r2 * 9.0) + exp(-r2 * 60.0) * 1.5;
+        // e.w: a hard disc in the middle (a lens), 0 for a soft spot.
+        let g = exp(-r2 * 9.0) + exp(-r2 * 60.0) * 1.5 + smoothstep(0.13, 0.1, r2) * d.e.w;
         return vec4<f32>(d.e.rgb * g * smoothstep(1.0, 0.7, r2) * ACES_MATCH, 0.0);
     }
     let p = i.wp;
@@ -437,7 +439,13 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
         if (mode == 14) {
             let fr = 0.6 + 0.4 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
             let sheen = vec3<f32>(0.035, 0.037, 0.04) * (0.5 + 0.5 * n.y) + pal(0.6 + n.x * 0.2) * 0.012;
-            col += (em.rgb + sheen) * fr;
+            // A mottled studio in the mirror (g[10].y its brightness): soft
+            // boxes and dark gaps, so neighbouring tiles read silver to grey.
+            let r = reflect(-v, n);
+            let mott = smoothstep(0.3, 0.7, n3(r * 4.5 + vec3<f32>(7.0, 3.0, 1.0)));
+            let studio = (0.06 + 0.94 * mott * mott) * (0.6 + 0.4 * r.y) * f.g[10].y;
+            let env = mix(vec3<f32>(1.0), pal(0.55 + r.x * 0.15), 0.08) * studio;
+            col += (em.rgb + sheen + env) * fr;
         }
     }
     let dist = length(f.cam.xyz - p);

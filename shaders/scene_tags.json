@@ -233,7 +233,7 @@
   "waveform": ["analyser", "retro", "neon"],
   "waveshaper": ["abstract", "neon", "analyser"],
   "wire_terrain": ["retro", "neon", "flight"],
-  "gobo_3d": ["stage", "dark", "geometric"],
+  "light_cage": ["stage", "geometric", "neon"],
   "heartbeat": ["analyser", "dark", "neon"],
   "mirror_cubes_3d": ["stage", "dark", "geometric"],
   "glass_orb_3d": ["neon", "geometric", "dark"],
