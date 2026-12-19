@@ -675,6 +675,24 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     spectrum), `wave(x)` (the waveform), and the helpers `bpm_sin`,
     `bpm_tri`, `beat_pulse` (calm-aware), `random_on_beat` and
     `toggle_on_beat`.
+- **Eased audio for shape** (`u.rx4`/`u.rx5`, filled each frame by
+  `native3d::rx::ShaderRx` in the renderer and snaps): `rx_kick()`,
+  `rx_snare()`, `rx_hats()` are hit envelopes (0 between hits, ~50 ms
+  attack), `rx_tension()` rises through a build, `rx_impact()` is the drop's
+  release, `rx_bass()`/`rx_mids()` eased levels, `rx_beat()` the
+  bar-aligned continuous beat and `rx_formation(bars, n)` the formation
+  index plus its one-beat morph. Prefer them to `u.kick`/`hits4` for shape,
+  never in a motion integrator. The hits fire on how far a band *jumped*
+  (`Pulse`): following `hits4` itself (as `Rx::kick` still does for the
+  native shows) sat at 0.40-0.65 on a real trance track, a pump nobody
+  could see. `TRIPPIN_RX_DEBUG=1` logs them per frame.
+- **Flight scenes:** a scene is a flight if its name/blurb says so
+  (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
+  changes shape and they never flash on the beat: put the music into light
+  travelling over fixed structure (windows filling as meters in
+  bass_blocks, rim light climbing arch_run's arches, a contour over
+  wire_terrain, lit arcs round neon_portals' frames). A count is fixed or
+  changes on a phrase with a morph (hypno's arms via `rx_formation`).
 - **Other helpers:**
   - `palette(t)` is the global palette. Square it for saturation.
   - For noise: `hash21` (PCG), `noise`, `fbm`, `tnoise` (the 64³ volume) and
