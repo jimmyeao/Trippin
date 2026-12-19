@@ -1,8 +1,8 @@
 // @heavy — 2026 tier. @bloom 0.8 @tonemap agx
 // Cab view from a subway train at speed: tunnel lights streak past, rails
-// gleam ahead, cable runs blur along the walls, and every 16 beats the
-// tunnel bursts open into a bright tiled station that flashes by on the
-// downbeat of the phrase.
+// gleam ahead, cable runs blur along the walls: dark tunnel all the way
+// (the bright tiled stations were dropped: owner, "just keep the dark
+// tunnel bits").
 // Analytic box geometry per zone (tunnel / station) with a zone-hopping
 // trace (≤3 hops), lights drawn as motion-streaked capsules. Cheap.
 // Travel is locked to the tempo clock (8 m per beat: two lights a beat, the
@@ -24,7 +24,7 @@ struct Zone {
 fn zone_at(z: f32) -> Zone {
     var zn: Zone;
     let m = z - floor(z / ST_P) * ST_P;
-    if m < ST_LEN {
+    if false && m < ST_LEN {
         zn.hw = 7.0;
         zn.ceil = 5.5;
         zn.station = 1.0;

@@ -1,6 +1,9 @@
 // A tron-style ground plane rushing under the camera — bright neon grid,
 // glowing horizon line, spectrum-lit line colour. The run turns 90 degrees
 // left or right on every bar line, the grid swinging round (direction).
+// Shape: a skyline of spectrum bars stands on the horizon (lows in the
+// middle, highs out to the sides), each as tall as its band, mirrored in
+// the grid; the floor itself never moves (owner: it "does nothing").
 
 const PATH_D: f32 = 2.0;   // a bar's run: two grid lines a beat (race limit)
 const PATH_START: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
@@ -92,14 +95,47 @@ fn right_of(f: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(f.z, 0.0, -f.x);
 }
 
+// The skyline: bar index across the screen and the height of the bar
+// above the horizon (screen units), from the eased, auto-gained spectrum.
+const BARS: f32 = 16.0;   // bars each side of the centre
+
+struct Bar {
+    h: f32,      // bar height above the horizon
+    inside: f32, // 1 inside the bar's width (soft edges), 0 in the gaps
+    band: f32,   // 0 lows .. 1 highs
+};
+
+fn skyline(x: f32) -> Bar {
+    let ax = abs(x) / (0.5 * aspect());
+    let k = floor(ax * BARS);
+    let fx = fract(ax * BARS);
+    var b: Bar;
+    b.band = (k + 0.5) / BARS;
+    let lvl = spec_eased(b.band * 0.9);
+    // Taller in the middle; the drop lifts the whole skyline.
+    b.h = (0.02 + 0.42 * pow(lvl, 1.5) * (1.0 - 0.4 * b.band)) * (1.0 + 0.3 * rx_impact());
+    b.inside = smoothstep(0.08, 0.2, fx) * smoothstep(0.92, 0.8, fx) * step(ax, 1.0);
+    return b;
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
+    let sky = skyline(p.x);
+    let bar_col = mix(palette(0.55 + u.hue), palette(0.95 + u.hue), sky.band);
 
     // Sky: gradient with a bright horizon glow.
     var col = mix(vec3<f32>(0.04, 0.01, 0.08), vec3<f32>(0.0, 0.0, 0.015),
                   clamp(-p.y * 1.5 + 0.5, 0.0, 1.0));
     col += palette(0.9 + u.hue) * exp(-abs(p.y) * 14.0) * (0.6 + 0.6 * rx_bass());
+    if p.y <= 0.0 {
+        // The bars, standing on the horizon (+y is down the screen).
+        let up = -p.y;
+        let body = step(up, sky.h) * sky.inside;
+        let cap = exp(-abs(up - sky.h) * 160.0) * sky.inside;
+        let grad = 0.35 + 0.65 * up / max(sky.h, 1e-3);
+        col = mix(col, bar_col * grad * 1.1, body * 0.92) + bar_col * cap * 1.6;
+    }
 
     if (p.y > 0.005) {
         // Perspective depth: 1/y, clamped so the horizon isn't infinite.
@@ -122,6 +158,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         // Dark ground fill between lines.
         col = mix(col, vec3<f32>(0.008, 0.004, 0.03),
                   (1.0 - max(lx, ly)) * clamp(p.y * 2.0, 0.0, 0.9));
+        // The skyline mirrored in the grid, fading with distance below it.
+        let refl = step(p.y, sky.h) * sky.inside * exp(-p.y * 14.0);
+        col += bar_col * refl * 0.35;
         // Haze pooling at the horizon.
         col += palette(0.7 + u.hue) * exp(-p.y * 9.0) * 0.25;
     }
