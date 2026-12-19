@@ -519,6 +519,24 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   favourites, finishes, show controls and remote names over to the port.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
+- **Native lighting rigs** (gobo_3d, moving_heads_3d, mirror_cubes_3d;
+  also glass_orb_3d, neon_shapes_3d; the owner asked for these "not using
+  unity", after VDJ Toolkit 5): lit.wgsl has, besides the LitKit modes,
+  11 BEAM (a `mesh::cone` drawn additive with its *back* faces shaded:
+  the ray's span inside the cone is marched in the cone's own space,
+  taken from the draw matrix, through smoke, with the gobo cut in),
+  12 GLASS (additive fresnel shell), 13 GLOW (a soft sprite on a plane,
+  e.g. a mirror's sparkle on a wall) and 14 MIRROR (chrome plus `e.rgb`,
+  the light the show worked out the tile throws at the eye). `Lit::spot`
+  adds up to 3 gobo projectors that light every surface with their
+  pattern (`gobo()` ids: 0 open, 1 triangle, 2 starburst, 3 dot ring,
+  4 breakup, 5 rings, 6 flower; `gobo_mix` morphs two), and `Lit::beam`
+  draws a spot's shaft. Beams fade within a few metres of the lens (the
+  converge formation's crossing point filled the frame), thin beams take
+  7 march steps (mirror_cubes draws ~100: 1.8 -> 0.6 ms), and a mirror's
+  reflected beams and sparkles are worked out on the CPU (`hit_room`).
+  `--snap-energy` rates these dark rigs near 0; their blurbs say "club"
+  so `scene_meta` lifts them to 0.6.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle
@@ -1535,7 +1553,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   A transition snapshots the outgoing frame (`targets[prev]` copied into
   `TransRes::tex` when it starts) and `shaders/trans.wgsl` draws it
   premultiplied over the new scene before the accent and dancer: dissolve
-  2 beats, zoom 1, whip 0.75; flash is `dir.flash`. Drive multiplies
+  2 beats, zoom 1, whip 0.75, and the shape wipes iris, hex and chevron
+  a beat each (the new scene grows out of the shape, its edge a neon rim
+  in the palette; `wipe_sd` in trans.wgsl, a signed distance, negative
+  inside); flash is `dir.flash`. Drive multiplies
   flow speed and the clocks, still capped at the race limit (4.5
   beats/s). `TRIPPIN_TRANS_TEST=<kind>` moves every scene change that
   way outside shows (drive it with OSC `/trippin/scene/next` to look).
