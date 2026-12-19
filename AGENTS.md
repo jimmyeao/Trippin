@@ -685,7 +685,16 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   never in a motion integrator. The hits fire on how far a band *jumped*
   (`Pulse`): following `hits4` itself (as `Rx::kick` still does for the
   native shows) sat at 0.40-0.65 on a real trance track, a pump nobody
-  could see. `TRIPPIN_RX_DEBUG=1` logs them per frame.
+  could see; the native shows' `Rx::kick` is the same pulse now.
+  `spec_eased(x)` is the spectrum auto-gained per bin (`Rx::spec`): draw
+  bars, skylines and meters with it, never raw `spec()` (0.04-0.3 on real
+  music). Event shapes that should land *on* the hit grow as the pulse
+  decays (`r = r0 + k * (1 - rx_kick())`, brightness the pulse): a ring
+  that fades in over its first moments can't carry the kick (shockwaves'
+  beat rings measured kick r -0.08 until the kick got its own ring).
+  Feedback above ~0.5 under a busy trace or rings washes the frame (scope
+  and shockwaves were mint and turquoise sheets at 0.90-0.93).
+  `TRIPPIN_RX_DEBUG=1` logs them per frame.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light
