@@ -6,6 +6,125 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn booth_shots_clear_the_controls_and_leave_the_printed_panels_fixed() {
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    for (name, maps, plates, min_y) in [("groovebox", 1, 1, 1.15), ("decks", 9, 3, 1.62), ("cdj", 5, 3, 1.92)] {
+        let mut show = show::by_name(name).unwrap();
+        let meshes = show.build();
+        assert!(show.geometry() == Geometry::Instanced);
+        assert_eq!(show.images().len(), maps);
+        assert_eq!(show.mesh_map_slots(), 9);
+        for m in &meshes {
+            assert!(m.idx.iter().all(|&k| (k as usize) < m.verts.len()));
+            assert!(m.outward_share() > 0.99);
+        }
+        let mut knobs = vec![1.0; show.params().len()];
+        knobs[0] = 2.0;
+        *knobs.last_mut().unwrap() = 0.5;
+        show.set_params(&knobs);
+        let mut f = Frame::default();
+        let mut rx = Rx::default();
+        let mut base = None;
+        for bar in 0..64 {
+            rx.beat_s = bar as f32 * 4.0;
+            rx.bpm = if bar < 32 { 80.0 } else { 160.0 };
+            rx.bass_fast = (bar % 2) as f32;
+            rx.calm = (bar / 32) as f32;
+            show.cut_in();
+            f.begin();
+            show.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+            assert!(f.cam.pos[1] >= min_y - 0.001 && len(sub(f.cam.look, f.cam.pos)) > 0.7, "{name} bar {bar}");
+            assert!(f.draws.iter().all(|d| d.mesh < meshes.len() && !d.add));
+            let bodies: Vec<_> =
+                f.draws.iter().filter(|d| d.p[0] == 0.0 && matches!(d.p[3] as i32, 1 | 2)).map(|d| d.xf).collect();
+            assert_eq!(bodies.len(), plates);
+            let state = (bodies, f.draws.len());
+            if let Some(original) = &base {
+                assert_eq!(&state, original);
+            } else {
+                base = Some(state);
+            }
+        }
+    }
+}
+
+#[test]
+fn groovebox_keys_follow_the_selected_pattern_across_beat_wrap() {
+    let mut s = show::by_name("groovebox").unwrap();
+    s.build();
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut f = Frame::default();
+    let mut rx = Rx::default();
+    let mut key = |beat| {
+        rx.beat_s = beat;
+        f.begin();
+        s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+        f.draws.iter().find(|d| (d.xf.t[0] + 1.68).abs() < 0.001 && (d.xf.t[2] + 1.51).abs() < 0.001).unwrap().xf.t[1]
+    };
+    let pressed = key(0.05);
+    let rest = key(0.30);
+    assert!((rest - pressed - 0.035).abs() < 0.001);
+    assert_eq!(key(16.05), rest); // Snare on two and four.
+    key(2000.0);
+    key(4000.0);
+    key(4095.875);
+    assert_eq!(key(0.05), rest); // Pattern 256 is the offbeat hat, not the kick.
+}
+
+#[test]
+fn zero_pitch_strobe_holds_while_the_record_turns() {
+    let mut s = show::by_name("decks").unwrap();
+    s.build();
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut f = Frame::default();
+    let mut rx = Rx::default();
+    rx.bpm = 124.0;
+    let mut frame = || {
+        f.begin();
+        s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+        (f.draws.iter().find(|d| d.p[0] == 1.0).unwrap().xf, f.g[24][2], f.g[25][2])
+    };
+    let a = frame();
+    let b = frame();
+    assert_ne!(a.0, b.0);
+    assert_eq!(a.1, b.1);
+    assert_ne!(a.2, b.2);
+}
+
+#[test]
+fn cdj_starts_in_phase_and_releases_the_loop_without_a_camera_cut() {
+    let mut s = show::by_name("cdj").unwrap();
+    s.build();
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    let mut f = Frame::default();
+    let mut rx = Rx::default();
+    rx.bpm = 126.0;
+    let mut frame = |beat, calm, drop| {
+        rx.beat_s = beat;
+        rx.calm = calm;
+        rx.dropped = drop;
+        f.begin();
+        s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+        let mut players = [[0.0; 3]; 2];
+        for d in f.draws.iter().filter(|d| d.p[0] == 7.0) {
+            players[d.p[2] as usize] = [d.p[3], d.e[0], d.e[1]];
+        }
+        (players, f.cam.look)
+    };
+    let (start, look) = frame(48.0, 1.0, false);
+    for beat in 49..52 {
+        frame(beat as f32, 1.0, false);
+    }
+    assert_eq!(start[0], [80.0, 1.0, 1.0]);
+    assert_eq!(frame(52.0, 1.0, false).0[0], start[0]);
+    let (release, still) = frame(52.25, 0.0, true);
+    assert_eq!(release[0], [80.25, 0.0, 1.0]);
+    assert_eq!(still, look);
+    assert_eq!(frame(95.875, 0.0, false).0[1], [0.0; 3]);
+    assert_eq!(frame(96.125, 0.0, false).0[1], [0.125, 0.0, 1.0]);
+}
+
+#[test]
 fn screen_shows_keep_finite_poses_and_fixed_mesh_uploads() {
     let pal = Pal(vec![[0.9, 0.3, 0.1]; 8]);
     for (name, draws, beams, maps, vertices) in [

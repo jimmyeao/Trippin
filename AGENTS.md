@@ -532,9 +532,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
   halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
   rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
-  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first three
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The first four
   port batches (spectrum through prism, murmuration through lightstorm,
-  tunnel through tidal_cathedral) map to their own native `*_3d` scenes there.
+  tunnel through tidal_cathedral, groovebox through cdj) map to their own
+  native `*_3d` scenes there.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
 - **Native geometry** defaults to `Geometry::Mesh`. For repeated props,
@@ -546,6 +547,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   resets to world up each frame. The GearKit installation scripts give
   dimensions in metres, so `gear::finish` converts the entire rig and
   camera to 10 cm units together, after the beam fades.
+- **Native DJ gear** (`booth.rs`, `gear_mesh.rs`, `booth.wgsl`) already
+  uses 10 cm units. Skip `gear::finish`. Place controls in mm from the near
+  left corner of the drawing in `tools/gear_textures.py`. Local +z runs
+  toward the back. Flip V once when sampling the print. Mesh shaders opt
+  into the same group 1 as the sky via `Show::mesh_map_slots`. Reserve
+  every slot declared by the shared shader even when a show uses only
+  one image. Supply maps in binding order starting at binding 2. The
+  printed panels use a clamped anisotropic sampler at binding 0.
 - **Native full-screen shows** opt into `Show::screens` and use
   `Geometry::Screen` if there are no meshes. `vs_full` reconstructs a ray
   with clip Y up. Instance 0 is the sky, 1 the foreground. Screen group 1

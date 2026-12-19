@@ -1,5 +1,5 @@
-//! Native screen materials share the renderer's volume. Keep the four
-//! illustrated maps resident across cuts, decoded only on first use.
+//! Screen and mesh materials share the renderer's volume. Maps stay
+//! resident across cuts, decoded only on first use.
 use crate::gfx::Statics;
 use std::sync::OnceLock;
 
@@ -9,10 +9,23 @@ pub enum Map {
     Neon,
     Synth,
     Rose,
+    DrumPlate,
+    TTPlate,
+    StartBtn,
+    Slipmat,
+    MixPanel,
+    FxScreen,
+    Label0,
+    Label1,
+    Label2,
+    Label3,
+    CdjPlate,
+    CdjScreen0,
+    CdjScreen1,
 }
 
 #[derive(Default)]
-pub struct Cache([OnceLock<Result<wgpu::TextureView, String>>; 4]);
+pub struct Cache([OnceLock<Result<wgpu::TextureView, String>>; Map::CdjScreen1 as usize + 1]);
 
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, map: Map) -> image::ImageResult<wgpu::TextureView> {
     let bytes: &[u8] = match map {
@@ -20,6 +33,19 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, map: Map) -> image::ImageR
         Map::Neon => include_bytes!("../../assets/native3d/HqNeonRoom.png"),
         Map::Synth => include_bytes!("../../assets/native3d/HqSynthSky.png"),
         Map::Rose => include_bytes!("../../assets/native3d/TidalRose.png"),
+        Map::DrumPlate => include_bytes!("../../assets/native3d/gear/GearDrumPlate.jpg"),
+        Map::TTPlate => include_bytes!("../../assets/native3d/gear/GearTTPlate.jpg"),
+        Map::StartBtn => include_bytes!("../../assets/native3d/gear/GearStartBtn.jpg"),
+        Map::Slipmat => include_bytes!("../../assets/native3d/gear/GearSlipmat.jpg"),
+        Map::MixPanel => include_bytes!("../../assets/native3d/gear/GearMixPanel.jpg"),
+        Map::FxScreen => include_bytes!("../../assets/native3d/gear/GearFxScreen.png"),
+        Map::Label0 => include_bytes!("../../assets/native3d/gear/GearLabel0.png"),
+        Map::Label1 => include_bytes!("../../assets/native3d/gear/GearLabel1.png"),
+        Map::Label2 => include_bytes!("../../assets/native3d/gear/GearLabel2.png"),
+        Map::Label3 => include_bytes!("../../assets/native3d/gear/GearLabel3.png"),
+        Map::CdjPlate => include_bytes!("../../assets/native3d/gear/GearCdjPlate.jpg"),
+        Map::CdjScreen0 => include_bytes!("../../assets/native3d/gear/GearCdjScreen0.png"),
+        Map::CdjScreen1 => include_bytes!("../../assets/native3d/gear/GearCdjScreen1.png"),
     };
     let mut img = image::load_from_memory(bytes)?.into_rgba8();
     let (w, h) = img.dimensions();
@@ -88,8 +114,9 @@ pub fn group(
     queue: &wgpu::Queue,
     s: &Statics,
     maps: &[Map],
+    slots: usize,
 ) -> anyhow::Result<(wgpu::BindGroupLayout, wgpu::BindGroup)> {
-    let mut views = [&s.blue_view; 2];
+    let mut views = vec![&s.blue_view; slots.max(2).max(maps.len())];
     for (slot, &map) in views.iter_mut().zip(maps) {
         *slot = s.native_maps.0[map as usize]
             .get_or_init(|| upload(device, queue, map).map_err(|e| e.to_string()))
@@ -103,24 +130,41 @@ pub fn group(
         view_dimension,
         multisampled: false,
     };
+    let mut bindings = vec![
+        entry(0, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+        entry(1, tex(wgpu::TextureViewDimension::D3)),
+    ];
+    // A shallow view along a panel can span several texels in depth
+    // while the lettering is still resolved horizontally. Keep the
+    // repeating sampler for the full-screen shows' panoramas and noise.
+    let print = (slots > 0).then(|| {
+        device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("native3d printed panels"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 4,
+            ..Default::default()
+        })
+    });
+    let sampler = print.as_ref().unwrap_or(&s.repeat);
+    let mut entries = vec![
+        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(sampler) },
+        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&s.noise3_view) },
+    ];
+    for (i, view) in views.into_iter().enumerate() {
+        let binding = i as u32 + 2;
+        bindings.push(entry(binding, tex(wgpu::TextureViewDimension::D2)));
+        entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) });
+    }
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native3d maps"),
-        entries: &[
-            entry(0, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-            entry(1, tex(wgpu::TextureViewDimension::D3)),
-            entry(2, tex(wgpu::TextureViewDimension::D2)),
-            entry(3, tex(wgpu::TextureViewDimension::D2)),
-        ],
+        entries: &bindings,
     });
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("native3d maps"),
         layout: &layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&s.repeat) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&s.noise3_view) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(views[0]) },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(views[1]) },
-        ],
+        entries: &entries,
     });
     Ok((layout, group))
 }

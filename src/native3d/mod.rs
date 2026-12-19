@@ -5,18 +5,23 @@
 pub mod basscore;
 #[cfg(test)]
 mod batch_tests;
+mod booth;
 pub mod bulb_grid;
+pub mod cdj;
 pub mod chains;
 pub mod chladni;
 pub mod chrome;
 pub mod chrome_helix;
 pub mod crystals;
+pub mod decks;
 pub mod eclipse;
 pub mod fibres;
 pub mod gallery_cube;
 pub mod gear;
+mod gear_mesh;
 pub mod gimbal_rings;
 pub mod glass_orb;
+pub mod groovebox;
 pub mod ink;
 pub mod jellyfish;
 pub mod kinetic;

@@ -180,8 +180,11 @@ impl Frame {
 
 pub trait Show: Send {
     fn screens(&self) -> &'static [Screen] { &[] }
-    /// Up to two sRGB maps, cached on the renderer's device.
+    /// sRGB maps, cached on the renderer's device.
     fn images(&self) -> &'static [super::maps::Map] { &[] }
+    /// Opt mesh colour passes into group 1. A shared shader can declare
+    /// more slots than a particular show needs to populate.
+    fn mesh_map_slots(&self) -> usize { 0 }
     /// Blend the transparent list back to front instead of summing it.
     fn alpha(&self) -> bool { false }
     /// A fixed topology mesh whose vertices alone change each frame.
@@ -242,6 +245,9 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "pendulum" => Some(Box::new(super::pendulum::Pendulum::default())),
         "jellyfish" => Some(Box::new(super::jellyfish::Jellyfish::default())),
         "tidal_cathedral" => Some(Box::new(super::tidal_cathedral::TidalCathedral::default())),
+        "groovebox" => Some(Box::new(super::groovebox::Groovebox::default())),
+        "decks" => Some(Box::new(super::decks::Decks::default())),
+        "cdj" => Some(Box::new(super::cdj::Cdj::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
         "bulb_grid" => Some(Box::new(super::bulb_grid::BulbGrid::default())),
         "chrome_helix" => Some(Box::new(super::chrome_helix::ChromeHelix::default())),

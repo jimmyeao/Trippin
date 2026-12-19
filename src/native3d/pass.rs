@@ -136,8 +136,6 @@ fn upload(device: &wgpu::Device, meshes: Vec<MeshData>) -> Vec<GpuMesh> {
         .collect()
 }
 
-/// Keep the existing mesh pipeline layout for every show. Only the
-/// billboard and full-screen passes need a second bind group.
 fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -265,7 +263,8 @@ struct Effects {
 }
 
 impl Effects {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, show: &wgpu::ShaderModule, geometry: Geometry) -> Self {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, show: &wgpu::ShaderModule,
+        geometry: Geometry, material: Option<&wgpu::PipelineLayout>) -> Self {
         let buffer = |label: &str, size: usize, usage: wgpu::BufferUsages| device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: size as u64,
@@ -315,7 +314,7 @@ impl Effects {
         Self {
             beams, glows, instances, reflected, reflected_bg,
             mirror: (geometry != Geometry::Screen).then(||
-                pipeline(device, &mesh_pl, show, "vs_main", Some("fs_main"), Kind::Mirror, geometry)),
+                pipeline(device, material.unwrap_or(&mesh_pl), show, "vs_main", Some("fs_main"), Kind::Mirror, geometry)),
             beam: pipeline(device, &pl, &sm, "vs_beam", Some("fs_beam"), Kind::Batch, Geometry::Mesh),
             glow: pipeline(device, &pl, &sm, "vs_glow", Some("fs_glow"), Kind::Batch, Geometry::Mesh),
             ground: pipeline(device, &mesh_pl, &sm, "vs_ground", Some("fs_ground"), Kind::Ground, Geometry::Mesh),
@@ -352,7 +351,9 @@ struct MeshPipes {
     add: wgpu::RenderPipeline,
 }
 
+/// Mesh colour passes can opt into the full-screen material group.
 struct Screens {
+    mesh_layout: Option<wgpu::PipelineLayout>,
     maps: wgpu::BindGroup,
     layers: Vec<(Screen, wgpu::RenderPipeline)>,
 }
@@ -463,19 +464,14 @@ impl Native {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let maps = if show.screens().is_empty() { None } else {
-            Some(super::maps::group(device, queue, statics, show.images())?)
+        let slots = show.mesh_map_slots();
+        let maps = if show.screens().is_empty() && slots == 0 { None } else {
+            Some(super::maps::group(device, queue, statics, show.images(), slots)?)
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: path.to_str(),
             source: wgpu::ShaderSource::Wgsl(src.into()),
-        });
-        // Hidden fragments otherwise run the whole line-light loop.
-        let mesh_pipes = (geometry != Geometry::Screen).then(|| MeshPipes {
-            pre: pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth, geometry),
-            pipe: pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry),
-            add: pipeline(device, &pl, &sm, "vs_main", Some("fs_main"), if show.alpha() { Kind::Glass } else { Kind::Add }, geometry),
         });
         let screens = maps.map(|(layout, maps)| {
             let full = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -491,7 +487,15 @@ impl Native {
                 };
                 (layer, pipeline(device, &full, &sm, "vs_full", Some(fs), kind, Geometry::Mesh))
             }).collect();
-            Screens { maps, layers }
+            Screens { maps, layers, mesh_layout: (slots > 0).then_some(full) }
+        });
+        // Printed panels use the same maps as a sky. Depth still needs
+        // only the instance stream and camera.
+        let colour = screens.as_ref().and_then(|s| s.mesh_layout.as_ref()).unwrap_or(&pl);
+        let mesh_pipes = (geometry != Geometry::Screen).then(|| MeshPipes {
+            pre: pipeline(device, &pl, &sm, "vs_main", None, Kind::Depth, geometry),
+            pipe: pipeline(device, colour, &sm, "vs_main", Some("fs_main"), Kind::Opaque, geometry),
+            add: pipeline(device, colour, &sm, "vs_main", Some("fs_main"), if show.alpha() { Kind::Glass } else { Kind::Add }, geometry),
         });
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(anyhow!("{}: {e}", path.display()));
@@ -606,7 +610,8 @@ impl Native {
         if self.frame.floor.is_some() || !self.frame.beams.is_empty() || !self.frame.glows.is_empty() {
             let effects = self.effects.get_or_insert_with(|| {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let fx = Effects::new(device, &self.layout, &self.draw_buf, &self.sm, self.geometry);
+                let material = self.screens.as_ref().and_then(|s| s.mesh_layout.as_ref());
+                let fx = Effects::new(device, &self.layout, &self.draw_buf, &self.sm, self.geometry, material);
                 if let Some(e) = pollster::block_on(scope.pop()) {
                     let err = anyhow!("native3d {} (effects.wgsl): {e}", self.name);
                     eprintln!("{err}");
@@ -680,6 +685,9 @@ impl Native {
                 && !reflected.is_empty()
             {
                 pass.set_pipeline(mirror);
+                if let Some(s) = self.screens.as_ref().filter(|s| s.mesh_layout.is_some()) {
+                    pass.set_bind_group(1, &s.maps, &[]);
+                }
                 self.draw_all(&mut pass, &fx.reflected_bg, reflected, false);
                 pass.set_pipeline(&p.add);
                 self.draw_all(&mut pass, &fx.reflected_bg, reflected, true);
@@ -691,6 +699,9 @@ impl Native {
         }
         if let Some(p) = &self.mesh_pipes {
             pass.set_pipeline(&p.pipe);
+            if let Some(s) = self.screens.as_ref().filter(|s| s.mesh_layout.is_some()) {
+                pass.set_bind_group(1, &s.maps, &[]);
+            }
             self.draw_all(&mut pass, &self.bg, draws, false);
             if draws.iter().any(|d| d.add) {
                 pass.set_pipeline(&p.add);
