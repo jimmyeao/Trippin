@@ -2196,6 +2196,7 @@ fn render_loop(
             rx4: [0.0; 4],
             rx5: [0.0; 4],
             spec_e: [[0.0; 4]; 8],
+            wave_e: [[0.0; 4]; 16],
             cam4: if cam_layer {
                 [
                     s.camera_layer.index() + if s.camera_roto && !own_ctl { 4.0 } else { 0.0 },

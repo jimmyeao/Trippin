@@ -1,22 +1,16 @@
 // Oscilloscope: the music's own triggered waveform as a crisp phosphor
-// trace on near-black, auto-gained so real music fills the tube. The bass
+// trace on near-black, eased and auto-gained on the CPU (wave_eased) so it
+// morphs instead of jumping to a new shape every frame (owner: drawn raw
+// it was "too reactive"). The bass
 // splits it into two traces and thickens them, the snare throws a short
 // secondary trace across, and a soft focus drifts along the tube over a
 // phrase. A light afterglow only (it was a 90% feedback mint-green wash).
 
-fn wave_peak() -> f32 {
-    var m = 0.0;
-    for (var i = 0u; i < 64u; i++) {
-        m = max(m, abs(u.wave[i / 4u][i % 4u]));
-    }
-    return m;
-}
-
 // Distance (screen units) from uv to the trace y = mid + wave(x) * amp.
 fn trace_d(uv: vec2<f32>, mid: f32, amp: f32) -> f32 {
     let e = 1.0 / 128.0;
-    let y = mid + wave(uv.x) * amp;
-    let slope = (wave(uv.x + e) - wave(uv.x - e)) / (2.0 * e) * amp;
+    let y = mid + wave_eased(uv.x) * amp;
+    let slope = (wave_eased(uv.x + e) - wave_eased(uv.x - e)) / (2.0 * e) * amp;
     return abs(uv.y - y) / sqrt(1.0 + slope * slope);
 }
 
@@ -26,10 +20,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let px = 1.0 / u.res_y;
 
     // Afterglow: the last frame, dimmed hard so nothing builds up.
-    var col = prev(uv) * 0.3;
+    var col = prev(uv) * 0.2;
 
     // Auto gain: the peak fills ~30% of the tube; quiet passages lift.
-    let amp = min(4.0, 0.2 / max(wave_peak(), 0.03)) * (0.55 + 0.45 * rx_bass());
+    // The eased, auto-gained wave peaks near 1: a fifth of the tube, the
+    // bass adding a little.
+    let amp = 0.16 * (0.75 + 0.25 * rx_bass());
     let split = 0.13 * rx_bass();
     let thick = (1.2 + 2.2 * rx_bass()) * px;
     // The focus: brightest where it is, drifting along over 8 bars.

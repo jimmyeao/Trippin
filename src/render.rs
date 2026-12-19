@@ -114,6 +114,9 @@ pub struct Uniforms {
     /// The spectrum eased and auto-gained per bin (`Rx::spec`), 0..1: real
     /// music's raw bins sit at 0.04-0.3. `spec_eased(x)` in common.wgsl.
     pub spec_e: [[f32; 4]; 8],
+    /// The waveform eased (~0.15 s) and auto-gained to a steady peak of ~1:
+    /// the raw one is a new shape every frame. `wave_eased(x)`.
+    pub wave_e: [[f32; 4]; 16],
 }
 
 
@@ -2930,6 +2933,7 @@ impl Renderer {
             rx4: [0.0; 4],
             rx5: [0.0; 4],
             spec_e: [[0.0; 4]; 8],
+            wave_e: [[0.0; 4]; 16],
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));

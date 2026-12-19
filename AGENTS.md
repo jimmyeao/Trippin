@@ -686,7 +686,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (`Pulse`): following `hits4` itself (as `Rx::kick` still does for the
   native shows) sat at 0.40-0.65 on a real trance track, a pump nobody
   could see; the native shows' `Rx::kick` is the same pulse now.
-  `spec_eased(x)` is the spectrum auto-gained per bin (`Rx::spec`): draw
+  `wave_eased(x)` is the waveform eased (~0.15 s) and auto-gained (raw
+  `wave()` is a new shape each frame: scope drawn from it was "too
+  reactive", owner). `spec_eased(x)` is the spectrum auto-gained per bin (`Rx::spec`): draw
   bars, skylines and meters with it, never raw `spec()` (0.04-0.3 on real
   music). Event shapes that should land *on* the hit grow as the pulse
   decays (`r = r0 + k * (1 - rx_kick())`, brightness the pulse): a ring

@@ -199,13 +199,14 @@ impl SpecPeak {
 /// The same eased vocabulary for every wgpu scene: `rx4`/`rx5` in the
 /// uniforms (`rx_kick()` and friends in common.wgsl). One per renderer (and
 /// per snap run), ticked once a frame before the uniforms are written.
-#[derive(Default)]
 pub struct ShaderRx {
     drops: Drops,
     peak: SpecPeak,
     rx: Rx,
     snare: Pulse,
     hats: Pulse,
+    wave: [f32; 64],
+    wave_peak: f32,
 }
 
 /// A hit envelope that returns to 0 between hits. `Rx::kick` follows
@@ -234,6 +235,20 @@ impl Pulse {
     }
 }
 
+impl Default for ShaderRx {
+    fn default() -> Self {
+        Self {
+            drops: Default::default(),
+            peak: Default::default(),
+            rx: Default::default(),
+            snare: Pulse::default(),
+            hats: Pulse::default(),
+            wave: [0.0; 64],
+            wave_peak: 0.1,
+        }
+    }
+}
+
 impl ShaderRx {
     pub fn fill(&mut self, u: &mut Uniforms) {
         let dt = u.dt.clamp(0.0, 0.25);
@@ -250,6 +265,18 @@ impl ShaderRx {
         u.rx5 = [r.beat_s.rem_euclid(4096.0), r.bass_fast, hats, r.mid_fast];
         for (i, v) in r.spec.iter().enumerate() {
             u.spec_e[i / 4][i % 4] = *v;
+        }
+        // The waveform: a slow peak (rises in ~0.3 s, falls over ~2 s) sets
+        // the gain, and each sample eases (~0.15 s) so the trace morphs.
+        let raw = |i: usize| u.waveform[i / 4][i % 4];
+        let pk = (0..64).map(|i| raw(i).abs()).fold(0.0f32, f32::max);
+        self.wave_peak = follow(self.wave_peak, pk.max(0.02), 3.0, 0.5, dt);
+        let g = 1.0 / self.wave_peak.max(0.03);
+        let k = 1.0 - (-7.0 * dt).exp();
+        for i in 0..64 {
+            let t = (raw(i) * g).clamp(-1.5, 1.5);
+            self.wave[i] += (t - self.wave[i]) * k;
+            u.wave_e[i / 4][i % 4] = self.wave[i];
         }
         if std::env::var_os("TRIPPIN_RX_DEBUG").is_some() {
             eprintln!(

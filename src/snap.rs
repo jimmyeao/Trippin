@@ -122,6 +122,7 @@ fn groove(t: f32, w: u32, h: u32, frame: u32, bloom: f32, tonemap: f32, calm: f3
         rx4: [0.0; 4],
         rx5: [0.0; 4],
         spec_e: [[0.0; 4]; 8],
+        wave_e: [[0.0; 4]; 16],
     }
 }
 
