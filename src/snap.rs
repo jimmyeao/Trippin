@@ -119,6 +119,10 @@ fn groove(t: f32, w: u32, h: u32, frame: u32, bloom: f32, tonemap: f32, calm: f3
         roto5: [0.4, 0.0, 0.0, 0.0],
         lens4: [0.0; 4],
         post4: [0.0; 4],
+        rx4: [0.0; 4],
+        rx5: [0.0; 4],
+        spec_e: [[0.0; 4]; 8],
+        wave_e: [[0.0; 4]; 16],
     }
 }
 
@@ -858,6 +862,7 @@ pub fn run(args: &[String]) -> Result<()> {
             None
         };
         let sim_buf = std::cell::RefCell::new(sim_pipes.as_ref().map(|_| crate::sim::SimBuf::new(&device, &sim_kit, nsim)));
+        let shader_rx = std::cell::RefCell::new(crate::native3d::rx::ShaderRx::default());
         let sim_fresh = std::cell::Cell::new(true);
         // Native 3D shows (`// @native <show>`): drawn into the target
         // before the scene pass, which then skips the scene's fs_main.
@@ -1029,6 +1034,7 @@ pub fn run(args: &[String]) -> Result<()> {
             u.post4 = snap_post;
             let lens_on = render::finish_wants_chain(u.bloom, u.fx, &u.lens4, &u.post4);
             u.post4[3] = if lens_on { 1.0 } else { 0.0 };
+            shader_rx.borrow_mut().fill(&mut u);
             queue.write_buffer(&ubuf, 0, bytemuck::bytes_of(&u));
             let next = 1 - *cur;
             let mut enc = device.create_command_encoder(&Default::default());

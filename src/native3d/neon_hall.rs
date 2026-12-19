@@ -202,7 +202,7 @@ impl Show for NeonHall {
         let dt = dt.clamp(1e-4, 1.0 / 20.0);
         let b = rx.beat_s;
         self.bass = follow(self.bass, rx.bass_fast, 16.0, 3.5, dt);
-        self.kick = follow(self.kick, rx.kick, 20.0, 4.0, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         let calm = rx.calm;
         let gain = rx.gain(0.75, 1.3) * k.glow;
 

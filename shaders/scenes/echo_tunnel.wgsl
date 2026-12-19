@@ -40,15 +40,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ring_r = 0.18 + 0.1 * spec(band * 0.85);
     let ring = smoothstep(0.012, 0.0, abs(r - ring_r));
     col += palette(band * 0.5 + hue) * ring * (0.5 + 0.8 * u.intensity);
-    // Bass hits stamp a thin polygon that then flies down the tunnel.
+    // A thin polygon, lit by the eased bass, that the feedback carries down
+    // the tunnel (no kick stamps or hat sparks: a flight never flashes).
     let n = 6.0;
     let sec = TAU / n;
     let pa = abs(fract((a + u.clock4.z * 0.05) / sec + 0.5) - 0.5) * sec;
     let poly = r * cos(pa) - 0.34;
-    col += palette(hue + 0.5) * smoothstep(0.01, 0.0, abs(poly)) * u.hits4.x * 1.5;
-    // High hits: a scatter of sparks around the ring.
-    let sp = hash21(floor(p * 60.0) + floor(u.beat * 4.0));
-    col += vec3<f32>(1.0) * step(0.997, sp) * u.hits4.w * smoothstep(0.5, 0.2, r);
+    col += palette(hue + 0.5) * smoothstep(0.01, 0.0, abs(poly)) * (0.15 + 0.9 * rx_bass());
     // Keep the very centre dark so the tunnel has a vanishing point.
     col *= smoothstep(0.0, 0.06, r);
     return vec4<f32>(min(col, vec3<f32>(8.0)), 1.0);

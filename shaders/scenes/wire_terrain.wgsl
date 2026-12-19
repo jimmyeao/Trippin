@@ -1,6 +1,6 @@
 // @heavy — heightfield march. Neon wireframe terrain flyover: the Tron /
 // synthwave grid-mountain look. Ridged fbm peaks glow against a dusk sky,
-// the bass lifts the ground, and the flight banks into a 90-degree turn
+// the ground stays put (a floor never moves), and the flight banks into a 90-degree turn
 // left or right on every bar line (direction), swooping with the phrase.
 
 const PATH_D: f32 = 10.0;  // a bar's flight
@@ -103,14 +103,14 @@ fn ground(p: vec3<f32>, lift: f32) -> f32 {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    // Shape: the ground rises with bass presence (smooth) and a kick.
-    let lift = u.pres4.x + 0.4 * u.hits4.x;
+    // The terrain is fixed (a floor never changes shape).
+    let lift = 0.45;
 
     // The flight turns on each bar (flight()), banking into the corner;
-    // altitude swoops with the phrase and the kick dips low.
+    // altitude swoops with the phrase (no kick dip: a flight never punches).
     let cam = flight();
     let right = right_of(cam.fwd);
-    let ro = cam.pos + vec3<f32>(0.0, 1.3 + sin(u.time * 0.3) * 0.25 - u.hits4.x * 0.25, 0.0);
+    let ro = cam.pos + vec3<f32>(0.0, 1.3 + sin(u.time * 0.3) * 0.25, 0.0);
     let bank = 0.35 * cam.turn + 0.08 * sin(TAU * u.flow / 32.0);
     let rl = rot(-bank) * vec2<f32>(p.x * 0.8, -p.y * 0.8 - 0.22);
     var rd = normalize(right * rl.x + vec3<f32>(0.0, rl.y, 0.0) + cam.fwd);
@@ -145,7 +145,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let fade = exp(-t * 0.10);
         let ridge = clamp(1.0 - pos.y * 0.4, 0.0, 1.0);
         let lcol = palette(fract((pos.x + pos.z) * 0.02 + u.hue));
-        col = mix(col, lcol * (line * (0.7 + u.energy * 1.4) + 0.04) * ridge, fade);
+        // A contour of light washes up and down the fixed mountains with the
+        // bass: the lines it crosses blaze, the slopes beneath glow faintly.
+        let lvl = mix(-1.0, 1.2, rx_bass());
+        let contour = exp(-abs(pos.y - lvl) * 9.0);
+        let below = smoothstep(lvl + 0.05, lvl - 0.3, pos.y) * 0.25;
+        let ccol = palette(fract(0.55 + u.hue));
+        col = mix(col, lcol * (line * (0.7 + u.energy * 1.4) + 0.04) * ridge
+                  + ccol * (contour * (0.15 + 1.6 * line) + below * line), fade);
     }
 
     col += prev(uncentred(centred(in.uv) * 0.995)) * 0.15;

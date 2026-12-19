@@ -117,7 +117,7 @@ fn map3(p: vec3<f32>) -> vec3<f32> {
     // IQ's box-frame SDF: a cube of half-size k made of struts of radius r.
     let k = 0.42;
     // Shape: struts thicken with bass presence.
-    let r = 0.03 + 0.035 * u.pres4.x;
+    let r = 0.047; // rigid struts: the lattice is a structure
     let pp = abs(c) - vec3<f32>(k);
     let qq = abs(pp + vec3<f32>(r)) - vec3<f32>(r);
     let f1 = length(max(vec3<f32>(pp.x, qq.y, qq.z), vec3<f32>(0.0))) + min(max(pp.x, max(qq.y, qq.z)), 0.0);
@@ -165,9 +165,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let kk = vec2<f32>(1.0, -1.0);
         let n = normalize(kk.xyy * map(pos + kk.xyy * e).x + kk.yyx * map(pos + kk.yyx * e).x + kk.yxy * map(pos + kk.yxy * e).x + kk.xxx * map(pos + kk.xxx * e).x);
         let fade = exp(-t * 0.13);
-        // Onsets flash whole cells; per-cell band level lights the struts.
-        let flash = step(0.8, fract(hit + u.beat * 0.125)) * u.onset * 2.0;
-        let lvl = 0.4 + 1.4 * spec(hit) + flash;
+        // Each cell's band lights its struts (no beat flashes: a flight).
+        let lvl = 0.4 + 1.4 * spec(hit);
         let fres = pow(1.0 - max(dot(n, -rd), 0.0), 2.0);
         let c = palette(hit * 1.3 + u.hue);
         col = mix(col, c * (0.25 + 0.75 * fres) * lvl * drive + vec3<f32>(1.0) * pow(fres, 6.0) * 0.3, fade);

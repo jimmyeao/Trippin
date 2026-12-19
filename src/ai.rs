@@ -1750,6 +1750,9 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         .and_then(|t| t.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
         .unwrap_or_default();
+    // The `flight` tag counts too: bass_blocks, synthwave and neon_alley
+    // travel without saying so in their blurbs, and got fill strobes.
+    let flight = flight || tag_list.split(',').any(|t| t == "flight");
     let clean = name.starts_with("video_")
         || name.contains("laser")
         || name.contains("beam")
@@ -5129,6 +5132,24 @@ mod tests {
             let new = is_flight(&n, &about);
             if old != new {
                 println!("{n}: {old} -> {new}  | {about}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn print_flight_tag_changes() {
+        // cargo test -- --ignored --nocapture print_flight_tag_changes
+        let dir = crate::render::find_shader_dir().unwrap();
+        let tags = crate::packs::merged_json(&dir, "scene_tags.json");
+        for n in crate::packs::scene_names(&dir) {
+            let about = crate::packs::scene_file(&dir, &n)
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .map(|s| scene_blurb(&s))
+                .unwrap_or_default();
+            let tagged = tags.get(&n).and_then(|t| t.as_array()).is_some_and(|a| a.iter().any(|x| x == "flight"));
+            if tagged != is_flight(&n, &about) {
+                println!("{n}: words {} tag {tagged} | {about}", is_flight(&n, &about));
             }
         }
     }

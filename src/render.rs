@@ -105,6 +105,18 @@ pub struct Uniforms {
     /// leaks, glitch, each 0..1; w = 1 when the lens pass ran this frame
     /// (present reads binding 7 only then). The renderer fills it.
     pub post4: [f32; 4],
+    /// The 3D shows' eased audio vocabulary for every scene
+    /// (`native3d::rx::ShaderRx`, filled each frame by the renderer and
+    /// snaps): smoothed kick, snare, build tension, drop impact; then the
+    /// bar-aligned continuous beat, smoothed bass, hats and mids.
+    pub rx4: [f32; 4],
+    pub rx5: [f32; 4],
+    /// The spectrum eased and auto-gained per bin (`Rx::spec`), 0..1: real
+    /// music's raw bins sit at 0.04-0.3. `spec_eased(x)` in common.wgsl.
+    pub spec_e: [[f32; 4]; 8],
+    /// The waveform eased (~0.15 s) and auto-gained to a steady peak of ~1:
+    /// the raw one is a new shape every frame. `wave_eased(x)`.
+    pub wave_e: [[f32; 4]; 16],
 }
 
 
@@ -526,6 +538,8 @@ pub struct Gpu {
 }
 
 pub struct Renderer {
+    /// Eased audio for every scene's `rx4`/`rx5`.
+    shader_rx: crate::native3d::rx::ShaderRx,
     pub window: Arc<Window>,
     instance: wgpu::Instance,
     adapter: wgpu::Adapter,
@@ -1178,6 +1192,7 @@ impl Renderer {
             acc_cur: 0,
             accent: None,
             acc_scene: None,
+            shader_rx: Default::default(),
             echo_pass: Scene {
                 kind: Kind::Echo,
                 name: "echo".into(),
@@ -2299,6 +2314,7 @@ impl Renderer {
         let lens_on = self.lens_pass.pipeline.is_some()
             && finish_wants_chain(uu.bloom, uu.fx, &uu.lens4, &uu.post4);
         uu.post4[3] = if lens_on { 1.0 } else { 0.0 };
+        self.shader_rx.fill(&mut uu);
         if acc.is_none() {
             self.acc_scene = None;
         }
@@ -2914,6 +2930,10 @@ impl Renderer {
             roto5: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).1,
             lens4: [0.0; 4],
             post4: [0.0; 4],
+            rx4: [0.0; 4],
+            rx5: [0.0; 4],
+            spec_e: [[0.0; 4]; 8],
+            wave_e: [[0.0; 4]; 16],
         };
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));

@@ -196,6 +196,97 @@ impl SpecPeak {
     }
 }
 
+/// The same eased vocabulary for every wgpu scene: `rx4`/`rx5` in the
+/// uniforms (`rx_kick()` and friends in common.wgsl). One per renderer (and
+/// per snap run), ticked once a frame before the uniforms are written.
+pub struct ShaderRx {
+    drops: Drops,
+    peak: SpecPeak,
+    rx: Rx,
+    snare: Pulse,
+    hats: Pulse,
+    wave: [f32; 64],
+    wave_peak: f32,
+}
+
+/// A hit envelope that returns to 0 between hits. `Rx::kick` follows
+/// `hits4.x` itself, which on dense real music rarely decays (a trance
+/// track sat at 0.40-0.65, so shapes driven by it barely moved); this fires
+/// on how far the band *jumped* this frame, auto-gained against the track's
+/// recent jumps, with a ~50 ms attack and the given release.
+#[derive(Default, Clone, Debug)]
+struct Pulse {
+    prev: f32,
+    peak: f32,
+    target: f32,
+    env: f32,
+}
+
+impl Pulse {
+    fn tick(&mut self, x: f32, release: f32, dt: f32) -> f32 {
+        let jump = (x - self.prev).max(0.0);
+        self.prev = x;
+        self.peak = jump.max(self.peak * (-dt / 8.0).exp());
+        let trig = (jump / (self.peak * 0.6).max(0.06)).min(1.0);
+        self.target = trig.max(self.target * (-release * dt).exp());
+        // Smooth only the attack: the target already decays at `release`.
+        self.env = follow(self.env, self.target, 20.0, 60.0, dt);
+        self.env
+    }
+}
+
+impl Default for ShaderRx {
+    fn default() -> Self {
+        Self {
+            drops: Default::default(),
+            peak: Default::default(),
+            rx: Default::default(),
+            snare: Pulse::default(),
+            hats: Pulse::default(),
+            wave: [0.0; 64],
+            wave_peak: 0.1,
+        }
+    }
+}
+
+impl ShaderRx {
+    pub fn fill(&mut self, u: &mut Uniforms) {
+        let dt = u.dt.clamp(0.0, 0.25);
+        let f = Feed::from_uniforms(u, 1.0, 1.0);
+        self.drops.tick(&f, dt);
+        self.peak.tick(&f, dt);
+        self.rx.tick(&f, &self.drops, &self.peak, dt);
+        // The backbeat: the mid-high crack, with some of the mid body.
+        let sn = (f.hits4[1] * 0.7).max(f.hits4[2]).clamp(0.0, 1.0);
+        let snare = self.snare.tick(sn, 4.0, dt);
+        let hats = self.hats.tick(f.hits4[3].clamp(0.0, 1.0), 9.0, dt);
+        let r = &self.rx;
+        u.rx4 = [r.kick, snare, r.tension, r.impact];
+        u.rx5 = [r.beat_s.rem_euclid(4096.0), r.bass_fast, hats, r.mid_fast];
+        for (i, v) in r.spec.iter().enumerate() {
+            u.spec_e[i / 4][i % 4] = *v;
+        }
+        // The waveform: a slow peak (rises in ~0.3 s, falls over ~2 s) sets
+        // the gain, and each sample eases (~0.15 s) so the trace morphs.
+        let raw = |i: usize| u.waveform[i / 4][i % 4];
+        let pk = (0..64).map(|i| raw(i).abs()).fold(0.0f32, f32::max);
+        self.wave_peak = follow(self.wave_peak, pk.max(0.02), 3.0, 0.5, dt);
+        let g = 1.0 / self.wave_peak.max(0.03);
+        let k = 1.0 - (-7.0 * dt).exp();
+        for i in 0..64 {
+            let t = (raw(i) * g).clamp(-1.5, 1.5);
+            self.wave[i] += (t - self.wave[i]) * k;
+            u.wave_e[i / 4][i % 4] = self.wave[i];
+        }
+        if std::env::var_os("TRIPPIN_RX_DEBUG").is_some() {
+            eprintln!(
+                "rx t={:.2} kick {:.2} snare {:.2} tension {:.2} impact {:.2} beat {:.2} bass {:.2} hats {:.2} mids {:.2} | hits4 {:.2?}",
+                u.time, u.rx4[0], u.rx4[1], u.rx4[2], u.rx4[3], u.rx5[0], u.rx5[1], u.rx5[2], u.rx5[3], f.hits4
+            );
+        }
+    }
+}
+
 /// One show's eased view of the music (`Rx`).
 #[derive(Clone, Debug)]
 pub struct Rx {
@@ -226,6 +317,7 @@ pub struct Rx {
     pub energy: f32,
     pub flow: f32,
     pub dropped: bool,
+    kick_pulse: Pulse,
     /// Eased, auto-gained spectrum, 0..1 per bin.
     pub spec: [f32; 32],
     cam_prev: Option<f32>,
@@ -260,6 +352,7 @@ impl Default for Rx {
             energy: 0.0,
             flow: 0.0,
             dropped: false,
+            kick_pulse: Pulse::default(),
             spec: [0.0; 32],
             cam_prev: None,
             b_prev: None,
@@ -319,7 +412,9 @@ impl Rx {
         self.mid_fast = follow(self.mid_fast, lvl(1), 8.0, 3.0, dt);
         self.mh_fast = follow(self.mh_fast, lvl(2), 8.0, 3.0, dt);
         self.high_fast = follow(self.high_fast, lvl(3), 8.0, 3.0, dt);
-        self.kick = follow(self.kick, s.hits4[0].clamp(0.0, 1.0), 20.0, 4.0, dt);
+        // A hit envelope (0 between kicks): following hits4 itself sat at
+        // 0.40-0.65 on a real trance track, so every kick pump barely moved.
+        self.kick = self.kick_pulse.tick(s.hits4[0].clamp(0.0, 1.0), 4.5, dt);
         let loud = 0.45 * lvl(0) + 0.3 * lvl(1) + 0.15 * lvl(2) + 0.1 * lvl(3);
         self.lum = follow(self.lum, (loud * 1.4).clamp(0.0, 1.0), 6.0, 1.5, dt);
 
@@ -390,6 +485,27 @@ impl Rx {
 
 #[cfg(test)]
 mod tests {
+    /// A band that never decays between hits (dense real music: hits4.x sat
+    /// at 0.17-0.7 on a trance track) must still give a kick that rises on
+    /// each hit and falls well back before the next.
+    #[test]
+    fn pulse_swings_on_a_band_with_a_floor() {
+        let mut p = Pulse::default();
+        let dt = 1.0 / 60.0;
+        let (mut hi, mut lo) = (0.0f32, 1.0f32);
+        for f in 0..(60 * 8) {
+            let ph = (f as f32 * dt / 0.47).fract();
+            let x = 0.3 + 0.4 * (-6.0 * ph).exp();
+            let e = p.tick(x, 4.5, dt);
+            if f > 120 {
+                if ph < 0.15 { hi = hi.max(e); }
+                if ph > 0.85 { lo = lo.min(e); }
+            }
+        }
+        assert!(hi > 0.6, "peak {hi}");
+        assert!(lo < 0.2, "floor {lo}");
+    }
+
     use super::*;
 
     const DT: f32 = 1.0 / 60.0;

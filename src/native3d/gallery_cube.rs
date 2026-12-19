@@ -116,7 +116,7 @@ impl Show for GalleryCube {
         let dt = dt.clamp(1e-4, 1.0 / 20.0);
         self.lit.tick(rx, pal, &LOOK, dt, out);
         let (b, calm) = (rx.beat_s, rx.calm);
-        self.kick = follow(self.kick, rx.kick, 20.0, 4.0, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         self.burst = follow(self.burst, self.kick.max(rx.bass_fast * 0.6) * (1.0 - calm), 16.0, 3.0, dt);
         let gain = rx.gain(0.75, 1.3) * self.lit.knobs.glow;
         let travel = self.lit.travel;
@@ -154,7 +154,7 @@ impl Show for GalleryCube {
         self.wall_lv = follow(self.wall_lv, want_wall, 3.0, 1.5, dt);
         let wc = col_b;
         let wall = Xf::trs([0.0, 2.75, WALL_Z - 0.02], euler(-90.0, 0.0, 0.0), [1.0; 3]);
-        Lit::draw_emit(out, M_LIGHT_WALL, wall, lit::SCREEN, Lit::emit(wc, self.wall_lv * 0.85, 1.0));
+        Lit::draw_emit(out, M_LIGHT_WALL, wall, lit::SCREEN, Lit::emit(wc, self.wall_lv * 0.4, 1.0));
         for k in 0..4 {
             let y = 0.9 + k as f32 * 1.25;
             self.lit.light([-4.5, y, WALL_Z - 0.15], [4.5, y, WALL_Z - 0.15], scale3(wc, self.wall_lv * cast * 2.2), 1.4);
@@ -192,22 +192,24 @@ impl Show for GalleryCube {
             let mut p = m3_apply(&angle_axis(deg, ax), self.home[k]);
             p = mul(p, 1.0 + (0.6 - 1.0) * calm);
             let dir = if dot(p, p) > 1e-4 { norm(p) } else { [0.0, 1.0, 0.0] };
-            p = add(p, mul(dir, self.burst * 0.32));
+            p = add(p, mul(dir, self.burst * 0.75));
             let rr = self.r[k] * (1.0 + 0.25 * (rx.bass_fast * 1.3).clamp(0.0, 1.0));
             // Stay inside the cage.
             let lim = HALF - rr - 0.04;
             p = [p[0].clamp(-lim, lim), p[1].clamp(-lim, lim), p[2].clamp(-lim, lim)];
-            Lit::draw(out, M_SPHERE, cm.then(&Xf::trs(p, I3, [rr, rr, rr])), lit::BLACK);
+            Lit::draw(out, M_SPHERE, cm.then(&Xf::trs(p, I3, [rr, rr, rr])), lit::CHROME);
         }
         self.lit.finish(out, rx, pal, 40.0, 0.035, 0.03, 1.4);
 
-        // Shots: frontal, three-quarter, low and close; a slow drift.
+        // Shots: frontal, three-quarter, low and close; a slow drift. The cube
+        // fills about half the frame: from further back the gallery wall
+        // outshone it (a small dark lump in a cage, a review found).
         let sb = self.lit.shot(b);
         let drift = (travel / 64.0 * PI * 2.0).sin();
         let (pos, look): (V3, V3) = match wrap(sb, 3) {
-            1 => ([4.2 + drift * 0.4, 2.6, -1.6], [0.0, 2.1, ZC + 0.5]),
+            1 => ([2.6 + drift * 0.3, 2.7, 0.7], [0.0, YC, ZC]),
             2 => ([-1.4 + drift * 0.5, 0.7, 0.3], [0.0, YC + 0.2, ZC]),
-            _ => ([drift * 0.8, 1.8, -4.2], [0.0, 2.3, 5.0]),
+            _ => ([drift * 0.6, 2.1, -0.5], [0.0, YC, ZC]),
         };
         self.lit.camera(out, pos, look, dt, 2.0, 50.0);
     }

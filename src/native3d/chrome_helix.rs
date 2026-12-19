@@ -75,7 +75,7 @@ impl Show for ChromeHelix {
         let dt = dt.clamp(1e-4, 1.0 / 20.0);
         self.lit.tick(rx, pal, &LOOK, dt, out);
         let (b, calm) = (rx.beat_s, rx.calm);
-        self.kick = follow(self.kick, rx.kick, 20.0, 4.0, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         let gain = rx.gain(0.75, 1.3) * self.lit.knobs.glow;
         let want_twist = {
             let t = 18.0 + 16.0 * (rx.bass_fast * 1.3).clamp(0.0, 1.0) + 6.0 * self.kick;
@@ -92,6 +92,12 @@ impl Show for ChromeHelix {
         // A slow roll of the whole ribbon, reversing with the phrase.
         self.spin += dt * 4.0 * (b / 32.0 * PI).sin();
         let (col_a, col_b) = (self.lit.col_a, self.lit.col_b);
+        // Each kick sends a wave of opening slats along the ribbon over the
+        // beat, one way on even phrases and back on odd ones (the twist
+        // itself is slow; this is the kick you can see).
+        let fwd = (b / 32.0 * PI).sin() >= 0.0;
+        let wave_at = if fwd { S0 + ph * SPAN } else { S0 + (1.0 - ph) * SPAN };
+        let wave_amp = 0.9 * self.kick * (1.0 - calm);
 
         for i in 0..NS {
             let mut s_pos = S0 + i as f32 * GAP - flow;
@@ -100,7 +106,8 @@ impl Show for ChromeHelix {
             }
             let p = path(s_pos);
             let t = norm(sub(path(s_pos + 0.05), path(s_pos - 0.05)));
-            let th = (s_pos - 12.0) * self.twist + self.spin;
+            let dw = (s_pos - wave_at) / 2.5;
+            let th = (s_pos - 12.0) * self.twist + self.spin + wave_amp * (-dw * dw).exp();
             let q = m3_mul(&look_rotation(t, [0.0, 1.0, 0.0]), &euler(0.0, 0.0, th));
             let m = Xf::tr(p, q);
             Lit::draw(out, M_SLAT, m, lit::CHROME);
@@ -135,9 +142,11 @@ impl Show for ChromeHelix {
         let swing_a = (travel / 64.0 * PI * 2.0).sin();
         let bob = (travel / 48.0 * PI * 2.0).sin();
         let (look, r, yy, a0): (V3, f32, f32, f32) = match wrap(sb, 3) {
-            1 => ([0.0, 1.6, 14.0], 15.0, 3.2 + 0.8 * bob, -150.0),
-            2 => ([0.0, 1.4, 14.0], 13.0, 8.0 + 1.5 * bob, 70.0),
-            _ => ([0.0, 1.5, 12.0], 11.0, 4.4 + 1.2 * bob, -60.0),
+            // Close enough that the ribbon fills the frame (from 11-15 it
+            // was a row of tiny marks in the black, a review found).
+            1 => ([0.0, 1.6, 12.0], 9.0, 2.6 + 0.6 * bob, -150.0),
+            2 => ([0.0, 1.4, 12.0], 8.0, 5.5 + 1.0 * bob, 70.0),
+            _ => ([0.0, 1.5, 11.0], 7.0, 3.2 + 0.8 * bob, -60.0),
         };
         let ang = (a0 + 50.0 * swing_a).to_radians();
         let pos = add(look, [ang.cos() * r, yy - look[1], ang.sin() * r]);

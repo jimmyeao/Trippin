@@ -685,6 +685,35 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     spectrum), `wave(x)` (the waveform), and the helpers `bpm_sin`,
     `bpm_tri`, `beat_pulse` (calm-aware), `random_on_beat` and
     `toggle_on_beat`.
+- **Eased audio for shape** (`u.rx4`/`u.rx5`, filled each frame by
+  `native3d::rx::ShaderRx` in the renderer and snaps): `rx_kick()`,
+  `rx_snare()`, `rx_hats()` are hit envelopes (0 between hits, ~50 ms
+  attack), `rx_tension()` rises through a build, `rx_impact()` is the drop's
+  release, `rx_bass()`/`rx_mids()` eased levels, `rx_beat()` the
+  bar-aligned continuous beat and `rx_formation(bars, n)` the formation
+  index plus its one-beat morph. Prefer them to `u.kick`/`hits4` for shape,
+  never in a motion integrator. The hits fire on how far a band *jumped*
+  (`Pulse`): following `hits4` itself (as `Rx::kick` still does for the
+  native shows) sat at 0.40-0.65 on a real trance track, a pump nobody
+  could see; the native shows' `Rx::kick` is the same pulse now.
+  `wave_eased(x)` is the waveform eased (~0.15 s) and auto-gained (raw
+  `wave()` is a new shape each frame: scope drawn from it was "too
+  reactive", owner). `spec_eased(x)` is the spectrum auto-gained per bin (`Rx::spec`): draw
+  bars, skylines and meters with it, never raw `spec()` (0.04-0.3 on real
+  music). Event shapes that should land *on* the hit grow as the pulse
+  decays (`r = r0 + k * (1 - rx_kick())`, brightness the pulse): a ring
+  that fades in over its first moments can't carry the kick (shockwaves'
+  beat rings measured kick r -0.08 until the kick got its own ring).
+  Feedback above ~0.5 under a busy trace or rings washes the frame (scope
+  and shockwaves were mint and turquoise sheets at 0.90-0.93).
+  `TRIPPIN_RX_DEBUG=1` logs them per frame.
+- **Flight scenes:** a scene is a flight if its name/blurb says so
+  (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
+  changes shape and they never flash on the beat: put the music into light
+  travelling over fixed structure (windows filling as meters in
+  bass_blocks, rim light climbing arch_run's arches, a contour over
+  wire_terrain, lit arcs round neon_portals' frames). A count is fixed or
+  changes on a phrase with a morph (hypno's arms via `rx_formation`).
 - **Other helpers:**
   - `palette(t)` is the global palette. Square it for saturation.
   - For noise: `hash21` (PCG), `noise`, `fbm`, `tnoise` (the 64³ volume) and
