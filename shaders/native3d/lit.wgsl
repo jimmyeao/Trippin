@@ -15,6 +15,17 @@
 //  8 grey concrete (matte, mottled)        9 light wall: e, softly graded
 //  10 haze (additive): a big soft sheet of drifting smoke in the palette's
 //    colours; p.y palette offset, p.z relative density.
+//  11 beam (additive, mesh::cone): the light inside the cone marched
+//    through drifting smoke, cut by a gobo: p.y gobo, p.z its turn,
+//    p.w a second gobo blended in by e.w; e.rgb the beam's colour.
+//  12 glass (additive): a clear shell, only its reflections and a rim.
+//  13 glow (additive, a plane): a soft round spot of e.rgb (a reflected
+//    sparkle on a wall), uv-centred.
+//  14 mirror tile: chrome, plus e.rgb as the light it reflects at the eye
+//    (the show works out what each tile sees) and a faint silver sheen.
+// Projectors (g[1].w of them, 5 vec4 each from g[112]): pos + cos of the
+// half angle, dir + gobo, right axis + turn, colour + blend, second gobo.
+// They light every surface with their gobo's pattern.
 // Output is linear HDR: Trippin's present does the bloom and tone mapping.
 
 struct Frame {
@@ -26,6 +37,7 @@ struct Frame {
     // 16..47 line light end a (xyz), w fixture radius
     // 48..79 end b (xyz)
     // 80..111 colour (rgb, HDR)
+    // 112..126 projectors (see the header), g[1].w how many
     g: array<vec4<f32>, 128>,
 };
 
@@ -126,6 +138,85 @@ fn line_light(k: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>,
     return col * f.g[80 + k].rgb;
 }
 
+// A gobo: how much light passes at q (the unit disk of the beam's cross
+// section), turned by `rot`. Soft-edged so the shafts don't alias.
+fn gobo(id: f32, q0: vec2<f32>, rot: f32) -> f32 {
+    let cs = vec2<f32>(cos(rot), sin(rot));
+    let q = vec2<f32>(q0.x * cs.x - q0.y * cs.y, q0.x * cs.y + q0.y * cs.x);
+    let r = length(q);
+    let a = atan2(q.y, q.x);
+    let disk = smoothstep(1.0, 0.9, r);
+    let k = i32(round(id));
+    var t = 1.0;
+    if (k == 1) {
+        // A triangle stencil: dark middle, light round it, broken into six
+        // shafts by the stencil's struts.
+        let tri = max(abs(q.x) * 0.866 + q.y * 0.5, -q.y) - 0.3;
+        let out = smoothstep(0.0, 0.04, tri);
+        let struts = smoothstep(0.08, 0.2, abs(fract(a / 1.0472 + 0.25) - 0.5) * 2.0);
+        t = out * struts;
+    } else if (k == 2) {
+        // A starburst: twelve thin spokes.
+        let s = abs(fract(a / 0.5236) - 0.5) * 2.0;
+        t = smoothstep(0.72, 0.92, s) * smoothstep(0.05, 0.15, r);
+    } else if (k == 3) {
+        // A ring of eight holes round a centre hole.
+        let sec = 0.7854;
+        let aa = (fract(a / sec + 0.5) - 0.5) * sec;
+        let hp = vec2<f32>(cos(aa), sin(aa)) * r - vec2<f32>(0.62, 0.0);
+        t = max(smoothstep(0.17, 0.13, length(hp)), smoothstep(0.2, 0.16, r));
+    } else if (k == 4) {
+        // Breakup: a leafy break-up pattern.
+        t = smoothstep(0.48, 0.56, f2(q * 3.2 + 7.0));
+    } else if (k == 5) {
+        // Concentric rings.
+        t = smoothstep(0.25, 0.45, abs(fract(r * 3.5) - 0.5) * 2.0);
+    } else if (k == 6) {
+        // A five-petal flower.
+        let pet = 0.25 + 0.7 * abs(cos(a * 2.5));
+        t = smoothstep(pet + 0.03, pet - 0.03, r) * smoothstep(0.08, 0.13, r);
+    }
+    return t * disk;
+}
+
+fn gobo_mix(a: f32, b: f32, w: f32, q: vec2<f32>, rot: f32) -> f32 {
+    let ta = gobo(a, q, rot);
+    if (w <= 0.001) { return ta; }
+    return mix(ta, gobo(b, q, rot), w);
+}
+
+// The projectors' patterned light on a surface (matte and glossy).
+fn spots(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+    var acc = vec3<f32>(0.0);
+    let cnt = i32(f.g[1].w);
+    for (var k = 0; k < 3; k++) {
+        if (k >= cnt) { break; }
+        let s = 112 + k * 5;
+        let pos = f.g[s].xyz;
+        let ca = f.g[s].w;
+        let dir = f.g[s + 1].xyz;
+        let rt = f.g[s + 2].xyz;
+        let up = cross(dir, rt);
+        let lv = pos - p;
+        let dist = max(length(lv), 0.05);
+        let l = lv / dist;
+        let z = dot(-lv, dir);
+        if (z <= 0.0) { continue; }
+        let ta = sqrt(max(1.0 - ca * ca, 0.0)) / max(ca, 1e-3);
+        let q = vec2<f32>(dot(-lv, rt), dot(-lv, up)) / (z * ta);
+        let m = gobo_mix(f.g[s + 1].w, f.g[s + 4].x, f.g[s + 3].w, q, f.g[s + 2].w);
+        if (m <= 0.0) { continue; }
+        let nl = clamp(dot(n, l), 0.0, 1.0);
+        let h = normalize(l + v);
+        let al = max(rough * rough, 0.01);
+        let nh = clamp(dot(n, h), 0.0, 1.0);
+        let dd = nh * nh * (al * al - 1.0) + 1.0;
+        let spec = al * al / (3.14159 * dd * dd) * 0.25;
+        acc += f.g[s + 3].rgb * m * nl * (diff + f0 * spec) / (dist * dist);
+    }
+    return acc;
+}
+
 fn lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
     var acc = f.g[0].rgb * (diff + f0 * 0.3);
     let cnt = i32(f.g[1].x);
@@ -133,7 +224,77 @@ fn lights(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f3
         if (k >= cnt) { break; }
         acc += line_light(k, p, n, v, diff, f0, rough);
     }
-    return acc;
+    return acc + spots(p, n, v, diff, f0, rough);
+}
+
+// The draw's model matrix column j and translation (beams carry their
+// apex, axis and spread in it).
+fn mcol(j: i32) -> vec3<f32> {
+    return vec3<f32>(d.m[0][j], d.m[1][j], d.m[2][j]);
+}
+
+// A beam: the light inside the cone x^2 + y^2 = z^2 (0 < z < 1, local),
+// marched between where the view ray enters and leaves it. Drawn on the
+// cone's back faces only, so each pixel marches once.
+fn beam(i: VOut) -> vec3<f32> {
+    let cx = mcol(0);
+    let cy = mcol(1);
+    let cz = mcol(2);
+    let t0w = vec3<f32>(d.m[0].w, d.m[1].w, d.m[2].w);
+    // Into the cone's own space (columns are axis * scale).
+    let toloc = vec3<f32>(1.0 / dot(cx, cx), 1.0 / dot(cy, cy), 1.0 / dot(cz, cz));
+    let ro_w = f.cam.xyz - t0w;
+    let rd_w = i.wp - f.cam.xyz;
+    let ro = vec3<f32>(dot(cx, ro_w), dot(cy, ro_w), dot(cz, ro_w)) * toloc;
+    let rd = vec3<f32>(dot(cx, rd_w), dot(cy, rd_w), dot(cz, rd_w)) * toloc;
+    // x^2 + y^2 - z^2 = 0 along ro + t rd, t in 0..1 (t = 1 is this face).
+    let qa = rd.x * rd.x + rd.y * rd.y - rd.z * rd.z;
+    let qb = 2.0 * (ro.x * rd.x + ro.y * rd.y - ro.z * rd.z);
+    let qc = ro.x * ro.x + ro.y * ro.y - ro.z * ro.z;
+    var t_in = 0.0;
+    let disc = qb * qb - 4.0 * qa * qc;
+    if (qc > 0.0 || ro.z < 0.0) {
+        // Outside: enter at the cone's nearer crossing (or its cap).
+        if (disc < 0.0) { return vec3<f32>(0.0); }
+        let sq = sqrt(disc);
+        let ta = (-qb - sq) / (2.0 * qa);
+        let tb = (-qb + sq) / (2.0 * qa);
+        t_in = 1.0;
+        for (var c = 0; c < 2; c++) {
+            let tt = select(tb, ta, c == 0);
+            let z = ro.z + rd.z * tt;
+            if (tt > 0.0 && tt < t_in && z > 0.0 && z < 1.0) { t_in = tt; }
+        }
+        if (ro.z > 1.0 && rd.z < 0.0) {
+            let tc = (1.0 - ro.z) / rd.z;
+            let pc = ro + rd * tc;
+            if (tc < t_in && dot(pc.xy, pc.xy) <= 1.0) { t_in = tc; }
+        }
+    }
+    let t_out = 1.0;
+    if (t_in >= t_out) { return vec3<f32>(0.0); }
+    let seg = length(rd_w) * (t_out - t_in);
+    // Thin beams (mirror sparkles) need fewer samples.
+    let thin = length(cx) < 0.06 * length(cz);
+    let steps = select(16, 7, thin);
+    let jit = h21(i.pos.xy + vec2<f32>(f.cam.w * 17.0, 0.0));
+    let flow = f.g[1].y;
+    var acc = 0.0;
+    for (var s = 0; s < steps; s++) {
+        let tt = mix(t_in, t_out, (f32(s) + jit) / f32(steps));
+        let lp = ro + rd * tt;
+        let z = max(lp.z, 1e-3);
+        let q = lp.xy / z;
+        let m = gobo_mix(d.p.y, d.p.w, d.e.w, q, d.p.z);
+        let wp = f.cam.xyz + rd_w * tt;
+        let smoke = 0.35 + 1.3 * smoothstep(0.2, 0.75, f3s(wp * 0.45 + vec3<f32>(flow * 0.05, -flow * 0.02, flow * 0.03)));
+        // Brightest near the lens, spreading and thinning with distance.
+        let fall = 1.0 / (0.25 + 6.0 * z * z) * smoothstep(1.0, 0.75, z) * smoothstep(0.0, 0.02, z);
+        // Fade within a few metres of the lens, or a beam fills the frame.
+        let near = smoothstep(1.5, 5.5, length(wp - f.cam.xyz));
+        acc += m * smoke * fall * near;
+    }
+    return d.e.rgb * acc * seg / f32(steps) * 0.25;
 }
 
 const ACES_MATCH: f32 = 0.6;
@@ -151,6 +312,11 @@ fn n3(p: vec3<f32>) -> f32 {
     t = t * t * (3.0 - 2.0 * t);
     let o = vec2<f32>(17.1, 31.7);
     return mix(n2(p.xy + z * o), n2(p.xy + (z + 1.0) * o), t);
+}
+
+// Two octaves: the beams' smoke, sampled many times a pixel.
+fn f3s(q: vec3<f32>) -> f32 {
+    return 0.65 * n3(q) + 0.35 * n3(q * 2.03 + 11.7);
 }
 
 fn f3(q: vec3<f32>) -> f32 {
@@ -183,6 +349,26 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     }
     let n = normalize(i.wn);
     let v = normalize(f.cam.xyz - i.wp);
+    if (mode == 11) {
+        // Back faces only (outward normals face away from the eye there).
+        if (dot(n, v) > 0.0) { return vec4<f32>(0.0); }
+        let fogb = exp(-length(f.cam.xyz - i.wp) / max(f.g[0].w, 1.0) * 0.5);
+        return vec4<f32>(beam(i) * fogb * ACES_MATCH, 0.0);
+    }
+    if (mode == 12) {
+        let nv = abs(dot(n, v));
+        let fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+        let nn = select(-n, n, dot(n, v) > 0.0);
+        let refl = lights(i.wp, nn, v, vec3<f32>(0.0), vec3<f32>(1.0), 0.04) * fr;
+        let rim = d.e.rgb * pow(1.0 - nv, 4.0) * 0.3;
+        return vec4<f32>((refl + rim) * ACES_MATCH, 0.0);
+    }
+    if (mode == 13) {
+        let q = i.uv * 2.0 - 1.0;
+        let r2 = dot(q, q);
+        let g = exp(-r2 * 9.0) + exp(-r2 * 60.0) * 1.5;
+        return vec4<f32>(d.e.rgb * g * smoothstep(1.0, 0.7, r2) * ACES_MATCH, 0.0);
+    }
     let p = i.wp;
     let em = d.e;
     var col: vec3<f32>;
@@ -221,7 +407,7 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
             base = vec3<f32>(0.05);
             metal = 0.9;
             rough = 0.33 * mix(0.88, 1.12, streak);
-        } else if (mode == 2) {
+        } else if (mode == 2 || mode == 14) {
             base = vec3<f32>(0.85);
             metal = 1.0;
             rough = 0.06;
@@ -248,6 +434,11 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
         let diff = base * (1.0 - metal);
         let f0 = mix(vec3<f32>(0.04), base, metal);
         col = lights(p, n, v, diff, f0, rough);
+        if (mode == 14) {
+            let fr = 0.6 + 0.4 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+            let sheen = vec3<f32>(0.035, 0.037, 0.04) * (0.5 + 0.5 * n.y) + pal(0.6 + n.x * 0.2) * 0.012;
+            col += (em.rgb + sheen) * fr;
+        }
     }
     let dist = length(f.cam.xyz - p);
     col *= exp(-dist / max(f.g[0].w, 1.0));

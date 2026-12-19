@@ -382,3 +382,49 @@ mod tests {
         assert!(m.outward_share() > 0.99, "{}", m.outward_share());
     }
 }
+
+/// A beam's cone: apex at the origin, opening along +z to radius 1 at z = 1,
+/// closed by a cap there; faces out. Scale x/y by the far radius and z by
+/// the length (`lit.wgsl` mode 11 marches the light inside it).
+pub fn cone(sides: usize) -> MeshData {
+    let mut m = MeshData::default();
+    let s2 = std::f32::consts::FRAC_1_SQRT_2;
+    for i in 0..=sides {
+        let a = std::f32::consts::TAU * i as f32 / sides as f32;
+        let (s, c) = a.sin_cos();
+        let n = [c * s2, s * s2, -s2];
+        m.push([0.0, 0.0, 0.0], n, [i as f32 / sides as f32, 0.0]);
+        m.push([c, s, 1.0], n, [i as f32 / sides as f32, 1.0]);
+    }
+    for i in 0..sides as u32 {
+        let (a, b, c, d) = (2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+        m.idx.extend_from_slice(&[a, b, c, a, c, d]);
+    }
+    let centre = m.verts.len() as u32;
+    m.push([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.5, 1.0]);
+    for i in 0..=sides {
+        let a = std::f32::consts::TAU * i as f32 / sides as f32;
+        m.push([a.cos(), a.sin(), 1.0], [0.0, 0.0, 1.0], [i as f32 / sides as f32, 1.0]);
+    }
+    for i in 0..sides as u32 {
+        m.idx.extend_from_slice(&[centre, centre + 1 + i, centre + 2 + i]);
+    }
+    m.orient()
+}
+
+/// A closed regular polygon of `n` sides and circumradius `r` in the xy
+/// plane, corners rounded by about `round` (a neon outline's path), first
+/// corner at `a0` degrees. Starts mid-side so every corner gets rounded.
+pub fn polygon(n: usize, r: f32, a0: f32, round: f32) -> Vec<V3> {
+    let c = |k: usize| {
+        let a = (a0 + 360.0 * k as f32 / n as f32).to_radians();
+        [a.cos() * r, a.sin() * r, 0.0]
+    };
+    let mid = lerp3(c(0), c(1), 0.5);
+    let mut pts = vec![mid];
+    for k in 1..=n {
+        pts.push(c(k % n));
+    }
+    pts.push(mid);
+    if round > 0.0 { fillet(&pts, round, 3) } else { pts }
+}

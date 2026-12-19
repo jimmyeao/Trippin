@@ -23,6 +23,31 @@ pub const WET: f32 = 7.0;
 pub const CONCRETE: f32 = 8.0;
 pub const SCREEN: f32 = 9.0;
 const HAZE: f32 = 10.0;
+/// Additive light (`lit.wgsl` 11-13): a volumetric beam in `mesh::cone`, a
+/// clear glass shell, a soft glow spot on a plane.
+pub const BEAM: f32 = 11.0;
+pub const GLASS: f32 = 12.0;
+pub const GLOW: f32 = 13.0;
+/// A mirror tile: chrome plus `e` as the light it throws at the eye.
+pub const MIRROR: f32 = 14.0;
+const MAX_SPOTS: usize = 3;
+
+/// A gobo projector (`Lit::spot`): its patterned light lands on every
+/// surface; draw its beam with `Lit::beam` and the same numbers.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub pos: V3,
+    pub dir: V3,
+    /// Half the beam's angle, degrees.
+    pub half: f32,
+    pub gobo: f32,
+    /// A second gobo, blended in by `blend` (a morph between two).
+    pub gobo_b: f32,
+    pub blend: f32,
+    /// The gobo's turn, radians.
+    pub rot: f32,
+    pub col: [f32; 3],
+}
 
 pub const SHADER: &str = "lit.wgsl";
 const MAX_LIGHTS: usize = 32;
@@ -97,6 +122,7 @@ pub struct Lit {
     pub travel: f32,
     last_clk: Option<f32>,
     lights: Vec<(V3, V3, [f32; 3], f32)>,
+    spots: Vec<Spot>,
     haze_mesh: usize,
     rig: CamRig,
     /// The shot (8-bar block) the camera is on: a new one snaps.
@@ -113,6 +139,7 @@ impl Default for Lit {
             travel: 0.0,
             last_clk: None,
             lights: Vec::with_capacity(MAX_LIGHTS),
+            spots: Vec::new(),
             haze_mesh: usize::MAX,
             rig: CamRig::default(),
             shot: None,
@@ -140,6 +167,7 @@ impl Lit {
     pub fn tick(&mut self, rx: &Rx, pal: &Pal, look: &Look, dt: f32, out: &mut Frame) {
         out.draws.clear();
         self.lights.clear();
+        self.spots.clear();
         let k = self.knobs.use_palette;
         let wa = mix3(look.classic_a, pal.hue(look.spots[0]), k);
         let wb = mix3(look.classic_b, mix3(pal.hue(look.spots[1]), [1.0; 3], look.spots[2]), k);
@@ -164,6 +192,32 @@ impl Lit {
         self.lights.push((a, b, c, r));
     }
 
+    /// A gobo projector lighting the surfaces (up to 3 a frame).
+    pub fn spot(&mut self, s: Spot) {
+        if self.spots.len() < MAX_SPOTS {
+            self.spots.push(s);
+        }
+    }
+
+    /// The beam of a light at `apex` along `dir`: `half` degrees, `length`
+    /// metres, through gobo `gobo` (0 open; `Spot` for the rest).
+    pub fn beam(out: &mut Frame, cone: usize, s: &Spot, length: f32) {
+        let r = s.half.to_radians().tan() * length;
+        let rot = super::xf::look_rotation(s.dir, [0.0, 1.0, 0.0]);
+        out.draws.push(Draw {
+            mesh: cone,
+            xf: Xf::trs(s.pos, rot, [r, r, length]),
+            p: [BEAM, s.gobo, s.rot, s.gobo_b],
+            e: [s.col[0], s.col[1], s.col[2], s.blend],
+            add: true,
+        });
+    }
+
+    /// An additive draw (glass, glow) with emission `e`.
+    pub fn draw_add(out: &mut Frame, mesh: usize, xf: Xf, mode: f32, e: [f32; 4]) {
+        out.draws.push(Draw { mesh, xf, p: [mode, 0.0, 0.0, 0.0], e, add: true });
+    }
+
     /// `LitShow.Emit`.
     pub fn emit(c: [f32; 3], level: f32, share: f32) -> [f32; 4] {
         [c[0] * level, c[1] * level, c[2] * level, share]
@@ -183,7 +237,18 @@ impl Lit {
         out.g[0] = [amb, amb, amb * 1.2, fog];
         // The haze shader's own (0.4 + 0.6 energy), as neon_hall does.
         let haze = haze_base * (1.0 + 0.8 * rx.tension + 0.8 * rx.impact) * haze_scale * (0.4 + 0.6 * rx.energy);
-        out.g[1] = [self.lights.len() as f32, rx.flow, haze, 0.0];
+        out.g[1] = [self.lights.len() as f32, rx.flow, haze, self.spots.len() as f32];
+        for (k, s) in self.spots.iter().enumerate() {
+            let b = 112 + k * 5;
+            let dir = mesh::norm(s.dir);
+            let rot = super::xf::look_rotation(dir, [0.0, 1.0, 0.0]);
+            let right = [rot[0][0], rot[1][0], rot[2][0]];
+            out.g[b] = [s.pos[0], s.pos[1], s.pos[2], s.half.to_radians().cos()];
+            out.g[b + 1] = [dir[0], dir[1], dir[2], s.gobo];
+            out.g[b + 2] = [right[0], right[1], right[2], s.rot];
+            out.g[b + 3] = [s.col[0], s.col[1], s.col[2], s.blend];
+            out.g[b + 4] = [s.gobo_b, 0.0, 0.0, 0.0];
+        }
         for i in 0..8 {
             let c = pal.0.get(i).copied().unwrap_or([1.0; 3]);
             out.g[2 + i] = [c[0], c[1], c[2], 1.0];
