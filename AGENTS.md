@@ -944,6 +944,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   re-enableable. Pressing the button again cancels and restores the scene.
 - egui 0.36: `TexturesDelta` must be drained, not iterated. The text-field
   key sets live in both `panel.rs` and `editor.rs`.
+- **egui 0.38 ships no fonts by default**: its `default` features are
+  empty, and the bundled fonts sit behind `default_fonts`. Without it every
+  panel label drew as a square (the M2 caught it). Keep
+  `features = ["default_fonts"]` on `egui` in Cargo.toml; eframe (the
+  agent) still turns it on by itself.
 - The Windows GUI build uses the `gui` feature for no console window. Don't
   pass `/SUBSYSTEM:WINDOWS` via `RUSTFLAGS`.
 - Worker threads must always reply to their channel, even when they panic
