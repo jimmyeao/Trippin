@@ -19,13 +19,13 @@ cbc = "0.2"
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha2 = "0.11"
 # Tray icon + the small settings window.
-tray-icon = "0.21"
+tray-icon = "0.28"
 # Covers found on the DJ machine (../src/artfind.rs), shrunk and sent as a
 # base64 JPEG for the rig's `art` palette.
 lofty = "0.26"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.23.1"
-eframe = "0.36"
+eframe = "0.38"
 
 [target.'cfg(windows)'.dependencies]
 # SMTC media session (Spotify, Apple Music for Windows, browsers…).

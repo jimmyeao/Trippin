@@ -999,7 +999,7 @@ fn scroll_edges<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) 
     use crate::ui_theme::*;
     let r = out.inner_rect;
     let max = (out.content_size.x - r.width()).max(0.0);
-    let x = out.state.offset.x;
+    let x = out.state.clamped_offset().x;
     let p = ui.painter_at(r);
     let bg = ui.visuals().panel_fill;
     let w = 28.0;
@@ -3809,7 +3809,7 @@ fn clip_tex(
     match clip_thumbs.entry(name.to_string()).or_insert_with(|| {
         crate::editor::load_clip_thumb(ui.ctx(), name)
     }) {
-        Some(t) => Some((t.id(), t.size_vec2())),
+        Some(t) => Some((t.id(), t.resolution_vec2())),
         None => None,
     }
 }
@@ -4107,7 +4107,7 @@ fn keys_tab(
             ui.set_width(ui.available_width());
             for (group, acts) in bucket {
                 section_label(ui, group);
-                egui::Grid::new(egui::Id::new("keys_grid").with(group))
+                egui::Grid::new(egui::Id::unique("keys_grid").with(group))
                     .num_columns(4)
                     .spacing(egui::vec2(8.0, 6.0))
                     .show(ui, |ui| {

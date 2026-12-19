@@ -1183,7 +1183,7 @@ fn lib_item(
 ) -> bool {
     let col = cue_color(kind);
     let w = ui.available_width();
-    let id = egui::Id::new(("lib", kind.label(), label));
+    let id = egui::Id::unique(("lib", kind.label(), label));
     let resp = ui
         .dnd_drag_source(id, kind.clone(), |ui| {
             egui::Frame::default()
@@ -1491,7 +1491,7 @@ fn canvas(
     let gutter = Rect::from_min_max(pos2(rect.left(), ruler.bottom()), pos2(lane_x, bar.top()));
     // Register the cue lane as its own interactive region up front — inside
     // its rect it wins clicks/drags over the strip's response.
-    let cue_resp = ui.interact(cue_lane, egui::Id::new("cue_lane"), Sense::click_and_drag());
+    let cue_resp = ui.interact(cue_lane, egui::Id::unique("cue_lane"), Sense::click_and_drag());
 
     // Zoom on Ctrl+wheel around the cursor; wheel (or Shift+wheel) pans.
     // Gate on rect-contains-pointer: `resp.hovered()` is false during drags
@@ -1994,7 +1994,7 @@ fn canvas(
                     }
                     *lyric_drag = Some((i, x0, s0, true));
                 } else if carry {
-                    let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("lyric_carry")));
+                    let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("lyric_carry")));
                     if on_text(p) {
                         let lane = text_lane_at(p.y, cue_lane.top()) as usize;
                         let y = text_top + lane as f32 * TRACK_H;
@@ -2186,7 +2186,7 @@ fn canvas(
         if let Some(key) = thumb_key {
             if let Some(tex) = thumbs.get(&key) {
                 let th = r.height() - 4.0;
-                let asp = tex.size()[0] as f32 / (tex.size()[1] as f32).max(1.0);
+                let asp = tex.resolution()[0] as f32 / (tex.resolution()[1] as f32).max(1.0);
                 let tw = (th * asp).min(r.width() - 6.0);
                 painter.image(
                     tex.id(),
@@ -2691,7 +2691,7 @@ the cues stay where they are")
             if let (Some(p), Some(c)) = (pointer(), doc.clips.get(i)) {
                 let nb = to(p).unwrap_or(line);
                 let x = x_at(c.offset_s + c.time_at(nb));
-                let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("phrase_drag")));
+                let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("phrase_drag")));
                 fg.vline(x, egui::Rangef::new(ruler.top(), cue_lane.bottom()), Stroke::new(2.0, t::ACCENT));
                 let d = nb - line;
                 let label = match d as i64 {
@@ -2795,7 +2795,7 @@ the cues stay where they are")
     // --- Horizontal scrollbar --------------------------------------------------
     // Proportional thumb over the whole doc. Drag it, click the track to
     // page, or grab the track beside the thumb to centre it on the cursor.
-    let sb = ui.interact(bar, egui::Id::new("hscroll"), Sense::click_and_drag());
+    let sb = ui.interact(bar, egui::Id::unique("hscroll"), Sense::click_and_drag());
     painter.rect_filled(bar, 4.0, t::INSET);
     if max_scroll > 0.0 {
         let visible_s = total_s - max_scroll;
@@ -2972,7 +2972,7 @@ fn inspector(
                     scene_titles,
                     routines,
                     clip_titles,
-                    egui::Id::new(("insp", i)),
+                    egui::Id::unique(("insp", i)),
                 ) {
                     cue.kind = kind;
                     *dirty = true;
