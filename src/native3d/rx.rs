@@ -204,7 +204,6 @@ pub struct ShaderRx {
     drops: Drops,
     peak: SpecPeak,
     rx: Rx,
-    kick: Pulse,
     snare: Pulse,
     hats: Pulse,
 }
@@ -214,7 +213,7 @@ pub struct ShaderRx {
 /// track sat at 0.40-0.65, so shapes driven by it barely moved); this fires
 /// on how far the band *jumped* this frame, auto-gained against the track's
 /// recent jumps, with a ~50 ms attack and the given release.
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 struct Pulse {
     prev: f32,
     peak: f32,
@@ -242,13 +241,12 @@ impl ShaderRx {
         self.drops.tick(&f, dt);
         self.peak.tick(&f, dt);
         self.rx.tick(&f, &self.drops, &self.peak, dt);
-        let kick = self.kick.tick(f.hits4[0].clamp(0.0, 1.0), 4.5, dt);
         // The backbeat: the mid-high crack, with some of the mid body.
         let sn = (f.hits4[1] * 0.7).max(f.hits4[2]).clamp(0.0, 1.0);
         let snare = self.snare.tick(sn, 4.0, dt);
         let hats = self.hats.tick(f.hits4[3].clamp(0.0, 1.0), 9.0, dt);
         let r = &self.rx;
-        u.rx4 = [kick, snare, r.tension, r.impact];
+        u.rx4 = [r.kick, snare, r.tension, r.impact];
         u.rx5 = [r.beat_s.rem_euclid(4096.0), r.bass_fast, hats, r.mid_fast];
         for (i, v) in r.spec.iter().enumerate() {
             u.spec_e[i / 4][i % 4] = *v;
@@ -292,6 +290,7 @@ pub struct Rx {
     pub energy: f32,
     pub flow: f32,
     pub dropped: bool,
+    kick_pulse: Pulse,
     /// Eased, auto-gained spectrum, 0..1 per bin.
     pub spec: [f32; 32],
     cam_prev: Option<f32>,
@@ -326,6 +325,7 @@ impl Default for Rx {
             energy: 0.0,
             flow: 0.0,
             dropped: false,
+            kick_pulse: Pulse::default(),
             spec: [0.0; 32],
             cam_prev: None,
             b_prev: None,
@@ -385,7 +385,9 @@ impl Rx {
         self.mid_fast = follow(self.mid_fast, lvl(1), 8.0, 3.0, dt);
         self.mh_fast = follow(self.mh_fast, lvl(2), 8.0, 3.0, dt);
         self.high_fast = follow(self.high_fast, lvl(3), 8.0, 3.0, dt);
-        self.kick = follow(self.kick, s.hits4[0].clamp(0.0, 1.0), 20.0, 4.0, dt);
+        // A hit envelope (0 between kicks): following hits4 itself sat at
+        // 0.40-0.65 on a real trance track, so every kick pump barely moved.
+        self.kick = self.kick_pulse.tick(s.hits4[0].clamp(0.0, 1.0), 4.5, dt);
         let loud = 0.45 * lvl(0) + 0.3 * lvl(1) + 0.15 * lvl(2) + 0.1 * lvl(3);
         self.lum = follow(self.lum, (loud * 1.4).clamp(0.0, 1.0), 6.0, 1.5, dt);
 

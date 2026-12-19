@@ -259,7 +259,7 @@ impl Show for NeonWall {
             self.text = Some(want);
         }
         let (b, calm) = (rx.beat_s, rx.calm);
-        self.kick = follow(self.kick, rx.kick, 20.0, 4.0, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         let glow = self.lit.knobs.glow;
         let gain = rx.gain(0.75, 1.3) * glow;
         let ph = b - b.floor();

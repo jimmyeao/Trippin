@@ -135,7 +135,7 @@ impl Show for MovingHeads {
         let dt = dt.clamp(1e-4, 1.0 / 20.0);
         self.lit.tick(rx, pal, &LOOK, dt, out);
         let (b, calm) = (rx.beat_s, rx.calm);
-        self.kick = follow(self.kick, rx.kick, 16.0, 3.5, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         let gain = rx.gain(0.75, 1.3) * self.lit.knobs.glow;
         let travel = self.lit.travel;
         let mut dtr = self.last_travel.map_or(0.0, |l| travel - l);
@@ -147,7 +147,7 @@ impl Show for MovingHeads {
 
         let form = (b / 16.0).floor() as i32;
         let into = smooth01(b - form as f32 * 16.0);
-        self.zoom = follow(self.zoom, (0.6 * self.kick + 0.4 * rx.bass_fast) * (1.0 - calm), 10.0, 2.5, dt);
+        self.zoom = follow(self.zoom, (0.6 * self.kick + 0.4 * rx.bass_fast) * (1.0 - calm), 18.0, 4.0, dt);
         let half = 3.4 + 3.0 * self.zoom + 1.5 * calm;
         let ph = b - b.floor();
         let accent = if repeat(b, 4.0) < 1.0 { 1.0 } else { 0.6 };

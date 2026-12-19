@@ -111,7 +111,7 @@ impl Show for LightForest {
         let dt = dt.clamp(1e-4, 1.0 / 20.0);
         self.lit.tick(rx, pal, &LOOK, dt, out);
         let (b, calm) = (rx.beat_s, rx.calm);
-        self.kick = follow(self.kick, rx.kick, 20.0, 4.0, dt);
+        self.kick = rx.kick; // already a hit envelope (rx.rs): no second follow
         let gain = rx.gain(0.75, 1.3) * self.lit.knobs.glow;
         let ph = b - b.floor();
         let bar = (b / 4.0).floor() as i32;
