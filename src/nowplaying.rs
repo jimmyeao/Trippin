@@ -1059,12 +1059,24 @@ mod media {
     /// player"); None when VLC isn't running or has nothing loaded.
     fn vlc_window() -> Option<(String, String)> {
         use windows::Win32::Foundation::{HWND, LPARAM};
-        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsWindowVisible};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, InternalGetWindowText, IsWindowVisible,
+        };
         unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
             // SAFETY: lp is the &mut Option<String> passed below, alive for the call.
             let found = unsafe { &mut *(lp.0 as *mut Option<String>) };
+            // Never our own windows, and never GetWindowTextW: it sends
+            // WM_GETTEXT and waits on the window's thread, so a busy window
+            // (Trippin's own, or a hung app's) stalled this whole thread and
+            // now playing froze on one track. InternalGetWindowText reads
+            // the stored title without a message.
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid as *mut u32)) };
+            if pid == std::process::id() {
+                return true.into();
+            }
             let mut buf = [0u16; 512];
-            let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+            let n = unsafe { InternalGetWindowText(hwnd, &mut buf) };
             if n > 0 && unsafe { IsWindowVisible(hwnd) }.as_bool() {
                 let t = String::from_utf16_lossy(&buf[..n as usize]);
                 if t.ends_with(" - VLC media player") {
