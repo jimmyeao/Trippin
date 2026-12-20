@@ -286,6 +286,7 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "lyra_cascade" => Some(Box::new(super::lyra_cascade::LyraCascade)),
         "vesper_quill" => Some(Box::new(super::vesper_quill::VesperQuill)),
         "cinder_vault" => Some(Box::new(super::cinder_vault::CinderVault)),
+        "pelagic_lace" => Some(Box::new(super::pelagic_lace::PelagicLace)),
         "pin_atlas" => Some(Box::new(super::pin_atlas::PinAtlas)),
         "switchyard" => Some(Box::new(super::switchyard::Switchyard)),
         "colossus" => Some(Box::new(super::colossus::Colossus::default())),

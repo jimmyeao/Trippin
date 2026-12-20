@@ -19,7 +19,9 @@ fn rc_rings(p:vec2f, t:f32, k:f32, aa:f32) -> vec3f {
     let a = rc_belt(x,1.17,1.49,0.023+aa);
     let b = rc_belt(x,1.51,1.86,0.008+aa);
     let c = rc_belt(x,1.91+0.048*k,2.23,0.012+aa);
-    let lace = rc_peak((x-2.31)/(0.005+aa))+0.46*rc_peak((x-2.37)/(0.009+aa));
+    // Preserve the integrated light of unresolved hairlines at grazing angles.
+    let w = sqrt(vec2f(0.005,0.009)*vec2f(0.005,0.009)+aa*aa);
+    let lace = 0.007*rc_peak((x-2.31)/w.x)/w.x+0.005*rc_peak((x-2.37)/w.y)/w.y;
     let gaps = 1.-0.68*rc_peak((x-2.128)/(0.013+aa))-0.71*rc_peak((x-1.58)/(0.009+aa));
     let grain = tnoise(vec3f(x*4.8,dir*0.11));
     let striae = tnoise(vec3f(x*17.,dir*0.23));
@@ -107,7 +109,7 @@ fn rc_stars(p:vec2f, scale:f32) -> vec3f {
     let rr = length(p.xz);
     let aa = min(0.04,0.48*fwidth(rr));
     var ringLight = vec4f(0.);
-    if rr>0.99 && rr<2.65 && (r>=1. || plane>z) {
+    if rr>0.99 && rr<2.65 && (r>=1.-px || plane>z) {
         let rings = rc_rings(p.xz,t,k,aa);
         let nearest = p-sun*min(0.,dot(p,sun));
         let lit = smoothstep(0.96,1.055,length(nearest));
@@ -115,7 +117,8 @@ fn rc_stars(p:vec2f, scale:f32) -> vec3f {
         let glint = tnoise(vec3f(rot(drift)*p.xz*8.,0.41)).g;
         let sparkle = smoothstep(0.65,0.87,glint);
         let ice = frost*lit*(0.31*rings.y+0.51*sparkle)+vec3f(0.014,0.033,0.086);
-        ringLight = vec4f(ice,rings.x);
+        let visible = select(smoothstep(1.-px,1.+px,r),1.,plane>z);
+        ringLight = vec4f(ice,rings.x*visible);
     }
     // A small shepherd satellite at a different angular speed.
     let angle = drift*2.+0.48;

@@ -123,3 +123,36 @@ Kick compresses the belts into travelling waves and shears the atmospheric jets.
 The round 3 sheet had no broken frames or threshold misses. Inner Weather now softens subpixel fibres across the angular seam and has a second cool catchlight. Lyra Cascade keeps its sway in the suspended tips. Vesper Quill has a softer root and stable tangents at the tips. Black Current’s drop reflections, Ember Meridian’s filaments and Escapement’s smaller wheels held up at full size. Those scenes and the Laser Tunnel comparison row are unchanged. No names needed changing.
 
 Local Sunset checks used the round 1 track and offset, frames at 9, 20 and 31 seconds, 12 seconds of reactivity at 320×180 and separate 360-frame timings on the RTX 5070 Ti. Both additions also passed visual checks at cut-in and in portrait. Energy is hand-set. Neither needs the heavy flag. Release build and shader validation passed. 371 tests passed and three were ignored. Seven loopback tests failed under sandbox socket restrictions and need the unrestricted runner. Owner playback, stream compression and M2 timings remain open.
+
+## Round 5
+
+Try **Pelagic Lace** first. Look through a rim near the silhouette as the core swells. Then watch **Cathode Orchard** through a bass return. The centre winding picks up the low end while the outer valves follow higher bands.
+
+| Scene | Status | 1080p ms/frame | Kick r | Beat × | Auto energy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `pelagic_lace_3d` | New native mesh, rendered and measured | 0.19 | 0.63 | 1.20 | 0.49 |
+| `cathode_orchard` | New procedural instrument, rendered and measured | 0.20 | 0.58 | 1.18 | 0.65 |
+| `cinder_vault_3d` | Separated beam banks and extended the sweep | 0.29 | 0.48 | 1.16 | 0.74 |
+| `roche_choir` | Filtered outer rings and softened occultation | 0.17 | 0.59 | 1.29 | 0.46 |
+
+### Pelagic Lace
+
+Catmac’s [Cytology](https://resolume.com/index.php/footage/Cytology) suggested the microscope view. One drifting organism fills the focal plane. In `src/native3d/pelagic_lace.rs` an icosahedron subdivided twice gives 162 pore centres. Each opening has a raised lip and a throat that returns to a continuous inner surface. A mesh test checks the pore count and winding. The native shader layers mineral grain, grazing reflections and coloured light from a separate moving membrane against defocused particles and underwater shafts.
+
+Eased kick expands the inner membrane faster than the casing. Bass changes the outer radius. The spectrum controls the length of 42 spines and the relief of the core. The mix clock turns the shell, the mid/high clock carries a travelling contraction and the bass clock bends the tips. Early renders exposed gaps inside the shell and spines that broke into dots. The inner surface and thicker stems address both.
+
+### Cathode Orchard
+
+Ghosteam’s [NeonRoom](https://resolume.com/footage/neonroom) suggested a restrained set of practical lights with reflections that explain the fixture. In `shaders/scenes/cathode_orchard.wgsl` the light comes from helical wire inside glass valves. The curved jacket magnifies the winding, with nickel supports, mica discs, threaded sockets and a dark reflecting base. Five valves fit in landscape and three in portrait. A continuous floor gradient removes seams between the reflections.
+
+Each winding has a hot length set by three nearby eased spectrum samples. Kick and bass lift the contact front up the wire. The mid clock sends a staggered wave along the bank. The slower mix clock shifts the viewpoint, with different travel for the glass reflections, supports and background lights.
+
+### Returning scenes and checks
+
+- **Cinder Vault** previously reversed a whole fan through a single stripe. Two interleaved banks now keep their spacing as they change formation. A cool underside reflection follows the projection and the kick carries light farther along the piers. The architecture stays rigid.
+- **Roche Choir** reduces the intensity of unresolved strands as their projected width shrinks. The far rings now disappear behind an antialiased limb.
+- **Black Current**, **Ember Meridian** and **Escapement** retained legible drop edges, hot filaments and gear detail. **Inner Weather**, **Lyra Cascade** and **Vesper Quill** retained clear silhouettes and fine texture. The dark gaps in **Laser Tunnel** still separate the smoke formations. These seven rows needed no changes. The names are original.
+
+Local checks used the round 1 track from 90 seconds, Sunset frames at 9, 20 and 31 seconds and a separate 12-second default-palette reactivity run at 320×180 to match the runner. Timings used 360 frames at 1080p on the RTX 5070 Ti. Both new scenes got first-frame and portrait checks. Energy is hand-set. Neither needs the heavy flag.
+
+Release build and shader validation passed. 372 tests passed, three were ignored and seven loopback tests failed under sandbox socket restrictions. The unrestricted suite remains with the runner. Check the fine spines and wire turns under stream compression. M2 timing and owner playback remain open.

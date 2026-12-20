@@ -90,9 +90,10 @@ fn ggx(n:vec3f,v:vec3f,l:vec3f,a:f32) -> f32 {
         let wash = grade(0.49+0.39*sin(m+row*0.36+d.p.z)).rgb;
         let z = 0.5*q.z+0.5;
         let rim = bell((z-0.105)*27.)*abs(n.x);
-        let y = p.y-5.-3.6*sin(t*2.+row*0.53+d.p.z)-kick*2.3;
+        let y = p.y-4.-2.9*sin(t*2.+row*0.53+d.p.z)-kick*5.1;
         col += (blue+wash*0.27)*(0.062+0.038*grooves)*abs(n.x);
-        col += wash*(0.94*rim+0.061)*bell(0.37*y);
+        col += wash*(1.19*rim+0.082)*bell(0.46*y);
+        col += (blue+wash*0.36)*bell((y+1.73)*4.2)*abs(n.x)*0.48;
         col *= 0.58+0.42*smoothstep(0.,0.7,p.y);
     } else {
         let width = d.p.w;
@@ -102,8 +103,8 @@ fn ggx(n:vec3f,v:vec3f,l:vec3f,a:f32) -> f32 {
         let ledge = width-max(abs(q.x),abs(q.z));
         let lip = height*0.5+q.y*d.p.z;
         let mask = grade(row*0.046+0.023);
-        let band = 0.5+0.5*sin(0.43*row-2.*m-2.2*kick+0.41*along);
-        let sweep = 0.48+0.32*sin(2.*t+0.16*row)+0.23*kick;
+        let band = 0.5+0.5*sin(0.43*row-2.*m-3.76*kick+0.41*along);
+        let sweep = 0.29+0.21*sin(2.*t+0.16*row)+0.46*kick;
         let zone = (along/width-sweep)*6.;
         let projection = bell(zone)*(0.22+0.78*band)+0.64*pow(band,6.);
         let source = grade(0.42+0.33*cos(0.23*row+t)+0.14*along/width).rgb;
@@ -114,7 +115,10 @@ fn ggx(n:vec3f,v:vec3f,l:vec3f,a:f32) -> f32 {
         let join = smoothstep(0.005,0.029,panel);
         let lit = 1.-smoothstep(0.04,0.08,along-width*mask.w);
         let meter = lit*smoothstep(0.06,0.14,panel)*bell((lip-0.24)*24.);
+        // A cooler chase on the underside follows the moving projection.
+        let chase = bell(zone*1.7)*bell((ledge-0.21)*21.);
         col += source*((0.046+2.83*projection)*edge+0.076*projection+0.46*meter);
+        col += (blue+mask.rgb)*chase*0.88;
         col += (0.26+fres)*amber*(bronze*0.58+0.07)*patina+blue*0.056;
         col += material*(0.22+0.19*fres)*blue;
         col *= occlusion*(0.77+0.23*join);

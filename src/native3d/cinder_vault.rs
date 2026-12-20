@@ -88,7 +88,7 @@ impl Show for CinderVault {
             });
         }
 
-        // Four bars each of a fan, crossing fan, curtain and split fan.
+        // Four bars each of a fan, twin fans, curtain and split fan.
         // Interpolate landing positions for the first beat after a change.
         let beat = rx.beat_s.rem_euclid(64.);
         let form = (beat / 16.) as usize;
@@ -102,18 +102,21 @@ impl Show for CinderVault {
             let x = j as f32 / 12. - 1.;
             let bin = x.abs();
             let amp = rx.spec_at(bin);
-            let reach = 4.4 + 3.9 * rx.kick + 1.35 * rx.bass_fast + 1.25 * m.cos();
+            let reach = 4.25 + 5.25 * rx.kick + 1.1 * rx.bass_fast + 0.93 * m.cos();
+            // Alternate banks instead of reversing all the rays through
+            // one point. Each bank keeps its own spacing through a morph.
+            let bank = if j % 2 == 0 { 1. } else { -1. };
             let targets = [
                 x,
-                -x,
-                0.44 * x,
+                0.51 * x + bank * 0.44,
+                x * (0.43 + 0.22 * rx.kick),
                 (12. * x).clamp(-1., 1.) * (0.43 + 0.57 * bin),
             ];
             let prev = targets[(form + 3) % 4];
             let land = prev + blend * (targets[form] - prev);
             let dest = [
                 land * reach,
-                PLINTH * (1. - bin) + 0.04,
+                PLINTH * (1. - bin) + 0.04 + 0.52 * amp,
                 -1.4 - bin * 3.1 + 0.94 * (m + x * 4.).sin(),
             ];
             let tint = pal.hue(0.22 + 0.61 * bin + 0.09 * t.sin()).map(|c| c * c);
