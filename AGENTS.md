@@ -744,12 +744,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   built-in scenes, back up and restore those files (the repo's `packs/`
   copies are what shipped) and keep only the new entries in
   `shaders/scene_energy.json`.
-- **Scene controls on a non-camera scene** (`now_playing`): `camera::
-  scene_params` serves any scene, up to eight controls (roto4 + roto5).
-  They share the slots with the camera layer's rotoscope, so main.rs drops
-  the layer's rotoscope flag (`own_ctl`) and the panel hides its card while
-  such a scene is on air. `np_text` also picks the line main.rs rasterises
-  into `title_tex` while Now Playing is on air.
+- **Scene controls** (`camera::scene_params`, up to eight controls in
+  roto4 + roto5) serve the camera scenes only since `now_playing` was
+  removed (owner, with type_field and crystal_cave; saved shows go to
+  night_press / crystals_3d).
 - **The now-playing line is a texture** (`title_tex`, binding 10,
   `gfx::Statics::title`, 2048x160 R8): main.rs rasterises "Artist - Title"
   (else the DJ name, else TRIPPIN) when it changes; `u.look4.w` is the share

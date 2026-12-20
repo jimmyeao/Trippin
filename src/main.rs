@@ -2092,7 +2092,7 @@ fn render_loop(
             waveform[i / 4][i % 4] = v;
         }
         let beat_in_bar = f.beat_in_bar(pos);
-        // Type scenes (type_field): the track playing now, else the DJ name,
+        // Title scenes (night_press, drone_title): the track playing now, else the DJ name,
         // else TRIPPIN, rasterised into title_tex when it changes.
         {
             let np_track = show_track.clone().or_else(|| lock(&shared.np).track.clone());
@@ -2101,21 +2101,8 @@ fn render_loop(
                 let n = s.brand_name.trim();
                 if n.is_empty() { "TRIPPIN".to_string() } else { n.to_string() }
             };
-            // The Now Playing scene can ask for part of the line, or the DJ.
             let on_air = r.scene_name(dir.scene);
-            let line = if on_air == camera::NOW_PLAYING_SCENE {
-                let mode = camera::scene_params(on_air)
-                    .first()
-                    .map_or(0.0, |p| camera::param_value(&s.show_params, on_air, p)) as u32;
-                let track = np_track.clone();
-                let part = track.and_then(|t| match mode {
-                    1 if !t.title.trim().is_empty() => Some(t.title.trim().to_string()),
-                    2 if !t.artist.trim().is_empty() => Some(t.artist.trim().to_string()),
-                    3 => None,
-                    _ => Some(t.line()).filter(|l| !l.trim().is_empty()),
-                });
-                part.unwrap_or_else(dj)
-            } else if on_air == "drone_title" {
+            let line = if on_air == "drone_title" {
                 // Two lines: the title, then the artist (the drones spell
                 // one, fly about, then spell the other).
                 let track = np_track.clone();

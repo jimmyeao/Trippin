@@ -1181,6 +1181,9 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("scope", "waveform"),
     ("tide_lines", "sonic_loom"),
     ("breakwater", "ocean_3d"),
+    ("type_field", "night_press"),
+    ("now_playing", "night_press"),
+    ("crystal_cave", "crystals_3d"),
 ];
 
 /// Settings saved before scenes were replaced, moved onto the scenes that
