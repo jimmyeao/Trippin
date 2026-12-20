@@ -183,7 +183,8 @@ impl Parts {
         }
         let jog = at(165., 160., 0.);
         self.jog_ring.mode(out, Xf::t(jog), [8., 0., 0.2, 0.], [0.02, 0.02, 0.022, 0.]);
-        self.jog_top.at(out, jog, Finish([0.09, 0.09, 0.10], 1., 0.28, 0.75));
+        // The brushed jog surface catches the same moving lights as the vinyl.
+        self.jog_top.mode(out, Xf::t(jog), [10., 1., 0.28, 0.], [0.09, 0.09, 0.10, 0.75]);
         self.jog_glow.led(out, Xf::t(jog), [0.25, 0.6, 3.], (0.7 + 0.5 * rx.bass_fast) * leds);
         self.jog_disp.mode(out, Xf::t(jog), [6., glow, p.jog, p.pos], [0.; 4]);
         let tz = 106. - 680. * p.pitch;
@@ -249,6 +250,10 @@ impl Show for Cdj {
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
         let dt = dt.clamp(0.0001, 0.05);
         self.booth.frame(rx, pal, out);
+        // A band per half-beat in the scrolling sixteen-beat LCD window.
+        for (slot, bins) in out.g[2..10].iter_mut().zip(rx.spec.chunks_exact(4)) {
+            slot.copy_from_slice(bins);
+        }
         let leds = self.booth.leds;
         let drift = self.booth.drift;
         let mc = Mix::at(rx);

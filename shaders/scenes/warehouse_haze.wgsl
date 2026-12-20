@@ -196,10 +196,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = led_wall(hp.xy)+col*0.15;
     }
     if mat == 0 {
-        let wet = smoothstep(0.30,0.73,tnoise(vec3f(hp.xz*0.11,0.3)).g);
+        let grain = tnoise(vec3f(hp.xz*vec2f(0.15,0.44),0.3));
+        let wet = smoothstep(0.30,0.73,grain.g);
         let wq = hp + reflected*((WALL_Z-hp.z)/max(0.01,reflected.z));
         if wq.y < ROOM_H && abs(wq.x) < ROOM_W {
-            spec_c += led_wall(wq.xy)*0.4;
+            // The vertical columns also mask the mirrored LED image.
+            // The reflected ray has the same horizontal path as the eye.
+            var clear = 1.0;
+            for (var j=1; j<5; j++) {
+                let dz = 8.0*f32(j)-2.0-hp.z;
+                let reach = dz/max(0.01,reflected.z);
+                let x = hp.x+reflected.x*reach;
+                let edge = abs(abs(x)-13.0)-0.6*(1.0+abs(reflected.x)/max(0.01,reflected.z));
+                if dz>0.0 { clear *= smoothstep(-0.12,0.12,edge); }
+            }
+            let ripple = (grain.rg-vec2f(0.22,0.50))*vec2f(0.9,1.6);
+            spec_c += led_wall(wq.xy+ripple*smoothstep(0.0,5.0,wq.y))*0.4*clear;
         }
         col += spec_c*(0.18+wet)*fresnel(0.04,-rd.y)*1.8;
     }

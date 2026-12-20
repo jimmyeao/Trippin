@@ -2,7 +2,7 @@
 
 ## Fix run
 
-**Round 4** covers priority 10 and follow-ups on 7–9. All ten are implemented for review. “Done” records implementation. Round 4 validation, renders and timings are pending. The review and measurements below are the original baseline. All removal candidates, including Highlands, are out of scope.
+**Round 5** follows up on priorities 9 and 10. All ten are implemented for owner review. “Done” records implementation. Round 4 passed the automatic checks. Round 5 validation, renders and timings are pending. The review and measurements below this section are the original baseline. All removal candidates, including Highlands, are out of scope.
 
 | # | Scenes | Status | Changes |
 |---:|---|---|---|
@@ -14,8 +14,8 @@
 | 6 | Fluid 3D, Chladni, Particle Fountain | done | Fluid kicks drive two compact opposing jets at the dye feeds. A brief surface shear leaves the fine folds out of feedback. Chladni lifts the centre before the ring peaks. Fountain opens the spray already at each nozzle while airborne sparks follow their arcs. Round 3 extends the lift through the bright part of the spray and brakes Fluid’s outward flow near the top and bottom. |
 | 7 | Neon Portals, Prism Field, Lattice, Neon Coaster | done | Portals fades the floor separately from the tubes. Prism looks down on individually shaded caps and sides. Coaster uses 15 projected samples, grouped windows, shorter city traces and fixed ties. Round 4 halves Lattice travel to 0.375 cells per beat, rounds each turn over 3.4 beats and inlays short reactive lights in slimmer dark frames. |
 | 8 | Drone trio, Particle Iso, Morph | done | Ordered one-beat flights, safe colour packing and a tracker correction test. Title holds four bars per line. Christmas clears snow behind the figures and ripples the garland. Morph keeps its endpoints through breakdowns. Round 4 adds cool highlights to Iso’s upper edges and more lift on hits to separate its dark red columns. |
-| 9 | Decks, CDJ, Groovebox | done | Higher wide shots, a tighter meter shot, falling peaks and a fixed-camera meter test. Groovebox frames the playing step. Round 4 splits two bands of reflected club light across the booth on the kick and broadens the playing CDJ waveform at beat marks. Physical layouts stay fixed. |
-| 10 | Robot Band, Warehouse Haze, Stage Rig | done | Robot Band moves LED detail above and outside the players, softens the floor and raises the sightline to the drummer. Added a check that only the band gets this lighting. Warehouse moves into the aisle and concentrates haze in the shafts. Stage Rig enlarges the main wall, lowers the crowd and dims distant rims. Eased audio moves the beams and displays in both rigs. |
+| 9 | Decks, CDJ, Groovebox | done | Higher wide shots, tighter meter views, falling peaks and moving booth lights. Groovebox frames the playing step. Round 5 gives the meter strips more travel and local spill. Reflections separate on the vinyl and brushed jog wheels. The playing CDJ layers 32 eased bands over its scrolling track. Added a test for the six meter levels and spectrum upload. |
+| 10 | Robot Band, Warehouse Haze, Stage Rig | done | Robot Band moves LEDs away from heads, softens the floor and raises the view of the drummer. Warehouse moves into the aisle and concentrates haze in shafts. Stage Rig enlarges the main wall and dims distant rims. Round 5 brings back the audience silhouettes, masks Warehouse reflections behind pillars and gives the singer, bassist and beam fan more movement on hits. |
 
 **Round 1 evidence.** Build and shaders passed, 361 tests passed. At 1080p Clouds fell from 6.57 to 0.27 ms and Dunes from 5.01 to 0.18 ms. Both meters fill upward and the VU patch is gone. Flame has a continuous torso and Outline lost its colour seam. Particles still bunched at the hips. Kick r was −0.18 for Particles, 0.06 for Flame and 0.19 for Dunes. Camera rendering including upload took 0.62–0.72 ms for the three edited scenes. Stand-in preparation added 1.93–31.37 ms.
 
@@ -25,7 +25,11 @@
 
 Compared with the originals, Portals lost the hard diagonal join, Prism shows distinct caps and Coaster’s windows read in groups. At 31 s the drones hold a sphere, a legible title and a tree. Lattice got busier (motion 0.0718 → 0.0801). Iso’s red blocks still merged. The CDJ screen and step row read better, but kick r remained near zero on Decks and −0.07 on CDJ, with Groovebox at 0.17. Those are the round 3 readings before the follow-ups above.
 
-**Check next.** At phone size compare the singer and drummer against the wall, Warehouse’s dark foreground against its lit shafts, and Stage Rig’s main screen against crowd rims. The new centre views project the Warehouse wall at about 63% of frame width before pillars (was 31%) and the Stage Rig main screen at 52% (was 38%). Check both rigs against 1.3 ms. Watch a Lattice turn for close struts, Iso for distinct tops and the three booths for moving reflections that leave labels legible. Live camera and M2 checks remain outstanding.
+**Round 4 evidence.** Build, 364 tests and shaders passed. All non-camera scenes measured 0.11–0.96 ms at 1080p. Clouds, Dunes and Neon Coaster took 0.26, 0.15 and 0.96 ms. Camera rendering including upload took 0.64–1.33 ms, plus 1.91–28.50 ms for stand-in preparation.
+
+At 9, 20 and 31 s, Lattice has clear corridors and half the previous motion (0.0801 → 0.0399). Iso’s tops separate and kick r rose to 0.34. Groovebox keeps its step row in view and reached 0.46. Decks and CDJ show the mixer and playing waveform more clearly, but kick r was still 0.13 and −0.03. The band separates from the LED wall, though the singer’s hand can overlap the drummer (0.23 ms, kick r 0.22). Warehouse lost the brown veil (0.77 ms, 0.58). Stage Rig’s main wall reads clearly, but the crowd nearly disappeared below it (0.65 ms, 0.56).
+
+**Check next.** Compare the playing CDJ at 9 s with the wide mixer at 31 s. Check that the moving highlights leave the labels legible. Round 5 suppresses the default colour split on all six booth and stage scenes while retaining explicit dispersion settings. Check Stage Rig’s heads and hands at phone size, Warehouse’s reflected wall at the pillars and the sightline to the drummer. Live camera and M2 checks remain outstanding.
 
 ## Summary
 

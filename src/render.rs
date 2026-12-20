@@ -330,7 +330,9 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "weather_map" | "switchyard_3d" | "harbour_lights" | "after_hours" | "camera_wake"
         | "atlas_moth_3d" | "sonic_loom" | "crown_tide_3d" | "glass_keys"
         | "koi_current" | "water_ballet" | "sleeve_notes" | "arc_furnace"
-        | "hot_shop_3d" | "pin_atlas_3d" | "breakwater" | "velvet_bloom") && lens[3] == 0.0 {
+        | "hot_shop_3d" | "pin_atlas_3d" | "breakwater" | "velvet_bloom"
+        | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
+        | "warehouse_haze" | "stage_rig") && lens[3] == 0.0 {
         lens[3] = -1.0;
     }
     lens
@@ -3270,6 +3272,7 @@ mod tests {
             "crown_tide_3d", "glass_keys", "koi_current", "water_ballet",
             "sleeve_notes", "arc_furnace", "hot_shop_3d",
             "pin_atlas_3d", "breakwater", "velvet_bloom",
+            "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",
         ] {
             assert_eq!(scene_lens(scene, lens)[3], -1.0);
             assert_eq!(scene_lens(scene, [0.2; 4]), [0.2; 4]);

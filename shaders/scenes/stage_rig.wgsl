@@ -209,7 +209,9 @@ fn crowd(p: vec2<f32>, sway: f32, col_in: vec3<f32>, rim_c: vec3<f32>) -> vec3<f
     for (var row = 0; row < 5; row++) {
         let fr = f32(row) / 4.0;
         let scale = mix(0.054, 0.275, fr * fr);
-        let base = mix(0.70, 1.19, fr);
+        // Keep heads below the wall. Only an occasional raised hand
+        // reaches its bottom edge, even with all five rows in view.
+        let base = mix(0.615, 1.09, fr);
         let x = (p.x + sway * (0.2 + fr * 0.8) + f32(row) * 0.37) / (scale * 1.05);
         var d = 1e3;
         var ph = 0.0;
@@ -230,16 +232,18 @@ fn crowd(p: vec2<f32>, sway: f32, col_in: vec3<f32>, rim_c: vec3<f32>) -> vec3<f
             d_up = min(d_up, person(vec2<f32>(lx, ly - e * 1.7), h1, h2, h3).x);
         }
         // Front row slightly out of focus.
-        let soft = e * mix(0.6, 2.5, fr * fr);
+        let soft = e * mix(0.6, 1.25, fr * fr);
         let cov = 1.0 - smoothstep(-soft, soft, d);
         // Rim: inside now, outside a few pixels up → a top-facing edge.
         // Both conditions must hold outright — in the anti-aliased band both
         // terms sit near 0.5 and would outline every edge.
         let rim = (1.0 - smoothstep(-soft, 0.0, d)) * smoothstep(0.0, soft, d_up);
-        let haze = mix(0.35, 0.0, fr);                  // far rows sit in the haze
-        let body = mix(vec3<f32>(0.002, 0.002, 0.003), col_in * 0.35 + rim_c * 0.05, haze);
+        // The light between rows is continuous. Avoid picking out each
+        // faraway head with a bright orange dot.
+        let haze = (1.0-fr)*(1.0-fr);
+        let body = vec3f(0.001,0.001,0.002)+haze*(0.042*rim_c+vec3f(0.005,0.009,0.023));
         col = mix(col, body, cov);
-        col += rim_c * rim * mix(0.055, 0.15, fr);
+        col += rim_c * rim * mix(0.027, 0.17, fr);
         col += vec3<f32>(0.7, 0.8, 1.0) * ph * cov * 0.35;
     }
     return col;
@@ -277,7 +281,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let td = box_t(ro, rd, vec3<f32>(0.0, 1.0, STAGE_Z), vec3<f32>(18.0, 1.0, 4.0));
     if td > 0.0 && td < t_hit {
         t_hit = td;
-        col = vec3<f32>(0.01, 0.01, 0.012) + palette(0.4) * 0.03 * u.intensity;
+        // Spill from the lower edge of the wall outlines the front rows.
+        // Let it die away at the wings and down the face of the deck.
+        let lip = ro + td*rd;
+        let fringe = 1.0-smoothstep(11.0,18.0,abs(lip.x));
+        let spill = mix(palette(0.47+0.018*lip.x),vec3f(0.16,0.34,0.85),0.46);
+        col = vec3f(0.006,0.007,0.013)+spill*fringe*exp(-1.05*max(0.0,2.0-lip.y))*0.19;
     }
     // Roof truss + two towers (dark, rim-lit by the wall).
     let truss = array<vec4<f32>, 3>(
@@ -351,7 +360,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     col += wall_video(vec2<f32>(0.0, 8.5)) * 0.02 * exp(-dot(glow_p, glow_p) * 1.5);
 
     // --- Crowd -------------------------------------------------------------------
-    let rim_c = mix(palette(0.5), vec3<f32>(1.0, 0.6, 0.3), drop * 0.6) * (0.3 + 0.7 * u.intensity);
+    let rim_c = mix(palette(0.46+0.12*p.x),vec3f(0.52,0.65,1.0),0.36)*(0.73+0.22*rx_mids());
     col = crowd(p, sway, col, rim_c);
 
     col += (bluen(in.pos.xy) - 0.5) * 0.003;

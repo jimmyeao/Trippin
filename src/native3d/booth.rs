@@ -220,7 +220,7 @@ impl Mixer {
         // follower supplies a falling peak, so the next hit has room to climb.
         let close = hands.is_none();
         let body = if close {
-            (0.06 + 0.38 * rx.bass_fast + 0.28 * rx.mid_fast + 0.15 * rx.high_fast + 0.49 * rx.kick).min(1.)
+            (0.045 + 0.26 * rx.bass_fast + 0.19 * rx.mid_fast + 0.11 * rx.high_fast + 0.58 * rx.kick).min(1.)
         } else {
             (0.32 + 0.5 * rx.bass_fast + 0.35 * rx.mid_fast + 0.15 * rx.high_fast).min(1.)
         };
@@ -259,6 +259,11 @@ impl Mixer {
             m.fader_line.at(out, mx(x, z, 13.6), LINE);
             m.toggle.at(out, mx(x, 52.5, 2.), CAP);
             let level = if close { val } else { self.meters[c] };
+            // Light spilling onto the print follows the live segments. The
+            // falling peak is a single LED and stays inside the aperture.
+            if close {
+                out.g[10][c] = level;
+            }
             m.meter_q.mode(out, meter(x + 14., 307.), [4., level, leds, self.meters[c]], [0.; 4]);
         }
         let cross = 166. + 45. * hands.unwrap_or(0.);
@@ -298,6 +303,8 @@ impl Mixer {
             let level = if close {
                 let val = (mix_level * (0.92 + 0.22 * band)).min(1.);
                 self.meters[4 + i] = val.max(self.meters[4 + i] - 0.83 * dt);
+                out.g[11][i] = val;
+                out.g[11][2] = leds;
                 val
             } else {
                 let val = master * (0.96 + 0.04 * band);

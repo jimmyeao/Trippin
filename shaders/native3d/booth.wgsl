@@ -131,7 +131,26 @@ fn shade(i: V, n: vec3<f32>, tangent: vec3<f32>, base: vec3<f32>, metal: f32, ro
     let tint = vec3<f32>(0.35,0.62,1.0)*stripes.x + vec3<f32>(1.0,0.34,0.16)*stripes.y;
     let spill = tint*f.g[0].z*saturate(0.35+0.65*n.y)
         * (diff*0.29+fres*(0.55+0.78*aniso));
-    return col+refl*fres+diff*0.02+spill;
+    // A moving light stretches radially on a circular brushed finish.
+    // Sweep two soft highlights apart at constant power. i.radial is in
+    // the booth frame, so the label spins independently under the light.
+    var sheen = vec3f(0.0);
+    if i.p.x == 1.0 || i.p.x == 10.0 {
+        let vinyl = i.p.x == 1.0;
+        let r = length(i.radial);
+        let grooves = smoothstep(0.50,0.55,r)*(1.0-smoothstep(1.47,1.51,r));
+        let metal_disc = smoothstep(0.35,0.39,r)*(1.0-smoothstep(0.76,0.81,r));
+        let brush = select(metal_disc,grooves,vinyl);
+        let radial = i.radial.xz/max(0.001,r);
+        let axis = angle + 0.37 + 0.18*v.x;
+        let spread = 0.18+0.65*audio.w+0.14*audio.x;
+        let axes = axis + vec2f(-spread,spread);
+        let slope = radial.x*cos(axes) + radial.y*sin(axes);
+        let lobes = exp(-slope*slope*48.0)+0.16*exp(-slope*slope*9.0);
+        let rays = vec3f(0.24,0.54,1.0)*lobes.x+vec3f(1.0,0.50,0.23)*lobes.y;
+        sheen = rays*brush*f.g[0].z*(0.17+0.16*aniso)*saturate(n.y);
+    }
+    return col+refl*fres+diff*0.02+spill+sheen;
 }
 
 fn hash1(x: f32) -> f32 {
@@ -150,6 +169,10 @@ fn jog(q: vec2<f32>, turn: f32, progress: f32) -> vec3<f32> {
     return c+vec3<f32>(0.2,0.35,0.8)*(1.0-smoothstep(0.0,0.015,abs(r-0.28)));
 }
 
+fn lcd_bin(j: i32) -> f32 {
+    return f.g[2+j/4][j%4];
+}
+
 // The virtual tracks have a repeatable overview. Live drums and bands
 // articulate the zoomed track near the playhead only while it plays.
 fn waveform(uv: vec2<f32>, pos: f32, looping: f32, playing: f32) -> vec3<f32> {
@@ -160,18 +183,31 @@ fn waveform(uv: vec2<f32>, pos: f32, looping: f32, playing: f32) -> vec3<f32> {
         let quiet = step(hash1(sec*3.7+1.0),0.25)*step(1.0,sec);
         let k = exp(-fract(b)*7.0);
         let hat = exp(-fract(b*2.0+0.5)*9.0)*0.25;
-        let nz = hash1(floor(b*48.0))*0.22;
+        // Keep detail tied to the track. Interpolate adjacent samples
+        // so a slow pan doesn't change every fine edge at once.
+        let sample_x = b*18.0;
+        let nz = mix(hash1(floor(sample_x)),hash1(floor(sample_x)+1.0),fract(sample_x))*0.16;
         let audio = f.g[1];
-        let live = playing*exp(-abs(b-pos)*0.13);
-        let shape = 0.14+0.42*k+hat+nz;
-        // Bass fills the body, transients pull out the lobes at the
-        // beat marks. Paused players retain a stationary overview.
-        let body = 0.26*audio.x+0.21*audio.y+hat*audio.z;
-        let lobes = exp(-fract(b)*1.45)*audio.w;
-        let amp = saturate(mix(shape,0.12+nz*0.6,quiet)+live*(body+0.75*lobes-0.16))*step(0.0,b);
+        let live = playing*exp(-abs(b-pos)*0.07);
+        let bin = clamp(uv.x*31.0,0.0,31.0);
+        let j = min(30,i32(bin));
+        let band = mix(lcd_bin(j),lcd_bin(j+1),bin-f32(j));
+        let shape = mix(0.08+0.28*k+0.60*hat+nz,0.07+nz*0.4,quiet);
+        // Keep room for the transient even through a sustained bassline.
+        // The attack broadens each downbeat and pushes the mid/high trace
+        // out from the bass. Both traces freeze on a paused player.
+        let body = 0.15*audio.x+0.13*band;
+        let shoulder = exp(-fract(b)*1.8);
+        let punch = audio.w*(0.30+0.32*shoulder);
+        let bass = shape*0.54 + live*(body+punch);
+        let peak = bass+0.46*shape+live*(0.12*audio.y+hat*audio.z*0.25);
+        // Compress only the tallest tips to avoid flat tops on loud tracks.
+        let excess = max(0.0,peak-0.82);
+        let amp = (min(peak,0.82)+0.17*excess/(0.17+excess))*step(0.0,b);
         let y = abs(uv.y-0.62)/0.26;
-        let wc = mix(vec3<f32>(0.04,0.35,1.45),vec3<f32>(0.69,1.26,1.75),saturate(k*0.8+(amp-y)*0.75));
-        c += wc*step(y,amp)*select(0.75,1.0,uv.x>=0.5);
+        let wc = mix(vec3f(0.04,0.22,1.22),vec3f(0.21,0.85,1.55),smoothstep(bass-0.04,bass+0.04,y));
+        let tip = smoothstep(amp-0.085,amp,y);
+        c += mix(wc,vec3f(1.25,1.55,1.75),tip)*step(y,amp)*select(0.75,1.0,uv.x>=0.5);
         let grid = (1.0-smoothstep(0.0,0.02,abs(fract(b+0.5)-0.5)))*step(0.775,y);
         let bar = step(abs(fract(b*0.25+0.5)-0.5),0.0625);
         c += grid*mix(vec3<f32>(0.5,0.5,0.55),vec3<f32>(1.0,0.15,0.1),bar);
@@ -193,6 +229,21 @@ fn waveform(uv: vec2<f32>, pos: f32, looping: f32, playing: f32) -> vec3<f32> {
 
 fn hdr(c: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(c*ACES_MATCH,1.0);
+}
+
+// The six 92 mm strips cast a narrow pool onto the printed panel.
+// Use the same centres as Mixer::perform, in panel-local coordinates.
+fn meter_spill(q: vec2f) -> vec3f {
+    let master = q.x > 0.98;
+    let channel = clamp(i32(round((q.x+0.54)/0.45)),0,3);
+    let side = select(0,1,q.x > 1.255);
+    let level = select(f.g[10][channel],f.g[11][side],master);
+    let x = select(-0.54+0.45*f32(channel),1.175+0.16*f32(side),master);
+    let y = (q.y-select(1.0,0.89,master))/0.92+0.5;
+    let d = vec2f(q.x-x,y-clamp(y,0.0,level));
+    let tint = mix(vec3f(0.08,1.0,0.28),vec3f(1.0,0.55,0.08),smoothstep(0.52,0.66,y));
+    let c = mix(tint,vec3f(1.0,0.09,0.03),smoothstep(0.83,0.9,y));
+    return c*exp(-dot(d,d)*260.0)*0.32*f.g[11].z*smoothstep(0.0,0.08,level);
 }
 
 @fragment
@@ -235,6 +286,7 @@ fn fs_main(i: V) -> @location(0) vec4<f32> {
     var shadow = 1.0;
     if (mode==0 && i.p.w>0.0 && top>0.5) {
         base = ink(i32(i.p.w),i.uv,dx,dy);
+        if i.p.w == 2.0 { emit = meter_spill(q); }
         metal = 0.0;
         rough = 0.55;
         aniso = 0.0;

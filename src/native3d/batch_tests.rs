@@ -616,6 +616,36 @@ fn booth_shots_clear_the_controls_and_leave_the_printed_panels_fixed() {
 }
 
 #[test]
+fn booth_displays_receive_live_bands_and_match_the_six_meter_windows() {
+    let pal = Pal(vec![[1.; 3]; 8]);
+    let mut rx = Rx::default();
+    rx.spec = std::array::from_fn(|i| i as f32 / 31.);
+    rx.beat_s = 8.;
+    rx.kick = 0.7;
+    for name in ["decks", "cdj"] {
+        let mut s = show::by_name(name).unwrap();
+        s.build();
+        s.cut_in();
+        let mut f = Frame::default();
+        f.begin();
+        s.frame(&rx, &pal, 1. / 60., &mut f);
+        let meters: Vec<_> = f.draws.iter().filter(|d| d.p[0] == 4.).collect();
+        assert_eq!(meters.len(), 6);
+        for (idx, draw) in meters.iter().enumerate() {
+            assert_eq!(draw.p[1], f.g[10 + idx / 4][idx % 4]);
+            assert_eq!(draw.p[2], f.g[11][2]);
+        }
+        if name == "cdj" {
+            for (i, bin) in rx.spec.iter().enumerate() {
+                assert_eq!(*bin, f.g[2 + i / 4][i % 4]);
+            }
+            let playing = f.draws.iter().filter(|d| d.p[0] == 7. && d.e[1] > 0.5).count();
+            assert_eq!(playing, 1);
+        }
+    }
+}
+
+#[test]
 fn mixer_hits_move_the_meters_without_moving_the_shot() {
     let pal = Pal(vec![[1.0; 3]; 8]);
     for name in ["cdj", "decks"] {

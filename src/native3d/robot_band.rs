@@ -64,7 +64,7 @@ impl Show for Band {
         r.screen([0., 0.04, 9.], [40., 24.], [80., 48.], true, r.hue, r.gain * floor);
         r.fan(
             robot::Fan::Band,
-            spread * (1. - 0.12 * rx.tension),
+            spread * (0.91 - 0.12 * rx.tension + 0.28 * rx.kick),
             lasers * (0.10 + 0.28 * rx.mid_fast + 0.2 * rx.impact) * (0.4 + 0.6 * play),
         );
         r.air();
@@ -133,7 +133,9 @@ fn drums(r: &mut PartPool<'_>, play: f32) {
 fn bass(r: &mut PartPool<'_>, play: f32) {
     let b = r.b;
     let t = b * PI;
-    let pelvis = [-9. + 0.3 * (t * 0.5).sin() * play, 4.08 - 0.4 * t.cos().abs() * play, 8.];
+    // The bass and fretting hand ride the player's downstroke together.
+    let dip = 0.21 * (1. - strike(b, 1.)) + 0.40 * r.rx.kick;
+    let pelvis = [-9. + 0.3 * (t * 0.5).sin() * play, 4.08 - dip * play, 8.];
     let body = add(pelvis, [0., 0.32, -0.96]);
     let end = add(body, [3.4, 1., -0.4]);
     let notes = [0.38, 0.62, 0.5, 0.82];
@@ -225,7 +227,9 @@ fn keys(r: &mut PartPool<'_>, play: f32) {
 fn singer(r: &mut PartPool<'_>, play: f32) {
     let t = r.b * PI;
     let rx = r.rx;
-    let pelvis = [-3.2 + 0.4 * (t * 0.25).sin(), 4.08 - 0.48 * t.cos().abs() * play, 3.5];
+    // Leave the drummer a clear sightline past the gesturing hand.
+    let dip = 0.25 * (1. - strike(r.b, 2.)) + 0.46 * rx.kick;
+    let pelvis = [-3.4 + 0.28 * (t * 0.25).sin(), 4.08 - dip * play, 3.5];
     let mic = add(pelvis, [-0.3, 2.89, -1.4]);
     let gesture = [-1., 4.4 + 2.6 * (1. - strike(r.b, 2.)) * (0.5 + 0.5 * rx.mid_fast) * play, 2.3];
     let up = (rx.impact * 2.2).min(1.);
