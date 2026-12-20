@@ -61,7 +61,9 @@ fn bn_dust(p:vec2f,t:f32,blur:f32) -> vec3f {
     let aa = 1.6/(u.res_y*fit);
     let p = centred(in.uv)/fit+vec2f(0.066*sin(t),0.013*cos(t));
     let h = abs(p.y);
-    let rad = bn_radius(h);
+    // Keep the projected radius well defined beyond the end caps, even
+    // when a tall crop leaves a large amount of backdrop in view.
+    let rad = bn_radius(min(h,0.84));
     let d = abs(p.x)-rad;
     let x = clamp(p.x/rad,-1.,1.);
     let z = sqrt(max(0.,1.-x*x));
@@ -119,10 +121,12 @@ fn bn_dust(p:vec2f,t:f32,blur:f32) -> vec3f {
     let axis = p.x+fall*(0.038+0.16*rx_mids())*sin(12.*p.y-5.*m);
     let throat = 0.006+0.013*k+0.007*noise.r+0.041*pow(max(0.,-p.y*3.9),2.);
     let stream = bn_bell(axis/throat)*smoothstep(-0.35,-0.17,p.y)*bn_mask(p.y-bottom,0.021);
-    col += BN_GOLD*(0.74+3.82*noise.b)*stream;
+    let pour = aperture*bn_mask(d+0.012,aa);
+    let flecks = tnoise(vec3f(p.x*11.,p.y*3.7-0.5*u.clock4.y,0.64)).r;
+    col += pour*BN_GOLD*(0.64+2.72*noise.b+1.64*flecks*flecks)*stream;
     let impact = length(vec2f(axis,1.25*(p.y-bottom)));
-    col += BN_GOLD*bn_bell(12.*impact)*(0.58+0.62*grains.x);
-    col += BN_GOLD*smoothstep(0.81,0.98,noise.g)*bn_bell(axis*13.)*smoothstep(0.,0.21,fall)*bn_mask(height,0.022);
+    col += pour*BN_GOLD*bn_bell(12.*impact)*(0.58+0.62*grains.x);
+    col += pour*BN_GOLD*smoothstep(0.81,0.98,noise.g)*bn_bell(axis*13.)*smoothstep(0.,0.21,fall)*bn_mask(height,0.022);
 
     // Curved glass picks up long softboxes on both sides. Fade their
     // backs so a silhouette reads as glass instead of an opaque mirror.

@@ -74,6 +74,7 @@ mod vesper_quill;
 mod cinder_vault;
 mod pelagic_lace;
 mod gloaming_gill;
+mod nacre_vow;
 mod malachite_coil;
 mod pin_atlas;
 mod switchyard;

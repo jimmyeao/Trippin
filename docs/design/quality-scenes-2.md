@@ -79,3 +79,29 @@ Eight of ten scenes are ready for review. Try **Vermilion Lock** in portrait on 
 - Both procedural shaders use fixed spectrum indices and preserve explicit lens choices. Both have tags and catalogue entries. The isolated built-in energy pass rated Vermilion Lock 0.78 and Borrowed Noon 0.24.
 - Checked the four changed scenes at portrait cut-in and at 9, 20 and 31 seconds on the sunset track run. Local timings use 120 frames at 1920×1080 on the RTX 5070 Ti and the Round 1 reactivity setup. M2 performance remains unmeasured.
 - Release build and shader validation passed. The local test run passed 374 tests with three ignored. Seven localhost tests were filtered out for the sandbox and remain for the automatic run.
+
+## Round 5
+
+All ten scenes are ready for review. Try **Nacre Vow** first where a quiet section gives way to a steady kick. The porcelain opens around the bowl while the mouth and foot hold the silhouette. On **Rosewood Hush**, follow the bronze strings across the sound hole. The portrait view turns the neck uphill and keeps the bridge in frame.
+
+| Scene | Work and response | 1080p ms/frame | Kick r | Status |
+| --- | --- | ---: | ---: | --- |
+| `nacre_vow_3d` | A rotating cobalt vase in 77 curved pieces with a glazed scallop pattern and gold fracture faces. Eased kick and bass separate and twist the pieces. Three eased spectrum regions vary the opening as a wave travels around the bowl on the mid-high clock. The full-band clock turns the vase and guides the camera. | 0.16 | 0.60 | Built, previewed |
+| `rosewood_hush` | Six strings above a rosewood guitar with an abalone rosette. Kick and bass set the pluck depth. Each string follows its own eased spectrum bin and swings at a different rate on the mid-high clock. The full-band clock moves the viewpoint and reflections. | 0.32 | 0.53 | Built, previewed |
+| `borrowed_noon` | Confined the stream and impact spray to the glass, kept the radius positive beyond the caps and added finer moving grains to the pour. | 0.23 | 0.53 | Refined, previewed |
+| `vermilion_lock` | Added fine silk strands that follow the folds, with cool reflections on the reverse. Filtered the weave where the folds compress. | 0.24 | 0.57 | Refined, previewed |
+| `amber_draw` | The comb pools and hanging threads remain distinct against the changing background. | 0.31 | 0.64 | Reviewed, unchanged |
+| `gloaming_gill_3d` | The cap stays in view and the shadowed ribs converge cleanly at the stem. | 0.19 | 0.54 | Reviewed, unchanged |
+| `malachite_coil_3d` | The bend reads clearly and the scalloped edges retain their highlights. | 0.18 | 0.48 | Reviewed, unchanged |
+| `mercury_cadence` | The raised weight is on the right in all three samples. The reflections stay softer than the weights. | 0.32 | 0.41 | Reviewed, unchanged |
+| `opal_narrows` | The central quartz pocket and rough edge retain their depth through the tilt. | 0.20 | 0.64 | Reviewed, unchanged |
+| `oxide_waltz` | The reels stay in frame and the red meter zones remain visible at sheet size. | 0.34 | 0.42 | Reviewed, unchanged |
+
+### Review notes
+
+- Round 4 passed the build, shader checks and 381 tests with three ignored. The six unchanged rows use that report. The existing `laser_tunnel_3d` comparison retains its dark blue square and visible smoke at 20 seconds. It remains outside the ten. All ten names are original.
+- **Nacre Vow** uses native 3D strips. Neighbouring edges share the same coordinates before separation. Reduced the travel at the neck and foot after the first preview. A test checks that the kick leaves the camera and geometry counts alone in both orientations.
+- **Rosewood Hush** uses procedural shading. Limited opposite plucks so adjacent strings stay apart and filtered the reflections on the thin steel strings. The wood grain runs beneath the neck, inlay and bridge at different apparent depths.
+- Both additions use fixed shader array indices and have tags and catalogue entries. The isolated built-in energy pass rated Nacre Vow 0.43 and Rosewood Hush 0.47.
+- Inspected the four changed scenes in portrait and at 9, 20 and 31 seconds on the sunset track run. Also checked both new scenes in calm mode. Cost uses 120 frames at 1920×1080 on the RTX 5070 Ti. Kick correlation uses the Round 1 excerpt. M2 performance remains unmeasured.
+- Release build and shader validation passed. Local tests passed 375 with three ignored. Seven localhost tests were filtered out in the sandbox and remain for the automatic run.

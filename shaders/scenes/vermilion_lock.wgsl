@@ -82,7 +82,12 @@ fn vl_teeth(base:vec3f,p:vec2f,side:f32,t:f32,aa:f32) -> vec3f {
     let flute = 9.*z+1.4*sin(6.*z+4.*p.x-t)+m;
     let velvet = palette(0.49+0.41*sin(4.*z+1.9*p.x-t));
     let crest = vl_bell(3.*sin(flute));
-    let lining = velvet*velvet*(0.21+1.4*crest+0.18*cos(flute))+0.22*crest*crest;
+    // Follow the warp across the folds, filtering the strands where
+    // they bunch up. Let the blue thread catch light on the reverse.
+    let warp = 209.*z+3.*sin(flute);
+    let silk = 1.+0.23*cos(warp)*vl_bell(0.51*fwidth(warp));
+    let lining = (velvet*velvet*(0.21+1.4*crest+0.18*cos(flute))+0.22*crest*crest
+        +VL_STEEL*0.102*vl_bell(6.*cos(flute+0.53)))*silk;
     var col = mix(lining*(0.21+0.79*smoothstep(0.,0.26,-y)),fabric,smoothstep(0.115,0.13,y));
     col = vl_teeth(col,p+vec2f(0.,spread),-1.,t,aa);
     col = vl_teeth(col,p-vec2f(0.,spread),1.,t,aa);
