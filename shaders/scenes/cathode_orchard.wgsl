@@ -39,8 +39,8 @@ fn co_valve(p:vec2f,id:f32,t:f32,m:f32,px:f32,back:vec3f) -> vec3f {
     let phase = sin(m+id*1.37);
     let heat = clamp(0.08+0.42*band+0.38*rx_kick()+0.09*rx_bass()+0.12*phase,0.08,0.99);
     let top = -1.46+2.99*heat;
-    let tint = palette(0.1+0.76*a+0.056*sin(t+id))*palette(0.1+0.76*a+0.056*sin(t+id));
-    let fire = mix(tint,copper,0.30);
+    let tint = palette(0.1+0.76*a+0.056*sin(t+id));
+    let fire = mix(tint*tint,copper,0.30);
     let light = co_window(y,-1.56,top,0.136);
     let s = sin(t+0.4*id);
     let neck = max(0.,p.y-1.58);
@@ -65,30 +65,50 @@ fn co_valve(p:vec2f,id:f32,t:f32,m:f32,px:f32,back:vec3f) -> vec3f {
         let ni = 0.059*cool+cool*co_lobe((flank+0.51)*6.)*0.47;
         inside = mix(inside,ni*(1.-0.72*slits)+fire*(0.047+0.41*light)*co_lobe((flank+0.87)*7.),rail);
         // Split heater and two nickel supports, with a hairline contact.
-        let leads = co_window(v,-2.14,1.98-0.24*w,px);
+        let leads = co_window(v,-2.14,2.07,px);
         let rod = co_lobe((w-0.462)*38.);
         inside += leads*(rod*(0.29*cool+fire*(0.19+1.23*light))+0.21*cool*co_lobe((w-0.116)*45.));
         let element = co_lobe(u*6.)*plate;
-        inside += element*(0.044*cool+fire*(0.09+light*1.23));
+        inside += element*(0.044*cool+fire*(0.09+light*0.68));
         // Front and back halves of the same helical wire, joined at
         // the tangent. Attenuate turns below the projected pixel pitch.
-        let angle = asin(clamp(u/0.394,-1.,1.))/TAU;
-        let turns = v*6.3;
-        let wind = abs(fract(turns-angle)-0.5);
-        let rear = abs(fract(turns+angle+0.5)-0.5);
-        let aa = min(0.29,px*6.3);
-        let coil = co_window(v,-1.53,1.54,px)*(1.-smoothstep(0.385-px,0.397+px,w));
-        let wire = 1.-smoothstep(0.092-aa,0.137+aa,wind);
+        let radius = 0.394;
+        let angle = asin(clamp(u/radius,-1.,1.))/TAU;
+        let depth = sqrt(max(0.,1.-u*u/(radius*radius)));
+        // The back is higher in the image. At both tangents the
+        // projections coincide and exposed copper rounds the bend.
+        let pitch = 5.6;
+        let tilt = 0.104;
+        let offset = tilt*depth;
+        let wind = abs(fract((v+offset)*pitch-angle)-0.5);
+        let rear = abs(fract((v-offset)*pitch+angle+0.5)-0.5);
+        let aa = clamp(0.57*px*pitch,0.006,0.35);
+        let coil = co_window(v,-1.58,1.58,px);
+        let span = 1.-smoothstep(radius-px,radius+px,w);
+        // Height alone undersamples the near-vertical part of each
+        // turn. Complete the two silhouettes with round wire ends.
+        let endY = abs(fract(pitch*v-0.25*sign(u))-0.5)/pitch;
+        let bend = 1.-smoothstep(0.019-px,0.023+px,length(vec2f(w-radius,endY)));
+        let slope = (1./TAU+tilt*pitch*u/radius)/(max(depth,0.08)*radius*pitch);
+        let normalScale = max(0.61,inverseSqrt(1.+slope*slope));
+        let wire = 1.-smoothstep(0.10-aa,0.14+aa,wind*normalScale);
+        let returnWire = 1.-smoothstep(0.09-aa,0.13+aa,rear*normalScale);
+        let fade = smoothstep(0.44,0.91,px*pitch);
         let flux = light*(0.68+0.32*co_lobe(u*4.))+0.64*co_lobe((v-top)*10.);
-        inside += coil*(0.46*fire*light*co_lobe(rear*5.)+wire*(0.16*shine+0.032*cool+flux*(5.8*fire+vec3f(0.93,0.38,0.125))));
-        inside += fire*(halo*0.21+co_lobe((v-top)*4.2)*co_lobe(u*1.93)*0.68);
+        let returnHeat = fire*(2.24-1.51*depth)*light*(1.-0.85*element);
+        let frontHeat = flux*(5.8*fire+vec3f(0.93,0.38,0.125));
+        inside += coil*(span*mix(returnWire,0.22,fade)*(0.041*copper+returnHeat)
+            +max(span*mix(wire,0.24,fade),bend)*(0.18*shine+0.035*cool+frontHeat));
+        inside += fire*(halo*0.17+co_lobe((v-top)*4.2)*co_lobe(u*1.93)*0.68);
         // Upper and lower mica discs and black getter cap.
         let disc = abs(v)-1.64;
         let lip = co_window(disc,-0.08,0.08,px)*co_window(u,-0.81,0.81,px);
         inside = mix(inside,(0.053*cool+0.16*shine+fire*0.14)*(0.38+0.36*knurl)
             +co_lobe((disc+0.058)*65.)*(0.26*cool+shine),lip);
-        let cap = co_window(v,1.97,2.29,px)*co_window(u,-0.57,0.57,px);
-        inside = mix(inside,0.053*cool+0.16*shine+0.11*copper*co_lobe((v-2.)*44.),cap);
+        let capY = v-1.96-0.23*u*u;
+        let cap = co_window(capY,0.,0.11,px)*co_window(u,-0.57,0.57,px);
+        let nickel = 0.075*cool+0.87*shine+0.22*copper*co_lobe((capY-0.02)*44.);
+        inside = mix(inside,nickel,cap);
 
         let nv = sqrt(max(0.,1.-dome*dome));
         let fres = 0.042+0.96*pow(1.-nv,4.);
@@ -108,7 +128,8 @@ fn co_valve(p:vec2f,id:f32,t:f32,m:f32,px:f32,back:vec3f) -> vec3f {
     let edge = co_lobe((h-0.36)*44.)+co_lobe((h+0.21)*57.)+0.36*co_lobe((h+0.06)*57.);
     let thread = 0.41+0.59*pow(0.5+0.5*cos(h*57.),2.);
     let rim = (0.048*cool+0.55*shine+0.041*fire)*thread;
-    let score = co_window(h,-0.21,-0.06,px)*(0.72+0.28*cos(112.*asin(min(ax,1.))));
+    let detail = exp(-0.12*pow(112.*px/max(z,0.02),2.));
+    let score = co_window(h,-0.21,-0.06,px)*(0.72+0.28*detail*cos(112.*asin(min(ax,1.))));
     col = mix(col,(rim+edge*(shine+0.34*cool+0.26*copper))*(1.-0.77*score),shell);
     return col;
 }

@@ -1,5 +1,34 @@
 # Quality scenes
 
+## Summary
+
+**Ten new scenes, five native 3D and five procedural.** All ten stayed between 0.16 and 0.37 ms/frame at 1080p on the RTX 5070 Ti. Kick correlation ranged from 0.48 to 0.67 on the test track. Laser Tunnel is the comparison row and predates this run.
+
+### What to play first
+
+1. **Black Current** is my pick for material quality. Start in a breakdown and watch the gold seam bend through the large drop as the drums return. The broad folds still read on a phone.
+2. **Lyra Cascade** makes the best use of depth. On a vocal build, follow a single row of glass tips as it comes into focus and the kick lifts the whole fringe.
+3. **Inner Weather** has the clearest beat response at a glance. On a steady kick, the pupil changes size while the reflection drifts independently.
+
+For a stage look, try **Cinder Vault** for at least 16 bars to see all four beam formations. For a vertical stream, try **Roche Choir** and **Vesper Quill** first. Both reframe the subject for portrait.
+
+| Scene ID | What you see | What the music moves | ms/frame | Kick r |
+| --- | --- | --- | ---: | ---: |
+| `black_current` | Glassy drops magnifying marbled ink and gold | Kick stretches the lens and tightens the eddies. Bass and mids carry the grain and folds. | 0.24 | 0.59 |
+| `cathode_orchard` | Glowing coils in vintage glass valves | Each band heats a different length of wire. Kick lifts the hot ends together. | 0.21 | 0.59 |
+| `cinder_vault_3d` | Suspended stone terraces over a mirrored stage | Kick opens the fan and sweeps light over fixed piers. Spectrum sets strip lengths. | 0.31 | 0.48 |
+| `ember_meridian` | Solar filaments above a granular horizon | Kick stretches the arches, bass spreads their feet and the spectrum shapes the jets. | 0.29 | 0.62 |
+| `escapement_3d` | A brass watch movement with ruby bearings | Kick winds the spring. Bass drives the gears and the spectrum extends the bezel marks. | 0.20 | 0.48 |
+| `inner_weather` | A blue and amber iris under a curved reflection | Kick and bass dilate the pupil. Spectrum gathers the fibres as the gaze shifts. | 0.18 | 0.67 |
+| `lyra_cascade_3d` | A suspended wave of glass beads | Spectrum sets the hanging lengths. Kick lifts and swings the tips as focus moves through them. | 0.37 | 0.67 |
+| `pelagic_lace_3d` | A luminous core inside a porous mineral shell | Kick expands the core faster than the shell. Spectrum extends the swaying spines. | 0.19 | 0.62 |
+| `roche_choir` | A banded gas giant, ice rings and a moon | Kick sends waves through the rings and shears the clouds. Bass drives the moon and weather. | 0.18 | 0.59 |
+| `vesper_quill_3d` | An iridescent feather turning in a breeze | Kick bows the shaft and rolls the vanes. Spectrum lifts individual groups of barbs. | 0.16 | 0.64 |
+
+Figures use the round 5 automatic report for unchanged scenes and the round 6 local measurements for the three refinements below. The 1080p budget is 1.3 ms/frame. Kick r measures how closely frame changes follow the kick on one passage. All ten have catalogue entries, tags and hand-set Auto energy.
+
+**Still to check** are owner playback, M2 frame times and the final unrestricted test run. In a compressed stream, pay particular attention to Lyra’s fibres, the iris texture and the tips of Pelagic Lace. Those details are smaller than the motion carrying the beat.
+
 ## Round 1
 
 Start with **Black Current** on a melodic passage that brings the kick back in. Look through the largest drop as the gold vein passes underneath. Then try **Escapement** on a steady four-on-the-floor section. The pink coil should tighten against the much slower brass train.
@@ -156,3 +185,19 @@ Each winding has a hot length set by three nearby eased spectrum samples. Kick a
 Local checks used the round 1 track from 90 seconds, Sunset frames at 9, 20 and 31 seconds and a separate 12-second default-palette reactivity run at 320×180 to match the runner. Timings used 360 frames at 1080p on the RTX 5070 Ti. Both new scenes got first-frame and portrait checks. Energy is hand-set. Neither needs the heavy flag.
 
 Release build and shader validation passed. 372 tests passed, three were ignored and seven loopback tests failed under sandbox socket restrictions. The unrestricted suite remains with the runner. Check the fine spines and wire turns under stream compression. M2 timing and owner playback remain open.
+
+## Round 6
+
+Final polish only. No scenes added or renamed. Checked all eleven rows at 9, 20 and 31 seconds and inspected individual frames at full size. Every new scene cleared the cost and reactivity targets. The ten IDs, titles and catalogue descriptions use original names.
+
+| Scene | Status | Change | 1080p ms/frame | Kick r before → after |
+| --- | --- | --- | ---: | ---: |
+| `cathode_orchard` | Fixed and rendered | Projected both halves of each winding with depth and rounded the turns. Joined the leads to the curved cap and softened fine socket marks. | 0.21 | 0.58 → 0.59 |
+| `pelagic_lace_3d` | Fixed and rendered | Dimmed the far shell through the pores, filtered fine grain and crossed two patterns to keep the core from stretching into lines. | 0.19 | 0.63 → 0.62 |
+| `vesper_quill_3d` | Fixed and rendered | Shared the displacement at adjacent barb edges to close dotted cracks. Kept shadow detail along the shaft. | 0.16 | 0.63 → 0.64 |
+
+Black Current’s reflections and Ember Meridian’s narrow filaments stayed distinct. Escapement’s outer gears and Cinder Vault’s projection edges remained legible. Inner Weather kept a clean pupil boundary, Lyra Cascade kept the lower fringe in frame and Roche Choir retained the narrow ring gaps. Laser Tunnel’s dark centre still separates the source from the smoke. Left these rows unchanged.
+
+Rechecked the three edits in Sunset on the same track and offset at 960×540, plus portrait and first-frame renders. Local timings used 360 frames per scene on the RTX 5070 Ti. Reactivity used 12 seconds at 320×180 with the default palette, matching the runner. The small changes in kick r are incidental to the visual fixes.
+
+The incoming automatic run passed 379 tests with three ignored. After these edits the release build and shader validation passed locally. 372 tests passed, three were ignored and seven loopback tests could not connect or timed out inside the sandbox. An unrestricted local rerun was denied.

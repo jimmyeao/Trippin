@@ -84,13 +84,18 @@ fn dust(p:vec2f,dof:f32) -> f32 {
     let fire = grade(s).rgb;
     let st = p.xy+p.z*vec2f(0.62,-0.38);
     let pigment = noise(st*13.);
-    let fleck = noise(st*115.);
+    let footprint = length(fwidth(st));
+    let fleck = mix(noise(st*115.),0.5,smoothstep(0.006,0.019,footprint));
     let pearl = mix(vec3f(0.015,0.13,0.25),vec3f(0.87,0.96,0.72),pigment*pigment);
     if d.p.x==3. {
-        let f1 = noise(st*4.+vec2f(sin(t),cos(m)));
-        let f2 = noise(st*15.+3.1*f1);
+        // Intersect two fields at different angles so the pattern never
+        // stretches into parallel lines when the core turns edge on.
+        let drift = vec2f(sin(t),cos(m));
+        let crossFlow = p.zy-p.x*vec2f(0.37,0.68);
+        let f1 = 0.58*noise(st*4.+drift)+0.42*noise(crossFlow*5.-drift);
+        let f2 = noise(st*12.+1.9*f1+0.65*noise(crossFlow*9.+drift));
         let veins = pow(1.-abs(2.*f2-1.),5.);
-        let heat = 0.15+1.3*f1*f1+1.27*veins+0.17*fleck+0.49*fres;
+        let heat = 0.12+1.45*f1*f1+1.14*veins+0.12*fleck+0.32*fres;
         return vec4f((fire+vec3f(0.32,0.046,0.006))*heat,1.);
     }
     let rough = 0.12+0.19*fleck;
@@ -102,7 +107,8 @@ fn dust(p:vec2f,dof:f32) -> f32 {
     let rim = pow(max(dot(n,normalize(vec3f(0.83,0.1,0.6))),0.),3.);
     let env = vec3f(0.026,0.091,0.17)+vec3f(0.21,0.84,1.24)*rim;
     var col = (pearl*(env+max(0.,al)*0.85)+spec)*(1.-0.86*inside);
-    let stria = 0.88+0.12*sin(137.*rib+8.*pigment);
+    let growth = 137.*rib+8.*pigment;
+    let stria = 0.88+0.12*sin(growth)*exp(-0.14*pow(fwidth(growth),2.));
     col *= stria*(0.57+0.55*fleck);
     col += (0.08+env)*fres*0.59;
     if d.p.x==1. {
@@ -112,5 +118,8 @@ fn dust(p:vec2f,dof:f32) -> f32 {
     } else {
         col += (fire+0.08)*smoothstep(0.46,1.,rib)*(0.58+0.84*max(0.,al)+0.68*fres);
     }
-    return vec4f(col,1.);
+    // Mute the far wall and spines seen through the near openings.
+    // Use the shell radius direction, not the normals of the pore lips.
+    let near = smoothstep(-0.48,0.03,dot(turn(normalize(p)),v));
+    return vec4f(mix(col*vec3f(0.08,0.22,0.28)+0.024*fire,col,near),1.);
 }

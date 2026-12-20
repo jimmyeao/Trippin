@@ -74,9 +74,13 @@ fn bend(u:f32, w:f32, lift:f32) -> vec3f {
     let sweep = min(0.51*(1.-a),width*0.086);
     let advance = sweep*h*(0.74+0.26*h+0.09*wind*h+0.04*tuft*down);
     let parted = 0.012*gap*h*h*width*(0.36+lift);
-    // Fan groups apart at the end of a branch, leaving a few deep cuts.
-    let tuftId = floor(f32(id>>1u)/37.);
-    let split = 0.004*sin(9.*tuftId+signY)*smoothstep(0.54,1.,h)*(1.-tip);
+    // Both strips sharing a boundary must evaluate the same displacement
+    // there. An instance-based offset left dotted cracks across the vane.
+    let group = root*d.p.y/37.;
+    let weight = smoothstep(0.86,1.,fract(group));
+    let angle = 9.*floor(group)+signY;
+    let part = mix(sin(angle),sin(angle+9.),weight);
+    let split = 0.004*part*smoothstep(0.54,1.,h)*(1.-tip);
     let u = a+advance+parted+split*width;
     let flutter = s*h*(0.105*wind+0.18*spread+0.11*down*tuft);
     let bow = -0.28*s*(1.-h)+flutter;
@@ -102,7 +106,7 @@ fn bend(u:f32, w:f32, lift:f32) -> vec3f {
     if d.p.x==2. {
         let x = i.uv.z;
         let gloss = bell(6.*(x-0.38+eye.y));
-        let bone = vec3f(1.,0.63,0.31)*(0.16+0.37*x+0.39*bell(2.*x));
+        let bone = vec3f(1.,0.63,0.31)*max(0.032,0.16+0.37*x+0.39*bell(2.*x));
         return vec4f((bone+gloss*vec3f(1.,0.92,0.68))*(1.-0.84*u),1.);
     }
     // Kajiya-Kay lobes on the barbs. Interference colour follows the
