@@ -516,7 +516,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (`build` its meshes once, `frame` fills a `Frame`: camera, 128 vec4
   globals, up to 1024 draws, each with a full `Xf` transform), reading `native3d::Rx`, the Rust port of the Unity
   kit's `Rx`/`DropDirector`/`Eased` (same vocabulary: `beat_s`, `clk`,
-  `kick`, `spec_at`, `gain`, `tension`, `impact`). `pass.rs` renders HDR
+  `kick`, `spec_at`, `gain`, `tension`, `impact`). Check the native clock
+  names when choosing a band. `Rx::tick` assigns `clk_bass` the whole mix
+  (`clock4[0]`), `clk` the bass, `clk_mh` the mids and `clk_high` the
+  stronger of the two high bands. Synthetic snaps give all four the same
+  value, so use `--snap-track` to check independent motion.
+  `pass.rs` renders HDR
   into the scene target before the scene pass (whose `fs_main` stub is
   skipped), so bloom, tone mapping, the finish and the dancer apply as for
   any scene; the app, snaps and panel thumbnails all draw it, and

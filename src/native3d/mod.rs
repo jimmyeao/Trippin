@@ -72,6 +72,7 @@ mod escapement;
 mod lyra_cascade;
 mod vesper_quill;
 mod cinder_vault;
+mod flux_drive;
 mod pelagic_lace;
 mod pin_atlas;
 mod switchyard;
