@@ -75,6 +75,44 @@ pub struct Mask {
 }
 
 impl Mask {
+    // A single piece of background mistaken for a hand turns into six
+    // floating scraps in Wake Print. Keep separate people and anything
+    // joined even diagonally to a substantial silhouette.
+    fn remove_scraps(&mut self) {
+        let (w, h) = (self.w, self.h);
+        let threshold = w * h / 550;
+        let mut seen = vec![false; self.v.len()];
+        let mut region = Vec::new();
+        for seed in 0..self.v.len() {
+            if seen[seed] || self.v[seed] < 0.16 {
+                continue;
+            }
+            region.clear();
+            region.push(seed);
+            seen[seed] = true;
+            let mut cursor = 0;
+            while cursor < region.len() {
+                let i = region[cursor];
+                cursor += 1;
+                let (x, y) = (i % w, i / w);
+                for row in y.saturating_sub(1)..(y + 2).min(h) {
+                    for col in x.saturating_sub(1)..(x + 2).min(w) {
+                        let j = row * w + col;
+                        if !seen[j] && self.v[j] >= 0.16 {
+                            seen[j] = true;
+                            region.push(j);
+                        }
+                    }
+                }
+            }
+            if region.len() < threshold {
+                for &i in &region {
+                    self.v[i] = 0.;
+                }
+            }
+        }
+    }
+
     // MODNet sometimes keeps the head and hips but loses a dark shirt
     // against backlight. Bridge only a bounded gap between substantial,
     // aligned runs. Let the original image cut the bright room back out.
@@ -324,6 +362,7 @@ impl Segmenter {
             let mut raw = self.run_raw(&rgb)?;
             if wake {
                 raw.bridge_shirt(&rgb);
+                raw.remove_scraps();
             }
             *cached = Some(raw);
         }
@@ -401,6 +440,7 @@ fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>)
         if let Ok(mut raw) = seg.run_raw(&rgb) {
             if crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed) {
                 raw.bridge_shirt(&rgb);
+                raw.remove_scraps();
             }
             let m = seg.smooth(&raw);
             if mtx.send(m).is_err() {
@@ -556,6 +596,19 @@ pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_scraps_leave_diagonal_fingers_and_another_person() {
+        let mut mask = Mask { w: 100, h: 100, v: vec![0.; 10000] };
+        mask.v[100..125].fill(1.);
+        mask.v[225] = 0.6;
+        mask.v[197..200].fill(1.); // Across a row boundary from the first person.
+        mask.v[9950..10000].fill(1.);
+        mask.remove_scraps();
+        assert_eq!(mask.v[225], 0.6);
+        assert_eq!(mask.v[199], 0.);
+        assert_eq!(mask.v[9999], 1.);
+    }
 
     #[test]
     fn camera_rows_match_triangle_resize_at_both_model_ratios() {

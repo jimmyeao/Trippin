@@ -1,4 +1,5 @@
 {
+  "arc_furnace": 0.84,
   "arc_sweep": 0.46,
   "arch_run": 0.88,
   "after_hours": 0.28,
@@ -63,6 +64,7 @@
   "gyroid_drift": 0.79,
   "halloween": 0.48,
   "harbour_lights": 0.63,
+  "hot_shop_3d": 0.53,
   "helix": 0.29,
   "highlands": 0.38,
   "hypno": 0.58,
@@ -137,6 +139,7 @@
   "shockwaves": 0.76,
   "silk_flow": 0.7,
   "silk_screen": 0.66,
+  "sleeve_notes": 0.59,
   "sonic_loom": 0.51,
   "sparks": 0.22,
   "spectrogram": 0.66,

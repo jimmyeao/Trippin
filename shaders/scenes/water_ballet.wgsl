@@ -58,11 +58,11 @@ fn wb_bank(p: vec2f, phase: f32, cue: vec2f, beat: f32, tint: vec3f, tip: vec3f)
         // over the crest, carrying the noise with the water as it falls.
         let droplets = tnoise(vec3f(1.8*a-phase,dist*4.6,f*0.73));
         let d = dist/width+(droplets.b-0.5)*(1.0+4.3*mist);
-        let scatter = clamp(0.85+3.2*(droplets.b-0.5),0.1,1.46);
+        let scatter = clamp(0.84+3.9*(droplets.b-0.5)+mist*1.4*(droplets.r-0.22),0.08,1.49);
         let body = wb_soft(d*1.31)*(1.0-0.68*mist);
         let haze = 0.086*wb_soft(d*0.39);
         let colour = mix(tint,tip,0.12+0.78*f);
-        light += scatter*(colour*(body+haze)+vec3f(0.64,0.76,0.94)*wb_soft(d*3.0)*(0.59-0.52*mist));
+        light += scatter*(colour*(body+haze)+vec3f(0.64,0.76,0.94)*wb_soft(d*3.0)*(0.39-0.34*mist));
     }
     return light;
 }
@@ -81,10 +81,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let amber = palette(0.79+0.09*sin(phase));
     let rose = palette(0.31+0.09*sin(phase));
     let ice = vec3f(0.13,0.37,0.91);
-    let warm = 1.32*amber*amber+0.08;
-    let cool = 1.52*rose*rose+0.15*ice;
-    col += wb_bank(q,t,cue,rx_beat(),cool,warm);
-    col += wb_bank(vec2f(-q.x,q.y),t+0.31,cue,rx_beat()+0.5,cool,warm);
+    let warm = 1.32*amber*amber*amber+0.036;
+    let cool = 1.52*rose*rose+0.18*ice;
+    let jets = wb_bank(q,t,cue,rx_beat(),cool,warm)
+        + wb_bank(vec2f(-q.x,q.y),t+0.31,cue,rx_beat()+0.5,cool,warm);
+    // The same light passes through several layers of spray. Roll off
+    // the overlap as a whole so the crossings keep their colour.
+    let peak = max(jets.x,max(jets.y,jets.z));
+    col += jets/(1.0+0.54*max(peak-0.81,0.0));
 
     // A row of narrow jets sits in front. The spray broadens near each
     // apex and the same silhouette is reflected in the moving water.
@@ -103,7 +107,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
         let nozzle = mix(warm,ice,0.32+0.31*band);
         col += nozzle*crown*(0.09+wb_soft(d)*(0.46+spray.r));
     }
-    col += mix(cool,warm,0.5+0.4*cos(5.0*q.x))*0.38*exp(-11.0*q.y);
+    col += mix(cool,warm,0.5+0.4*cos(5.0*q.x))*0.22*exp(-11.0*q.y);
     col += warm*wb_soft(159.0*q.y)*0.56;
     if below > 0.0 {
         col *= (0.56+1.1*(lake.b-0.5))*exp(-2.6*below);

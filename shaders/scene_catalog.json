@@ -1,5 +1,6 @@
 {
   "_doc": "What each scene shows, for the AI show builder (ai.rs scene_catalogue): see = the things on screen (what a lyric can point at), mood = how it feels, colour = 'palette' when the global palette colours it (else its own fixed colours). Every scene needs an entry (tests); energy (1-5) is given only where --snap-energy can't measure it (unity_* and camera_*). Pack scenes keep theirs in the pack's own scene_catalog.json.",
+  "arc_furnace": {"see": "two copper electrodes stretching a waveform into a braid of electric arcs in a dark cabinet", "mood": "charged, powerful, industrial", "colour": "palette plasma, electric blue and warm copper on black"},
   "arc_sweep": {"see": "sonar, radar sweep, concentric arcs", "mood": "technical, cool, focused", "colour": "palette on black"},
   "arch_run": {"see": "gothic arches, vaults, endless cathedral corridor, flying through", "mood": "monumental, epic, solemn, driving", "colour": "palette glow in dark stone"},
   "after_hours": {"see": "a quiet loft at night, city lights through venetian blinds, rippling light on plaster and leaves in silhouette", "mood": "late night, intimate, reflective", "colour": "moonlit blue and warm palette stripes"},
@@ -79,6 +80,7 @@
   "gyroid_drift": {"see": "porous lattice sculpture, coral-like structure", "mood": "organic-tech, breathing, abstract", "colour": "palette"},
   "halloween": {"see": "haunted house, graveyard, full moon, bats, jack-o'-lanterns, fog", "mood": "spooky, eerie, gothic", "colour": "fixed: moonlit blue, pumpkin orange"},
   "harbour_lights": {"see": "the DJ's logo on a waterfront sign framed by curving spectrum lights, shimmering reflections in dark water", "mood": "celebratory, personal, night show", "colour": "original logo colours and palette lights over deep blue water"},
+  "hot_shop_3d": {"see": "a suspended piece of molten glass with spiral ribs, twin bulbs and threads of colour twisting through the centre", "mood": "fluid, luxurious, hypnotic", "colour": "palette glass with warm highlights and cobalt reflections"},
   "helix": {"see": "DNA double helix", "mood": "scientific, rising, life", "colour": "palette"},
   "highlands": {"see": "misty mountains at dawn, river valley, flying over hills", "mood": "epic, free, hopeful, new day, homeland", "colour": "fixed: dawn gold, misty greens"},
   "hypno": {"see": "hypnotic spinning spiral", "mood": "hypnotic, trance, dizzy", "colour": "palette, high contrast"},
@@ -156,6 +158,7 @@
   "shockwaves": {"see": "shockwave rings bursting", "mood": "impact, explosive, drop", "colour": "palette rings"},
   "silk_flow": {"see": "flowing iridescent silk fabric", "mood": "luxurious, sensual, smooth", "colour": "palette with iridescent sheen"},
   "silk_screen": {"see": "three overlapping cut stencils on a printed poster, shifting ink plates and a moving line of wet ink", "mood": "graphic, punchy, playful", "colour": "palette inks, midnight blue paper and ivory trim"},
+  "sleeve_notes": {"see": "a black vinyl record slipping out of a foil-printed sleeve, the DJ's logo in a sunburst of spectrum bars", "mood": "musical, personal, nostalgic", "colour": "original logo colours, palette foil and gold accents on midnight blue"},
   "sonic_loom": {"see": "a rolling length of interwoven satin ribbons with a spectrum cut into the gold fringe", "mood": "tactile, intricate, flowing", "colour": "palette satin and gold threads on blue-black cloth"},
   "sparks": {"see": "pyro fountains, stage sparks", "mood": "fiery, big moment, stage", "colour": "white-hot to ember orange"},
   "spectrogram": {"see": "scrolling spectrogram", "mood": "analytic, techy", "colour": "fixed: thermal heat-map"},

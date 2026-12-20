@@ -44,14 +44,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
         let paint = palette(0.94-0.246*k+0.052*sweep);
         let dye = paint*paint;
         let depth = (1.0-0.16*k)*(1.0-u.calm*0.18*k);
+        let sheen = 0.29*cos(2.0*t+1.2*k);
         for (var j=0; j<2; j++) {
             let side = select(-1.0,1.0,j==1);
             let shift = vec2f(side*k*reach,0.0);
             let local = rot(-side*tilt-lean*0.31)*(p-pivot-shift)/scale+pivot;
             let uv = vec2f(0.5)+local*vec2f(-0.5/aspect(),0.5);
-            let m = wake_mask(uv);
+            if any(uv<vec2f(0.0)) || any(uv>vec2f(1.0)) { continue; }
+            let m = textureSampleLevel(cam_tex,samp,uv,0.0).a;
+            // Most of the frame is bare paper, even for a nearby DJ.
+            if m <= 0.20 { continue; }
             let a = smoothstep(0.20,0.62,m);
-            let shine = exp(-16.0*abs(local.y+0.38*local.x+0.29*cos(2.0*t+1.2*k)));
+            let shine = exp(-16.0*abs(local.y+0.38*local.x+sheen));
             let body = (dye+0.021)*(0.62+0.18*side+0.28*local.y+0.51*shine);
             let lip = (0.13+0.31*glaze)*4.0*a*(1.0-a);
             col = mix(col,body*depth+lip, a);

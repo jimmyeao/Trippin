@@ -79,7 +79,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let px = 2.0/u.res_y;
     let swing = sin(TAU*u.clock4.x/32.0);
     let pan = 0.067*sin(TAU*u.clock4.z/64.0);
-    let q = rot(0.043+0.037*swing)*p;
+    // Leave clearance for the near corners of the lacquer rail at full pan.
+    let q = rot(0.043+0.037*swing)*p*1.105;
     let y = q.y+0.616;
     // Foreshortening applies to the whole instrument, including its rails.
     let pitch = 0.136+0.021*y;

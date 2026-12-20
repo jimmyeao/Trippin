@@ -280,6 +280,7 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "reed_engine" => Some(Box::new(super::reed_engine::ReedEngine)),
         "atlas_moth" => Some(Box::new(super::atlas_moth::AtlasMoth)),
         "crown_tide" => Some(Box::new(super::crown_tide::CrownTide)),
+        "hot_shop" => Some(Box::new(super::hot_shop::HotShop)),
         "switchyard" => Some(Box::new(super::switchyard::Switchyard)),
         "colossus" => Some(Box::new(super::colossus::Colossus::default())),
         "leviathan" => Some(Box::new(super::leviathan::Leviathan::default())),

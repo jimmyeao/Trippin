@@ -22,9 +22,12 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 14 | Atlas Moth · `atlas_moth_3d` | A giant moth opens four stained-glass wings to the kick. | native 3D | 0.30–0.65 | built |
 | 15 | Crown Tide · `crown_tide_3d` | A splash hangs in midair with a different note on every tip. | native 3D | 0.40–0.90 | fixed |
 | 16 | Sonic Loom · `sonic_loom` | Coloured satin bands weave a moving spectrum into a dark cloth. | 2D WGSL | 0.25–0.55 | built |
-| 17 | Water Ballet · `water_ballet` | Concert fountains exchange volleys of light across a city lake. | 2D WGSL | 0.40–0.95 | built |
+| 17 | Water Ballet · `water_ballet` | Concert fountains exchange volleys of light across a city lake. | 2D WGSL | 0.40–0.95 | fixed |
 | 18 | Koi Current · `koi_current` | Two long-finned koi chase each other through moonlit water. | 2D WGSL | 0.25–0.65 | built |
-| 19 | Glass Keys · `glass_keys` | A spectrum plays three octaves of smoked crystal piano keys. | 2D WGSL | 0.25–0.55 | built |
+| 19 | Glass Keys · `glass_keys` | A spectrum plays three octaves of smoked crystal piano keys. | 2D WGSL | 0.25–0.55 | fixed |
+| 20 | Sleeve Notes · `sleeve_notes` | A black vinyl record slides out of a sleeve bearing the DJ’s logo. | 2D WGSL | 0.20–0.45 | built |
+| 21 | Arc Furnace · `arc_furnace` | The waveform becomes a braid of electricity between copper electrodes. | 2D WGSL | 0.35–0.80 | built |
+| 22 | Hot Shop · `hot_shop_3d` | A spinning gather of hot glass twists into two fluted bulbs. | native 3D | 0.30–0.75 | built |
 
 ## Direction and score
 
@@ -106,6 +109,18 @@ A quieter pairing for a breakdown or a first dance. Ivory and vermilion markings
 
 For piano house and melodic sets, a close view with black lacquer, gold trim and light refracting down each crystal face. Following VDMX’s audio-as-image approach, the keybed is a spectrum display. Each frequency band depresses a key and sets the length of its light column. Kick adds a low-register stroke, snare moves the black keys and a long phrase swing rolls a window reflection across the bevels. The display makes no pitch or chord estimate.
 
+### 20 · Sleeve Notes
+
+A product shot for a stream. The DJ logo stays legible in the centre of a foil sunburst, even as the eased spectrum cuts its rays to length. Kick and bass slide the vinyl out, keeping its edge inside the cover. The energy clock turns the printed label and a slower swing carries a studio reflection across the grooves. Serato Video’s branding layers and Remixvideo’s independent layer motion suggested giving the logo a fixed home on one of two moving pieces.
+
+### 21 · Arc Furnace
+
+An industrial peak for a club set. Five electric filaments bridge two polished terminals. The eased waveform bends their common axis, kick and bass widen their separation and a two-bar twist winds them back through each other. Moving turbulence follows the energy clock. VDMX’s audio images suggested the contour and HeavyM’s surface lighting inspired the reflections on the fixed hardware.
+
+### 22 · Hot Shop
+
+For the change of pace after a drop, one piece of coloured glass spins against a dark studio wall. Kick pinches the waist and inflates both ends, bass sets the resting diameter and the spectrum raises twelve flutes. Separate clocks turn the glass, reverse the twist and pull coloured threads through it. This uses Synesthesia’s idea of independent hit and travel channels for a material close-up.
+
 ## Overnight round 1
 
 Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
@@ -149,3 +164,11 @@ Reviewed all 17 rows. Kick correlations were 0.35–0.78. Reframed Crown Tide, n
 Wake Print spent 28.01 of 29.04 ms on synchronous camera preparation. The remaining 1.03 ms included upload. Resizing now streams one row at a time at common camera sizes and the model output loses a redundant copy. Added a comparison with the reference triangle filter for both model ratios. Check preparation time separately again. Live inference remains on its worker.
 
 Extended the ranking and built Water Ballet (0.71 energy), Koi Current (0.32) and Glass Keys (0.64). Check the fountain crossings for white patches, the koi tails for clearance and the black keys for readable travel. Confirm timings and kick response on the next real-track run.
+
+## Overnight round 7
+
+Reviewed all 20 rows. Kick correlations ranged from 0.35 to 0.78. Reduced the white overlap in Water Ballet and pulled Glass Keys back to clear its front corners. Wake Print now removes tiny detached matte islands before copying the silhouette and skips shading empty paper. Check the arms at 31 seconds. The other 17 rows held up.
+
+Wake Print’s 29.15 ms included 28.11 ms of synchronous camera preparation. Rendering and upload took 1.04 ms. The live worker still uses the full model. The inclusive offline cost remains above budget.
+
+Added and built Sleeve Notes (0.59 energy), Arc Furnace (0.84) and Hot Shop (0.53). Check wide logos and groove shimmer, arc continuity at the terminals and glass highlights at full inflation. Added tests for matte islands, glass closure and camera clearance. Timings, renders and kick response for the new scenes are pending.

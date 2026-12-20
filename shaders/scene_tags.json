@@ -1,4 +1,5 @@
 {
+  "arc_furnace": ["neon", "dark", "driving", "analyser"],
   "arc_sweep": ["geometric", "neon", "analyser"],
   "arch_run": ["urban", "flight", "driving", "dark"],
   "after_hours": ["urban", "dark", "slow"],
@@ -75,6 +76,7 @@
   "gyroid_drift": ["abstract", "geometric", "driving"],
   "halloween": ["seasonal", "dark", "slow"],
   "harbour_lights": ["stage", "neon", "analyser"],
+  "hot_shop_3d": ["abstract", "organic", "warm"],
   "helix": ["geometric", "analyser", "neon"],
   "highlands": ["organic", "flight", "warm"],
   "hypno": ["geometric", "retro", "driving"],
@@ -158,6 +160,7 @@
   "shockwaves": ["geometric", "neon", "driving"],
   "silk_flow": ["abstract", "organic", "slow"],
   "silk_screen": ["abstract", "geometric", "bright"],
+  "sleeve_notes": ["geometric", "retro", "analyser"],
   "sonic_loom": ["abstract", "geometric", "warm"],
   "sparks": ["warm", "stage", "driving"],
   "spectrogram": ["analyser", "retro", "neon"],
