@@ -1,0 +1,84 @@
+# New scenes from the live visual research
+
+The [competitor review](competitor-research.md) suggests an audience test. Can a DJ tell what the kick moved from a phone preview, and is there something else worth watching up close for the next 32 bars? Rank favours instant readability, a distinct place in the current catalogue and usefulness with no extra setup. These are original compositions. The references identify an interaction or rendering technique.
+
+Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built means implemented and awaiting the overnight evidence. Fixed means revised after viewing it.
+
+| Rank | Title and id | Pitch | Path | ms | Status |
+|---|---|---|---|---|---|
+| 1 | Pressure Lock · `pressure_lock` | A mechanical iris bites open to reveal a spinning spectrum turbine. | 2D WGSL | 0.25–0.55 | built |
+| 2 | Faultline · `faultline` | A live waveform splits a slab of obsidian and exposes its luminous cross section. | 2D WGSL | 0.30–0.65 | built |
+| 3 | Surface Tension · `surface_tension` | Two pools of interference colour meet, pull apart and swallow smaller lenses. | 2D WGSL | 0.30–0.75 | built |
+| 4 | Fold Theatre · `fold_theatre_3d` | A light show travels across the creases of a giant paper stage. | native 3D | 0.45–0.90 | built |
+| 5 | Wake Print · `camera_wake` | A live performer leaves trails like a stack of cut enamel portraits. | 2D WGSL | 0.25–0.60 | built |
+| 6 | Night Press · `night_press` | Two rollers emboss the track title into a foil strip. | 2D WGSL | 0.25–0.50 | built |
+| 7 | Pearl Diver · `pearl_diver_3d` | A great nacre shell opens over a field of swaying fans. | native 3D | 0.60–1.10 | built |
+| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | designed |
+| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | designed |
+| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | designed |
+| 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | designed |
+| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | designed |
+
+## Direction and score
+
+All counts stay fixed. Use eased hit envelopes for direct poses, energy clocks for travel and phrase sines for reversals. A cue changes over one continuous beat. Native entries use `// @native` with the id minus its final `_3d`, Rx equivalents of the signals below, and a camera on its own path at cut-in. No scene needs a beat flash, a moving building or a fast camera.
+
+### 1 · Pressure Lock
+
+A centred optical instrument fills the height. Offset dark brushed blades slide over an incandescent radial turbine with a black spindle. There is enough shadow either side for stream graphics. Kick opens the aperture, bass sets resting clearance and the eased spectrum cuts the vanes to length. The mid clock turns the rotor while an opposing slow phrase motion changes the blade overlap. The housing stays rigid. This applies Remixvideo's independent instrument layers and HeavyM's separation of face and edge lighting.
+
+### 2 · Faultline
+
+Across a dark mineral slab a crooked seam reveals receding faces of coloured glass. The waveform steers its centre, kick pries the halves apart and the spectrum shapes the exposed ledges. A smooth mid clock moves a reflection down the length, reversing on a long sine. The slab is an abstract sample under a macro lens. VDMX's use of audio as an image and Resolume operators' emphasis on edge readability meet in one broad silhouette.
+
+### 3 · Surface Tension
+
+A macro shot of liquid on a dark surface. Refracted softboxes, fine film fringes and small beads should make the surface feel wet even in a still. Kick swells the two main pools into a shared neck. Mids shear the interference pattern and bass swells the margins. Band clocks roll the film independently of the slower orbit of the drops. This takes the procedural material approach of VDMX and Synesthesia's separate hit and time signals into a physical close-up.
+
+### 4 · Fold Theatre
+
+Three fixed fans of folded ivory panels surround a deep centre opening. Each panel catches projected light and casts a real shadow on the next. Spectrum bins set the width of illuminated wedges, kick spreads an edge chase and the low clock sweeps the projector through opposing arcs. HeavyM's mapping idea becomes a set that works on one TV.
+
+### 5 · Wake Print
+
+Use Trippin's existing person matte. Keep the live face sharp and stack three offset reliefs behind it with bevelled colour edges. Kick pushes the reliefs apart, snare tilts their registration and the energy clock swings the offset direction. Attenuate the older colour layers in calm sections. Resolume users' interest in performer echoes motivates this. Rank discounts the need for a camera.
+
+### 6 · Night Press
+
+A black worktop, brushed cylinders, a strip of hot foil and a quiet middle for the existing title mask. In gaps expose a pressed waveform. Kick deepens its bevel, spectrum controls serrations in the foil margins and the bass clock drives the rollers and highlights together. Hold the type steady for reading. Serato's track-linked graphics suggest turning a utility into a performance.
+
+### 7 · Pearl Diver
+
+Two ribbed sculptural valves part to reveal a pearl and its reflection in sand. Kick opens the hinge, spectrum bends the surrounding sea fans, and the mid clock sends refracted sunlight slowly across nacre. In calm sections the valves stay partly open. Synesthesia's artist-led material scenes suggest a recognisable subject for a softer set.
+
+### 8 · Reed Engine
+
+An oblique view down a comb of flat brass tines in a dark sound box. The spectrum bends individual tips, kick releases a shared spring pose and the high clock sweeps a virtual plectrum across them. Fixed mounts and strong edge reflections make the movement visible. Remixvideo's per-part sequencing meets HeavyM's chases.
+
+### 9 · Weather Map
+
+An overhead cyclone over a black ocean. Raking dawn light separates tiers of white vapour. Kick expands the clear eye, the waveform scallops the inner cloud shelf and the bass and mid clocks advect two cloud layers at different rates. Use tiled volume noise and analytic relief. VDMX's procedural fields supply the category.
+
+### 10 · Silk Screen
+
+A frame of fibrous paper, dense ink and three broad overlapping shapes. The eased spectrum cuts the stencil, kick shifts the plates out of register and the mid clock pulls a moving squeegee edge across them. Morph layouts over one beat every four bars. This uses Remixvideo's layered pad idea for shareable graphic clips.
+
+### 11 · Switchyard
+
+A locked overhead miniature of black rails, copper points and pooled work lights. Nothing in the track layout moves. The spectrum changes the length of light packets. Kick forks their tails. Travel on the energy clock below one junction per beat, with route handovers on four-bar cues. HeavyM's paths and Resolume's spatial routing suggest a miniature mobile-DJ stage.
+
+### 12 · After Hours
+
+A fixed late-night interior seen through blind shadows. Only reflections, airborne dust and the projected pattern move. Eased mids change the width of light stripes, kick spreads reflected ripples on the ceiling and the slow bass clock carries passing colour across the wall. A calm scene inspired by the layered video approach of Serato and the light masks of HeavyM.
+
+## Overnight round 1
+
+Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
+
+Check the sunset sheet at 9, 20 and 31 seconds. Can you see the turbine behind the shutter, the waveform between the fracture edges and a wet highlight at the neck of the joining pools? Check for shimmer in the fine machining and film fringes in motion. Compare kick and loudness correlations with the visible changes in shape. Flag anything above 1.3 ms at 1080p. Render results and timings are pending.
+
+## Overnight round 2
+
+The failed catalogue test listed 38 video scenes. All six older installed packs lacked catalogues. Added a fallback in `packs.rs` using the matching repo descriptions for installed shaders and kept the original test intact. Verified coverage against the installed filenames. The failed run skipped rendering, timing and reactivity, so the first three scenes and Laser Tunnel still need their first visual review.
+
+Built Fold Theatre, Wake Print, Night Press and Pearl Diver. Added checks for fold winding and projector alignment, matte activation, title clearance and shell motion. Check the folds for self-shadowing, the mirrored camera portrait for matte edges, the foil for readable long titles and the pearl for clearance during a full stroke. Wake Print uses three pairs of offset live silhouettes, without storing earlier frames. Night Press uses the existing track or DJ line, falling back to a waveform if the title texture is empty.

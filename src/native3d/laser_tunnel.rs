@@ -68,19 +68,16 @@ fn cue(beat: f32) -> (usize, usize, f32) {
 
 // Add or remove one diode at a time. Even midway through a change
 // there's a full-power channel and a completely dark channel.
-fn laser_colour(beat: f32, inner: bool, axial: bool) -> V3 {
+fn laser_colour(beat: f32, inner: bool) -> V3 {
     const GREEN: V3 = [0., 1., 0.];
     const CYAN: V3 = [0., 1., 1.];
     const BLUE: V3 = [0., 0., 1.];
     const MAGENTA: V3 = [1., 0., 1.];
     const RED: V3 = [1., 0., 0.];
-    const YELLOW: V3 = [1., 1., 0.];
     // Looking down the tube the two walls overlap in projection. Keep
     // a different dominant diode on the inner scan, even on the red cue.
-    let wheel = if inner && axial {
+    let wheel = if inner {
         [MAGENTA, RED, MAGENTA, BLUE, CYAN, BLUE, MAGENTA, RED]
-    } else if inner {
-        [YELLOW, GREEN, CYAN, BLUE, MAGENTA, BLUE, CYAN, GREEN]
     } else {
         [GREEN, CYAN, BLUE, MAGENTA, RED, MAGENTA, BLUE, CYAN]
     };
@@ -186,25 +183,21 @@ impl Show for LaserTunnel {
         self.travel += delta * (0.48 + 0.52 * live);
         let t = self.travel;
         let sway = (t * 0.105).sin();
-        // Cut away from the axis between morphs so a complete change of
-        // outline is visible from a single seat. No cross-room dolly.
-        let shot = ((rx.beat_s + 8.) / 32.).floor().rem_euclid(4.) as i32;
-        let axial = matches!(shot, 0 | 2);
-        out.cam = match shot {
-            1 => Cam { pos: [11.5 + 0.7 * sway, 3.5, -10.5 + sway], look: [0., 4.7, -6.5], fov: 57. },
-            3 => Cam { pos: [1.7 * sway, 1.9, -6.9 + 0.5 * sway], look: [0., 5.1, -1.4], fov: 66. },
-            _ => Cam {
-                pos: [0.72 * sway, 4.6 + 0.32 * (0.081 * t).sin(), -16. + 1.35 * (0.064 * t).sin()],
-                look: SOURCE,
-                fov: 64.,
-            },
+        // Stay inside the mouth and keep the aperture centred. A small
+        // roll against the scan gives the walls movement between cues.
+        let roll = 0.105 * (t * 0.048).sin();
+        out.up = [roll.sin(), roll.cos(), 0.];
+        out.cam = Cam {
+            pos: [0.72 * sway, 4.6 + 0.32 * (0.081 * t).sin(), -16. + 1.35 * (0.064 * t).sin()],
+            look: SOURCE,
+            fov: 64.,
         };
         let nested = formation(rx.beat_s, rx.calm, rx.impact, &mut out.g);
         let opening = 0.29 + 0.115 * rx.impact - 0.072 * build;
         let slope = opening * (1. + 0.10 * rx.bass_fast) * spread;
         self.section(rx, dt, slope, &mut out.g);
         let (sin, cos) = self.angle.sin_cos();
-        let drift = if axial { 0.30 * t } else { t };
+        let drift = 0.30 * t;
         out.g[0] = [0.32 * drift, 0.19 * drift, -0.43 * drift, smoke];
         out.g[1] = [cos, sin, t, rx.calm];
         out.g[2] = [nested, power * (0.62 + 0.38 * live), 3., 6.];
@@ -213,10 +206,10 @@ impl Show for LaserTunnel {
         // The apparent slope of a section is opening * z / (eye.z - z).
         // Aim the brightest smoke at ~80% of the half-height at 64 degrees.
         // Partially follow wide openings without cancelling bass or kicks.
-        let rim = if axial { 1.68 * (0.30 / (opening * spread)).sqrt() } else { 0. };
+        let rim = 1.68 * (0.30 / (opening * spread)).sqrt();
         out.g[25] = [rim, 0., 0., 0.];
         let hue = 0.49 + 0.31 * (0.034 * t).sin();
-        let colour = |h, inner| lerp3(pal.hue(h).map(|x| x * x), laser_colour(rx.beat_s, inner, axial), laser);
+        let colour = |h, inner| lerp3(pal.hue(h).map(|x| x * x), laser_colour(rx.beat_s, inner), laser);
         let a = colour(hue - 0.14, false);
         let b = colour(hue + 0.16, true);
         for (i, [r, g, b]) in [a, b].into_iter().enumerate() {
@@ -250,8 +243,8 @@ mod tests {
     #[test]
     fn laser_colours_hold_saturation_through_cues_and_override_warm_palettes() {
         for step in 0..=512 {
-            for (inner, axial) in [(false, false), (true, false), (true, true)] {
-                let c = laser_colour(step as f32 * 0.25, inner, axial);
+            for inner in [false, true] {
+                let c = laser_colour(step as f32 * 0.25, inner);
                 assert!(c.contains(&0.) && c.contains(&1.));
             }
         }
@@ -270,33 +263,34 @@ mod tests {
     }
 
     #[test]
-    fn only_the_axial_cuts_slow_the_smoke_and_separate_the_scans() {
+    fn camera_stays_head_on_through_every_cue() {
         let mut show = LaserTunnel::default();
         let mut rx = Rx::default();
         let mut out = Frame::default();
         let pal = Pal(vec![[1.; 3]; 8]);
-        for beat in [2., 24., 56., 66., 88., 98., 120.] {
+        let mut prev = None;
+        for step in 0..=512 {
+            let beat = step as f32 * 0.25;
             rx.beat_s = beat;
             rx.clk += 0.25;
             out.begin();
             show.frame(&rx, &pal, 1. / 60., &mut out);
-            let axial = out.cam.look == SOURCE;
-            let t = out.g[1][2];
-            let drift = if axial { 0.30 * t } else { t };
-            assert_eq!(out.g[0], [0.32 * drift, 0.19 * drift, -0.43 * drift, 1.]);
-            if axial {
-                let height = 0.29 * out.g[25][0] / (out.cam.fov.to_radians() * 0.5).tan();
-                assert!((0.75..0.85).contains(&height));
-            } else {
-                assert_eq!(out.g[25][0], 0.);
+            assert_eq!(out.cam.look, SOURCE);
+            let d = sub(out.cam.pos, SOURCE);
+            assert!(d[2] < -16. && d[0].hypot(d[1]) < 1.03);
+            assert!(out.up[0].abs() < 0.11 && out.up[1] > 0.99);
+            if let Some(pos) = prev {
+                assert!(len(sub(pos, out.cam.pos)) < 0.04);
             }
+            prev = Some(out.cam.pos);
+            let t = out.g[1][2];
+            let drift = 0.30 * t;
+            assert_eq!(out.g[0], [0.32 * drift, 0.19 * drift, -0.43 * drift, 1.]);
+            let height = 0.29 * out.g[25][0] / (out.cam.fov.to_radians() * 0.5).tan();
+            assert!((0.75..0.85).contains(&height));
             if beat == 66. {
                 assert_eq!(out.g[2][0], 1.);
                 assert_eq!(out.g[23], [1., 0., 0., 1.]);
-                assert_eq!(out.g[24], [0., 1., 1., 1.]);
-            }
-            if beat == 98. {
-                assert_eq!(out.g[23], [0., 0., 1., 1.]);
                 assert_eq!(out.g[24], [0., 1., 1., 1.]);
             }
         }
@@ -364,15 +358,6 @@ mod tests {
             assert_eq!(visibility(SOURCE), 1.);
             assert!(len(sub(out.cam.pos, SOURCE)) > 8.);
             assert!(out.beams.is_empty());
-            if beat == 98. {
-                // On the low cut the lower face of the square crosses
-                // the sight line. Check a vertex on it at lens depth.
-                let j = SIDES * 3 / 4;
-                let k = ((SOURCE[2] - out.cam.pos[2]) * STEPS as f32 / REACH).round() as usize;
-                let radius = out.g[26 + j / 4][j % 4] * out.g[86 + k / 4][k % 4];
-                let p = add(SOURCE, [0., -radius, -REACH * k as f32 / STEPS as f32]);
-                assert_eq!(visibility(p), 0.);
-            }
         }
     }
 

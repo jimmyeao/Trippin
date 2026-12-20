@@ -453,6 +453,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   gradients (`palettes::describe`). Tests fail on a missing entry.
   `TRIPPIN_AI_DUMP=<file> trippin --ai-build <track>` writes the request
   without sending it.
+- **Installed pack catalogues** — `TRIPPIN_NO_DEV_PACKS=1` skips the
+  repo copies but still loads installed packs. Older video packs can
+  lack `scene_catalog.json`. `packs::legacy_catalog` supplies missing
+  descriptions from the matching bundled catalogue for installed shaders
+  only. Keep new pack descriptions in their own catalogue.
 - **Teaching the AI by example** (`teach.rs`): the editor's "Teach the AI
   from this show" (or `--ai-learn <timeline.json>`) writes a hand-made show
   block by block next to the music (kind, energy, the lines sung) into

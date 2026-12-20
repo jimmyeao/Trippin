@@ -202,7 +202,7 @@ const FLAME: [SceneParam; 5] = [
 /// Camera scenes that draw only the person: they need the cut-out (MODNet)
 /// running while they're on air.
 pub fn needs_cutout(scene: &str) -> bool {
-    matches!(scene, "camera_particles" | "camera_flame")
+    matches!(scene, "camera_particles" | "camera_flame" | "camera_wake")
 }
 
 /// Camera scenes that read the camera's motion (`camflow`, in the last mip's
@@ -428,6 +428,12 @@ fn run(_want: Arc<Mutex<String>>, _frame: Arc<Mutex<Frame>>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_uses_the_matte_without_requesting_optical_flow() {
+        assert!(needs_cutout("camera_wake"));
+        assert!(!needs_flow("camera_wake"));
+    }
 
     /// Any camera size fills the video texture exactly (cropped, not
     /// stretched or letterboxed).

@@ -415,3 +415,7 @@ Rebuild for the embedded WGSL. Check the sunset palette with Laser colours at 1,
 Extended the saturation test and added a cut sequence covering drift, rim placement and double colours. Rustfmt passed. An independent numerical check of 495 circular double scans with uniform smoke found a trough between the two peaks across the sampled camera offsets, openings and bass levels. This checks the exposure profile only.
 
 The sandbox blocked access to `polish_snaps/tunnel3` and read approval failed. Rebuild for the embedded shader and compare frames 0, 3 and especially 4 for slow haze, an open centre and separate colours through the kick. Compare the side and low cuts to Round 19. Build, tests, shader validation, renders and the ~0.36 ms timing at 1080p remain unverified here.
+
+## Overnight round 1
+
+Laser Tunnel now stays on the projector. Removed both the side cut and the low cut, which looked up across the wall. The Round 20 axial path keeps its lateral and distance drift and adds a slow six-degree roll on the energy clock. Removed the unused oblique smoke and colour branches. The camera test now samples all 128 beats for centring, clearance and continuity. Check the former cuts at beats 24 and 88 and the double scans during the roll.
