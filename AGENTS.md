@@ -138,6 +138,12 @@ overlays.
   bokeh, speaker ("does nothing"), stylus ("rubbish"), vortex, controller
   ("too basic", cdj covers it), gold, highlands, paint, pool, scope and
   confetti (its stub is gone from Trippin; the engine still carries the show).
+  After the effects review (Dec 2026, `docs/design/effects-review.md`)
+  the owner also removed data_fall, glitch_grid, firefly_forest,
+  gimbal_rings_3d, beam_sweep, comets (the scene; the accent stays),
+  dot_wave, ink_3d, light_trails, metaballs, sun_rays, synthwave
+  (synthwave_3d stays), ribbons, scope and tide_lines; saved shows move
+  to the review's preferred scene through `config::REPLACED_SCENES`.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and

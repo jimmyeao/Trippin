@@ -756,7 +756,6 @@ fn screen_shows_keep_finite_poses_and_fixed_mesh_uploads() {
         ("chrome", 0, 0, 2, 0),
         ("ocean", 1, 4, 0, 0),
         ("synthwave", 1, 0, 1, 0),
-        ("ink", 0, 0, 0, 0),
         ("pendulum", 1, 6, 0, 3 * 260 * 8),
         ("jellyfish", 9, 0, 0, 72 * 24 * 6),
         ("tidal_cathedral", 25, 8, 1, 0),
