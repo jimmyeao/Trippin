@@ -66,6 +66,8 @@ pub mod pixelbars;
 pub mod prism;
 pub mod radar;
 mod reed_engine;
+mod atlas_moth;
+mod crown_tide;
 mod switchyard;
 pub mod ribbon;
 mod robot;

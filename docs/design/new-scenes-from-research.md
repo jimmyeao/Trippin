@@ -17,8 +17,11 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | fixed |
 | 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | fixed |
 | 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | built |
-| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | built |
+| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | fixed |
 | 13 | Harbour Lights · `harbour_lights` | The DJ’s sign stands between two fans of light on a dark waterfront. | 2D WGSL | 0.30–0.65 | built |
+| 14 | Atlas Moth · `atlas_moth_3d` | A giant moth opens four stained-glass wings to the kick. | native 3D | 0.30–0.65 | built |
+| 15 | Crown Tide · `crown_tide_3d` | A splash hangs in midair with a different note on every tip. | native 3D | 0.40–0.90 | built |
+| 16 | Sonic Loom · `sonic_loom` | Coloured satin bands weave a moving spectrum into a dark cloth. | 2D WGSL | 0.25–0.55 | built |
 
 ## Direction and score
 
@@ -76,6 +79,18 @@ A fixed late-night interior seen through blind shadows. Only reflections, airbor
 
 Keep a square of the stage for the DJ’s artwork, with its own colours and aspect intact. Use the Logo Trip image setting and its fallbacks. The spectrum fills paired banks of curved lights, kick stretches the lit lengths and opens ripples in the reflection. Mid and high clocks carry a chase along the glass and move wind across the water. Serato’s branding and HeavyM’s mapped stage lights inspired the combination. It ranks last because it earns its place most readily with a personal logo.
 
+### 14 · Atlas Moth
+
+One full-span moth is the most recognisable subject of this group at phone size. The kick spreads the forewings, bass sets the resting angle and the spectrum fills the cells between veins. The mid clock moves an iridescent highlight across all four wings. HeavyM’s separate edge and face lighting suggested treating the animal as a moving projection surface.
+
+### 15 · Crown Tide
+
+An oblique macro lens catches a circular sheet of liquid rising from a pool. The kick lifts the rim and separates the beads, the spectrum shapes individual tips and an energy clock carries reflections around the surface. A slower phrase sine steers the view. Synesthesia’s independent hit and travel signals suit a liquid sculpture that should stay alive throughout a breakdown.
+
+### 16 · Sonic Loom
+
+A close view of woven satin with highlights that turn through right angles at each crossing. Bass gathers the weave, kick spreads a ridge across it and the spectrum sets the coloured selvage of each vertical ribbon. Mid and high clocks pull two thread patterns independently. VDMX’s audio textures and Remixvideo’s layered instruments suggested the two directions. This one rewards a larger screen where the thread detail reads.
+
 ## Overnight round 1
 
 Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
@@ -103,3 +118,11 @@ Reviewed all eleven rows. All passed 0.25 kick correlation. Widened Wake Print�
 Wake Print spent 31.24 of 32.57 ms preparing the camera clip. It now skips three unused mip levels in capture and upload. Check shoulder continuity and compare the remaining 1.33 ms including upload. The inclusive snap still runs MODNet synchronously.
 
 Built the last two planned scenes and added Harbour Lights at rank 13. Check Switchyard’s bridge clearance and forked tails, After Hours’ reflected light against the fixed blinds, and Harbour Lights with both a wide transparent logo and the default logo. Hand-set energy is 0.78, 0.28 and 0.63 respectively. Confirm timings and reactivity on the next real-track run.
+
+## Overnight round 5
+
+Reviewed all 14 rows. Kick correlations ranged from 0.35 to 0.78. In After Hours, softened the ceiling joint and reduced dust. Removed default colour fringing on the blinds and Wake Print’s silhouette. Left the other twelve rows unchanged.
+
+Wake Print’s last 30.88 ms included 29.77 ms of camera preparation. The remaining wall time including upload was 1.12 ms. Reused interpolated mask rows and removed a full-frame copy without changing model resolution. Offline MODNet still runs synchronously. Check the new dark-gap repair at the neck and shoulders at 20 and 31 seconds.
+
+The original list was complete. Added and built three more designs from the same research. Check Atlas Moth’s wing overlap at full fold, Crown Tide’s droplets at lift-off and Sonic Loom’s gold threads for shimmer. Hand-set energy is 0.56, 0.72 and 0.51 respectively. New tests cover wing travel, bead clearance, matte scaling and the short gaps.

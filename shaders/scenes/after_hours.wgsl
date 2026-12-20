@@ -100,10 +100,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
         let curtain = 1.0-0.73*ah_soft((x-1.40-0.22*drive)*15.0);
         col = wall + (lamp*(0.45+0.86*wash)+moon*sky)*bound*stripe*curtain;
         col += (0.23*moon+0.18*lamp)*(0.5+0.5*ripple)*ah_soft((p.y-ceiling)*3.8);
-        if p.y > ceiling {
-            let caustic = sin(28.0*r+turn*2.0-6.0*kick+1.2*sin(9.8*x+turn));
-            col = col*0.34+(moon+lamp*0.28)*(0.17+0.34*caustic*caustic)*wash;
-        }
+        let caustic = sin(28.0*r+turn*2.0-6.0*kick+1.2*sin(9.8*x+turn));
+        let overhead = col*0.32+(moon+lamp*0.28)*(0.17+0.34*caustic*caustic)*wash;
+        col = mix(col,overhead,smoothstep(ceiling-0.004,ceiling+0.004,p.y));
+        col *= 1.0-0.45*ah_soft((p.y-ceiling)*48.0);
         col *= (0.48+0.52*smoothstep(0.0,0.24,x))*plaster;
     }
     // A polished floor catches the window low in frame.
@@ -118,7 +118,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let dust = p*vec2f(10.0,8.0)+vec2f(1.0*sin(turn),cos(turn));
     let seed = hash22(floor(dust));
     let delta = fract(dust)-mix(vec2f(0.17),vec2f(0.83),seed);
-    col += (lamp+0.2)*exp(-990.0*dot(delta,delta))*seed.x*seed.x*0.59;
+    col += (lamp+0.2)*exp(-650.0*dot(delta,delta))*seed.x*seed.x*0.32;
     if p.x > -0.52 {
         col = ah_foliage(p,lamp,col);
     }

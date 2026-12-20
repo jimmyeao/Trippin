@@ -323,11 +323,12 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
     (heavy, bloom, tonemap)
 }
 
-/// The default radial RGB split can swamp a raised arm's rim or a fine
-/// letter stroke near the edge. Keep explicit lens choices intact.
+/// The default radial RGB split can swamp fine edges near the sides
+/// of the frame. Keep explicit lens choices intact.
 pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
     if matches!(name, "robot_club_3d" | "night_press" | "reed_engine_3d" | "silk_screen"
-        | "weather_map" | "switchyard_3d" | "harbour_lights") && lens[3] == 0.0 {
+        | "weather_map" | "switchyard_3d" | "harbour_lights" | "after_hours" | "camera_wake"
+        | "atlas_moth_3d" | "sonic_loom") && lens[3] == 0.0 {
         lens[3] = -1.0;
     }
     lens
@@ -3257,11 +3258,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn club_skips_only_the_default_colour_split() {
+    fn fine_edges_skip_only_the_default_colour_split() {
         let lens = [0.3, 0.1, 0.4, 0.0];
         assert_eq!(scene_lens("robot_club_3d", lens), [0.3, 0.1, 0.4, -1.0]);
         assert_eq!(scene_lens("night_press", lens), [0.3, 0.1, 0.4, -1.0]);
         assert_eq!(scene_lens("reed_engine_3d", lens)[3], -1.0);
+        assert_eq!(scene_lens("after_hours", lens)[3], -1.0);
+        assert_eq!(scene_lens("camera_wake", [0.2; 4]), [0.2; 4]);
         assert_eq!(scene_lens("weather_map", [0.2; 4]), [0.2; 4]);
         assert_eq!(scene_lens("djbot_3d", lens), lens);
         assert_eq!(scene_lens("robot_club_3d", [0.2; 4]), [0.2; 4]);

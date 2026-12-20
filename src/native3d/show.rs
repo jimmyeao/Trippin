@@ -278,6 +278,8 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "fold_theatre" => Some(Box::new(super::fold_theatre::FoldTheatre)),
         "pearl_diver" => Some(Box::new(super::pearl_diver::PearlDiver)),
         "reed_engine" => Some(Box::new(super::reed_engine::ReedEngine)),
+        "atlas_moth" => Some(Box::new(super::atlas_moth::AtlasMoth)),
+        "crown_tide" => Some(Box::new(super::crown_tide::CrownTide)),
         "switchyard" => Some(Box::new(super::switchyard::Switchyard)),
         "colossus" => Some(Box::new(super::colossus::Colossus::default())),
         "leviathan" => Some(Box::new(super::leviathan::Leviathan::default())),

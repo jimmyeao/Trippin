@@ -120,6 +120,28 @@ impl Mask {
                 }
             }
         }
+        // A lone row of confident pixels can split the repair in two.
+        // Close short vertical notches only where there's dark fabric
+        // between two solid edges. Work on the model grid, before scaling.
+        let rows = (h / 32).clamp(3, 8);
+        for x in 0..w {
+            let mut top = None;
+            for y in 0..h {
+                if self.v[y*w + x] < 0.66 {
+                    continue;
+                }
+                let Some(a) = top.replace(y) else { continue };
+                if y <= a + 1 || y - a > rows + 1 {
+                    continue;
+                }
+                let support = self.v[a*w + x].min(self.v[y*w + x]);
+                for row in a+1..y {
+                    let i = row*w + x;
+                    let lum = (rgb[i*3] as f32 + 2.*rgb[i*3+1] as f32 + rgb[i*3+2] as f32)*0.25;
+                    self.v[i] = self.v[i].max(support*((169.-lum)/70.).clamp(0.,1.));
+                }
+            }
+        }
     }
 }
 
@@ -425,33 +447,49 @@ mod dump {
 /// `oh`, scaled up bilinearly.
 pub fn mask_into_alpha(mask: &Mask, rgba: &mut [u8], ow: usize, oh: usize) {
     let (w, h) = (mask.w, mask.h);
-    if w == 0 || h == 0 || mask.v.len() < w * h || rgba.len() < ow * oh * 4 {
+    if w == 0 || h == 0 || ow == 0 || oh == 0 || mask.v.len() < w * h || rgba.len() < ow * oh * 4 {
         return;
     }
     let m = &mask.v;
     let sx = w as f32 / ow as f32;
     let sy = h as f32 / oh as f32;
-    for y in 0..oh {
+    // At 720p three or four consecutive output rows reuse each model
+    // row. Keep the two horizontally interpolated rows hot in cache.
+    let cols: Vec<_> = (0..ow).map(|x| {
+        let fx = ((x as f32 + 0.5) * sx - 0.5).clamp(0.0, (w - 1) as f32);
+        let x0 = fx as usize;
+        (x0, (x0 + 1).min(w - 1), fx - x0 as f32)
+    }).collect();
+    let mut rows = [vec![0.0; ow], vec![0.0; ow]];
+    let mut loaded = [usize::MAX; 2];
+    for (y, line) in rgba.chunks_exact_mut(ow*4).take(oh).enumerate() {
         let fy = ((y as f32 + 0.5) * sy - 0.5).clamp(0.0, (h - 1) as f32);
         let y0 = fy as usize;
         let y1 = (y0 + 1).min(h - 1);
         let ty = fy - y0 as f32;
-        for x in 0..ow {
-            let fx = ((x as f32 + 0.5) * sx - 0.5).clamp(0.0, (w - 1) as f32);
-            let x0 = fx as usize;
-            let x1 = (x0 + 1).min(w - 1);
-            let tx = fx - x0 as f32;
-            let a = m[y0 * w + x0] * (1.0 - tx) + m[y0 * w + x1] * tx;
-            let b = m[y1 * w + x0] * (1.0 - tx) + m[y1 * w + x1] * tx;
+        for i in [y0, y1] {
+            let slot = i % 2;
+            if loaded[slot] != i {
+                let src = &m[i*w..(i+1)*w];
+                for (out, &(x0, x1, tx)) in rows[slot].iter_mut().zip(&cols) {
+                    *out = src[x0] * (1.0 - tx) + src[x1] * tx;
+                }
+                loaded[slot] = i;
+            }
+        }
+        let pair = rows[y0%2].iter().zip(&rows[y1%2]);
+        for (pixel, (&a, &b)) in line.chunks_exact_mut(4).zip(pair) {
             let v = a * (1.0 - ty) + b * ty;
-            rgba[(y * ow + x) * 4 + 3] = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            pixel[3] = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
     }
 }
 
 /// A `w` x `h` RGB copy of an `iw` x `ih` RGBA image (filtered down).
 pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> Vec<u8> {
-    let img = image::RgbaImage::from_raw(iw as u32, ih as u32, rgba.to_vec()).unwrap_or_default();
+    let Some(img) = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(iw as u32, ih as u32, rgba) else {
+        return vec![0; w*h*3];
+    };
     let small = image::imageops::resize(&img, w as u32, h as u32, image::imageops::FilterType::Triangle);
     small.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect()
 }
@@ -491,6 +529,31 @@ mod tests {
         let m = s.run_raw(&rgb).unwrap();
         assert_eq!(m.v.len(), SELFIE_W * SELFIE_H);
         assert!(m.v.iter().all(|v| v.is_finite() && (-0.01..=1.01).contains(v)), "{}", s.describe());
+    }
+
+    #[test]
+    fn wake_closes_short_dark_notches_without_spreading_across_light() {
+        let mut mask = Mask { w: 10, h: 10, v: vec![0.; 100] };
+        mask.v[32..37].fill(1.);
+        mask.v[52..57].fill(1.);
+        mask.v[44] = 1.;
+        let mut rgb = vec![30; 300];
+        rgb[45*3..46*3].fill(230);
+        mask.bridge_shirt(&rgb);
+        assert_eq!(mask.v[43], 1.);
+        assert_eq!(mask.v[45], 0.);
+        assert_eq!(mask.v[41], 0.);
+    }
+
+    #[test]
+    fn scaled_matte_reuses_adjacent_rows_and_clamps_the_last() {
+        let mask = Mask { w: 2, h: 3, v: vec![0.,1.,1.,0.,0.,1.] };
+        let mut px = vec![0; 3*6*4];
+        mask_into_alpha(&mask, &mut px, 3, 6);
+        let alpha = |i: usize| px[i*4+3];
+        assert_eq!([alpha(0),alpha(3),alpha(6),alpha(9),alpha(12),alpha(15)], [0,64,191,191,64,0]);
+        assert_eq!(alpha(16),128);
+        assert_eq!(alpha(17),255);
     }
 
     #[test]
