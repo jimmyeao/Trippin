@@ -74,6 +74,52 @@ pub struct Mask {
     pub v: Vec<f32>,
 }
 
+impl Mask {
+    // MODNet sometimes keeps the head and hips but loses a dark shirt
+    // against backlight. Bridge only a bounded gap between substantial,
+    // aligned runs. Let the original image cut the bright room back out.
+    fn bridge_shirt(&mut self, rgb: &[u8]) {
+        let (w, h) = (self.w, self.h);
+        let mut last: Option<(usize, f32, f32)> = None;
+        for y in 0..h {
+            let mut start = 0;
+            let mut best = (0, 0);
+            for x in 0..=w {
+                if x == w || self.v[y * w + x] < 0.48 {
+                    if x - start > best.1 - best.0 {
+                        best = (start, x);
+                    }
+                    start = x + 1;
+                }
+            }
+            let width = (best.1 - best.0) as f32;
+            if width < w as f32 * 0.027 {
+                continue;
+            }
+            let centre = (best.0 + best.1) as f32 * 0.5;
+            let prev = last.replace((y, centre, width));
+            let Some((top, cx, span)) = prev else { continue };
+            let gap = (y - top) as f32;
+            if gap < 2. || gap > 0.44 * h as f32 || (centre - cx).abs() > 0.12 * w as f32 {
+                continue;
+            }
+            for row in top + 1..y {
+                let t = (row - top) as f32 / gap;
+                let c = cx + (centre - cx) * t;
+                let radius = (0.5 * (span + (width - span) * t) + 0.24 * gap * t * (1. - t))
+                    .min(0.18 * w as f32);
+                for x in (c - radius) as usize..w.min((c + radius) as usize + 1) {
+                    let i = row * w + x;
+                    let luma = 0.30 * rgb[3 * i] as f32 + 0.55 * rgb[3 * i + 1] as f32 + 0.15 * rgb[3 * i + 2] as f32;
+                    let dark = ((162. - luma) / 69.).clamp(0., 1.);
+                    let edge = ((radius - (x as f32 - c).abs()) / 2.).clamp(0., 1.);
+                    self.v[i] = self.v[i].max(dark * edge);
+                }
+            }
+        }
+    }
+}
+
 pub struct Segmenter {
     model: Model,
     input: NodeId,
@@ -223,6 +269,14 @@ impl Segmenter {
     /// flickering, while a move still shows within a few frames.
     pub fn run(&mut self, rgb: &[u8]) -> Result<Mask> {
         let m = self.run_raw(rgb)?;
+        Ok(self.smooth(&m))
+    }
+
+    pub fn reset_history(&mut self) {
+        self.prev.clear();
+    }
+
+    fn smooth(&mut self, m: &Mask) -> Mask {
         if self.prev.len() == m.v.len() {
             for (p, &v) in self.prev.iter_mut().zip(&m.v) {
                 *p += (v - *p) * 0.6;
@@ -230,14 +284,24 @@ impl Segmenter {
         } else {
             self.prev = m.v.clone();
         }
-        Ok(Mask { w: m.w, h: m.h, v: self.prev.clone() })
+        Mask { w: m.w, h: m.h, v: self.prev.clone() }
     }
 
     /// Cut the person out of an RGBA image in place (blocking): the mask
     /// goes into the alpha.
-    pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize) -> Result<()> {
+    pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize, wake: bool, cached: &mut Option<Mask>) -> Result<()> {
         let (w, h) = self.kind.size();
-        let m = self.run(&downscale_rgb(rgba, iw, ih, w, h))?;
+        // A looping snap clip repeats inference inputs exactly. Cache the
+        // raw predictions, never the history-dependent smoothed matte.
+        if cached.is_none() {
+            let rgb = downscale_rgb(rgba, iw, ih, w, h);
+            let mut raw = self.run_raw(&rgb)?;
+            if wake {
+                raw.bridge_shirt(&rgb);
+            }
+            *cached = Some(raw);
+        }
+        let m = self.smooth(cached.as_ref().unwrap());
         mask_into_alpha(&m, rgba, iw, ih);
         Ok(())
     }
@@ -307,7 +371,12 @@ fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>)
         }
         let (w, h) = seg.size();
         dump::maybe(&seg, &px, iw, ih);
-        if let Ok(m) = seg.run(&downscale_rgb(&px, iw, ih, w, h)) {
+        let rgb = downscale_rgb(&px, iw, ih, w, h);
+        if let Ok(mut raw) = seg.run_raw(&rgb) {
+            if crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed) {
+                raw.bridge_shirt(&rgb);
+            }
+            let m = seg.smooth(&raw);
             if mtx.send(m).is_err() {
                 return;
             }
@@ -387,6 +456,20 @@ pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_connects_dark_clothing_but_leaves_bright_air_and_unbounded_gaps() {
+        let mut mask = Mask { w: 100, h: 100, v: vec![0.; 10000] };
+        mask.v[2038..2046].fill(1.);
+        mask.v[6042..6056].fill(1.);
+        let mut rgb = vec![25; 30000];
+        rgb[4043 * 3..4044 * 3].fill(220);
+        mask.bridge_shirt(&rgb);
+        assert_eq!(mask.v[4046], 1.);
+        assert_eq!(mask.v[4043], 0.);
+        assert_eq!(mask.v[4022], 0.);
+        assert_eq!(mask.v[8046], 0.);
+    }
 
     /// The bundled model is the one we checked (onnx-community's landscape
     /// selfie segmentation, downloaded 2026-11-26).

@@ -2051,6 +2051,7 @@ fn render_loop(
             Ordering::Relaxed,
         );
         camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);
+        camera::WANT_WAKE.store(r.scene_name(dir.scene) == "camera_wake", Ordering::Relaxed);
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,

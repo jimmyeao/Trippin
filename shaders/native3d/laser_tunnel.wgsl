@@ -53,9 +53,9 @@ fn density(p: vec3f) -> f32 {
     let q = p-f.g[0].xyz;
     // Fine detail can feather a cloud, but can't fill a clear patch.
     // The smoother Perlin channel keeps distant wisps from sparkling.
-    let cloud = smoothstep(0.456, 0.570, bank.w);
+    let cloud = smoothstep(0.436, 0.566, bank.w);
     let wisp = sample_air((q+bank.xyz*0.34)*0.57+vec3f(0.23, 0.47, 0.03)).b;
-    return cloud*(0.48+0.54*smoothstep(0.34, 0.66, wisp));
+    return cloud*(0.54+0.55*smoothstep(0.34, 0.66, wisp));
 }
 
 fn spoke(index: u32) -> vec2f {
@@ -167,7 +167,7 @@ fn axial_gain(z: f32, eye_z: f32, rate: f32, inner: bool) -> f32 {
     let rise = mix(0.43, 0.79, f.g[2].x);
     let rim = smoothstep(rise, 1.03, r)*(1.0-smoothstep(1.03, select(1.90, 1.30, inner), r));
     let apex = 1.0-smoothstep(0.45, 2.2, z);
-    return grazing*select(1.0, 0.38, inner)*(0.012+1.55*rim+0.21*apex);
+    return grazing*select(1.0, 0.38, inner)*(0.012+1.85*rim+0.21*apex);
 }
 
 @fragment fn fs_sheet(i: Cell) -> @location(0) vec4f {

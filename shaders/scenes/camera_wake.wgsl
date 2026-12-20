@@ -7,8 +7,8 @@
 fn wake_mask(uv: vec2f, lod: f32) -> f32 {
     // The shared sampler mirrors at the edges. Don't give the paper
     // copies another half a face when they leave the frame.
-    if any(uv<vec2f(0.0)) || any(uv>vec2f(1.0)) { return 0.0; }
-    return textureSampleLevel(cam_tex,samp,uv,lod).a;
+    let inside = all(uv>=vec2f(0.0)) && all(uv<=vec2f(1.0));
+    return select(0.0,textureSampleLevel(cam_tex,samp,uv,lod).a,inside);
 }
 
 @fragment
@@ -33,8 +33,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     var col = vec3f(0.009,0.012,0.022)+ink*(0.051+0.25*bank);
     col += glaze*(0.07+0.19*flute*flute)*bank;
 
-    // Stack the enamel from the back. One directional pair of samples
-    // picks out a highlight on the cut lip and a shadow on the other side.
+    // The matte gradient already gives the bevel's orientation. Share
+    // samples across a quad instead of fetching two more for each print.
     let pivot = vec2f(0.0,1.0);
     let bevel = vec2f(0.004/aspect(),0.005);
     for (var layer=3; layer>0; layer--) {
@@ -50,20 +50,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
             let local = rot(-side*tilt-lean*0.31)*(p-pivot-shift)/scale+pivot;
             let uv = vec2f(0.5)+local*vec2f(-0.5/aspect(),0.5);
             let m = wake_mask(uv,1.0);
-            let a = smoothstep(0.30,0.69,m);
-            let hi = smoothstep(0.23,0.78,wake_mask(uv+bevel,1.6));
-            let lo = smoothstep(0.23,0.78,wake_mask(uv-bevel,1.6));
+            let a = smoothstep(0.20,0.62,m);
+            let slope = clamp((dpdy(m)-dpdx(m))*u.res_y*0.006,-1.0,1.0);
             let shine = exp(-16.0*abs(local.y+0.38*local.x+0.29*cos(2.0*t+1.2*k)));
             let body = (dye+0.021)*(0.62+0.18*side+0.28*local.y+0.51*shine);
-            let lip = (0.46+glaze)*max(0.0,hi-lo);
-            col *= 1.0-0.69*depth*max(0.0,lo-a);
+            let lip = (0.46+glaze)*max(0.0,slope);
+            col *= 1.0-0.69*depth*max(0.0,-slope);
             col = mix(col,body*depth+lip, a);
         }
     }
     col *= 0.93+0.14*grain;
     let uv = vec2f(1.0-in.uv.x,in.uv.y);
-    let mask = smoothstep(0.22,0.82,cam_person(uv));
+    let live = textureSampleLevel(cam_tex,samp,uv,0.0);
+    let mask = smoothstep(0.16,0.62,live.a);
     let edge = max(0.0,mask-wake_mask(uv+bevel,2.0));
-    let subject = untonemap(cam(uv))+(glaze+0.19)*edge*0.77;
+    let subject = untonemap(live.rgb)+(glaze+0.19)*edge*0.77;
     return vec4f(finite(mix(col,subject,mask)),1.0);
 }

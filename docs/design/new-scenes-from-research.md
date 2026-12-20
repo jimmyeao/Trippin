@@ -10,12 +10,12 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 2 | Faultline · `faultline` | A live waveform splits a slab of obsidian and exposes its luminous cross section. | 2D WGSL | 0.30–0.65 | built |
 | 3 | Surface Tension · `surface_tension` | Two pools of interference colour meet, pull apart and swallow smaller lenses. | 2D WGSL | 0.30–0.75 | built |
 | 4 | Fold Theatre · `fold_theatre_3d` | A light show travels across the creases of a giant paper stage. | native 3D | 0.45–0.90 | built |
-| 5 | Wake Print · `camera_wake` | A live performer leaves trails like a stack of cut enamel portraits. | 2D WGSL | 0.25–0.60 | built |
-| 6 | Night Press · `night_press` | Two rollers emboss the track title into a foil strip. | 2D WGSL | 0.25–0.50 | built |
-| 7 | Pearl Diver · `pearl_diver_3d` | A great nacre shell opens over a field of swaying fans. | native 3D | 0.60–1.10 | built |
-| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | designed |
-| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | designed |
-| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | designed |
+| 5 | Wake Print · `camera_wake` | A live performer leaves trails like a stack of cut enamel portraits. | 2D WGSL | 0.25–0.60 | fixed |
+| 6 | Night Press · `night_press` | Two rollers emboss the track title into a foil strip. | 2D WGSL | 0.25–0.50 | fixed |
+| 7 | Pearl Diver · `pearl_diver_3d` | A great nacre shell opens over a field of swaying fans. | native 3D | 0.60–1.10 | fixed |
+| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | built |
+| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | built |
+| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | built |
 | 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | designed |
 | 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | designed |
 
@@ -82,3 +82,11 @@ Check the sunset sheet at 9, 20 and 31 seconds. Can you see the turbine behind t
 The failed catalogue test listed 38 video scenes. All six older installed packs lacked catalogues. Added a fallback in `packs.rs` using the matching repo descriptions for installed shaders and kept the original test intact. Verified coverage against the installed filenames. The failed run skipped rendering, timing and reactivity, so the first three scenes and Laser Tunnel still need their first visual review.
 
 Built Fold Theatre, Wake Print, Night Press and Pearl Diver. Added checks for fold winding and projector alignment, matte activation, title clearance and shell motion. Check the folds for self-shadowing, the mirrored camera portrait for matte edges, the foil for readable long titles and the pearl for clearance during a full stroke. Wake Print uses three pairs of offset live silhouettes, without storing earlier frames. Night Press uses the existing track or DJ line, falling back to a waveform if the title texture is empty.
+
+## Overnight round 3
+
+Reviewed all eight rows at 9, 20 and 31 seconds. All cleared 0.25 kick correlation. Fixed Wake Print’s missing dark shirts, Night Press’s type fringe and Pearl Diver’s hinge and seabed seam. Lifted Laser Tunnel’s dimmer smoky rims. Left Faultline, Fold Theatre, Pressure Lock and Surface Tension alone.
+
+Wake Print’s 34.60 ms included synchronous camera work. Reduced matte fetches, cached raw predictions on clip loops and limited segmentation to scenes that need it. Check the torso at 20 and 31 seconds. Compare the new camera prep and remaining wall times on stdout. The latter includes upload. The inclusive benchmark can still run high on first-pass MODNet inference, which runs on a worker live.
+
+Built Reed Engine, Weather Map and Silk Screen with hand-set energy 0.76, 0.57 and 0.66. Check that the brass tips stay distinct through the stroke, the storm has a deep clear eye with shadows on the cloud tiers, and the poster reads at phone size without the halftone shimmering. Check 1080p timings and kick response on the real track.

@@ -15,12 +15,16 @@ const PEARL: V3 = [0., 1.87, -1.1];
 const RADIUS: f32 = 1.54;
 
 fn surface(u: f32, v: f32, side: f32) -> V3 {
-    let a = 2.42 * (u - 0.5);
+    // Return the last ribs to the common hinge. The old truncated fan
+    // left a strip of open water between the halves on either side.
+    let wing = 2.0 * u - 1.0;
+    let end = wing.powi(8);
+    let a = wing * (1.21 + (PI * 0.5 - 1.21) * end);
     let r = 0.02 + 0.98 * v;
     let rib = (19. * TAU * u).cos();
     let l = r * (7.2 - 2.65 * a * a + 0.15 * rib);
     let cup = 1.34 * (PI * r).sin() * (1. - 0.38 * a * a);
-    [1.40 * l * a.sin(), side * (cup + r * (0.12 + 0.12 * rib)), -l * a.cos()]
+    [1.40 * l * a.sin(), side * (1. - end) * (cup + r * (0.12 + 0.12 * rib)), -l * a.cos()]
 }
 
 fn valve(side: f32) -> MeshData {
@@ -100,6 +104,10 @@ mod tests {
     fn valves_clear_pearl_bed_and_camera_through_the_stroke() {
         let mut show = PearlDiver;
         let meshes = show.build();
+        for u in [0., 1.] {
+            let hinge = surface(u, 1., 1.);
+            assert!(hinge[1].hypot(hinge[2]) < 0.0001);
+        }
         let mut rx = Rx::default();
         let pal = Pal(vec![[1.; 3]; 8]);
         let mut out = Frame::default();

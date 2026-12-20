@@ -368,22 +368,10 @@ pub fn run(args: &[String]) -> Result<()> {
     let snap_dancer_cam = args.iter().any(|a| a == "--snap-dancer-camera");
     // The person cut-out for the stand-in, as the camera thread makes it
     // (for the Person key, 4, or the dancer as you).
-    let want_seg = snap_dancer_cam
-        || arg(args, "--snap-cam-key").is_some_and(|k| k.trim() == "4")
-        || which.split(',').any(|n| crate::camera::needs_cutout(n.trim()));
-    let seg = std::cell::RefCell::new(if want_seg { Some(crate::segment::Segmenter::modnet()?) } else { None });
-    let cut = |px: &mut Vec<u8>| {
-        use crate::gfx::{VID_H, VID_W};
-        if let Some(s) = seg.borrow_mut().as_mut() {
-            let _ = s.cut(px, VID_W as usize, VID_H as usize);
-        }
-    };
-    let snap_cam_image: Option<Vec<u8>> = match arg(args, "--snap-camera-image") {
-        Some(p) => {
-            let mut px = crate::camera::fit(&image::open(p)?.to_rgb8());
-            cut(&mut px);
-            Some(px)
-        }
+    let key_person = arg(args, "--snap-cam-key").is_some_and(|k| k.trim() == "4");
+    let mut model = None;
+    let camera_still = match arg(args, "--snap-camera-image") {
+        Some(p) => Some(crate::camera::fit(&image::open(p)?.to_rgb8())),
         None => None,
     };
     // `--snap-cam-layer <1 behind | 2 front>` and `--snap-cam-key <0 none |
@@ -916,6 +904,34 @@ pub fn run(args: &[String]) -> Result<()> {
         // (`--snap-camera-image`) or a clip (`--snap-camera`, default
         // dance_solo), for camera_* scenes and the camera layer.
         let feed_cam = name.starts_with("camera_") || snap_cam_layer > 0.0 || snap_dancer_cam;
+        // A batch that includes Wake Print shouldn't run inference for
+        // every other camera scene. Share the weights, not the history.
+        let want_seg = feed_cam && (key_person || snap_dancer_cam || crate::camera::needs_cutout(&name));
+        let seg = if want_seg {
+            if model.is_none() {
+                model = Some(if which == "all" {
+                    crate::segment::Segmenter::new()?
+                } else {
+                    crate::segment::Segmenter::modnet()?
+                });
+            }
+            let s = model.as_mut().unwrap();
+            s.reset_history();
+            Some(std::cell::RefCell::new(s))
+        } else {
+            None
+        };
+        let cut = |px: &mut [u8], cached: &mut Option<crate::segment::Mask>| {
+            use crate::gfx::{VID_H, VID_W};
+            if let Some(s) = &seg {
+                let _ = s.borrow_mut().cut(px, VID_W as usize, VID_H as usize, name == "camera_wake", cached);
+            }
+        };
+        let snap_cam_image = camera_still.as_ref().filter(|_| feed_cam).map(|img| {
+            let mut px = img.clone();
+            cut(&mut px, &mut None);
+            px
+        });
         let cam_clip = if feed_cam && snap_cam_image.is_none() {
             crate::video::clip_path(&snap_camera).and_then(|p| crate::video::Clip::open(&p).ok())
         } else {
@@ -926,6 +942,16 @@ pub fn run(args: &[String]) -> Result<()> {
         let want_flow = crate::camera::needs_flow(&name);
         let flow = std::cell::RefCell::new(crate::camflow::Flow::new());
         let last_cam_f = std::cell::Cell::new(usize::MAX);
+        // A bounded cache for repeated source frames. Keep every camera
+        // upload and every temporal smoothing step, including on loop two.
+        let slots = if let (Some(c), Some(s)) = (&cam_clip, &seg) {
+            let (mw, mh) = s.borrow().size();
+            c.frames().min(96 * 1024 * 1024 / (mw * mh * 4))
+        } else {
+            0
+        };
+        let masks = std::cell::RefCell::new((0..slots).map(|_| None).collect::<Vec<Option<crate::segment::Mask>>>());
+        let prep = std::cell::Cell::new(std::time::Duration::ZERO);
         let upload_cam = |px: &[u8], dt: f32| {
             if want_flow && px.len() == (crate::gfx::VID_W * crate::gfx::VID_H * 4) as usize {
                 let mut chain = crate::gfx::cam_mips(px);
@@ -1006,9 +1032,19 @@ pub fn run(args: &[String]) -> Result<()> {
                 if f != last_cam_f.get() {
                     let first = last_cam_f.get() == usize::MAX;
                     last_cam_f.set(f);
+                    let started = Instant::now();
                     if let Ok(mut px) = c.decode(f) {
-                        cut(&mut px);
-                        upload_cam(&px, if first { 0.0 } else { 1.0 / c.fps.max(1.0) });
+                        let mut cache = masks.borrow_mut();
+                        let mut scratch = None;
+                        cut(&mut px, cache.get_mut(f).unwrap_or(&mut scratch));
+                        let mut chain = crate::gfx::cam_mips(&px);
+                        if want_flow {
+                            flow.borrow_mut().apply(&mut chain, if first { 0.0 } else { 1.0 / c.fps.max(1.0) });
+                        }
+                        // Live, these steps run on the capture and cut-out
+                        // workers. Keep the inclusive result for comparison.
+                        prep.set(prep.get() + started.elapsed());
+                        statics.upload_cam(&queue, &chain);
                     }
                 }
             }
@@ -1328,6 +1364,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         if bench > 0 {
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            prep.set(std::time::Duration::ZERO);
             let t0 = Instant::now();
             for _ in 0..bench {
                 step(t, frame, &mut cur);
@@ -1337,6 +1374,10 @@ pub fn run(args: &[String]) -> Result<()> {
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
             let ms = t0.elapsed().as_secs_f64() * 1000.0 / bench as f64;
             println!("{name:<18} {ms:6.2} ms/frame");
+            if cam_clip.is_some() {
+                let input = prep.get().as_secs_f64() * 1000.0 / bench as f64;
+                println!("  {name} camera prep {input:.2} ms/frame, remainder {:.2} ms/frame (wall time including upload)", ms - input);
+            }
             report.push((name, ms));
         } else {
             println!("{name}");

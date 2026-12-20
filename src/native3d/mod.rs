@@ -65,6 +65,7 @@ pub mod pillars;
 pub mod pixelbars;
 pub mod prism;
 pub mod radar;
+mod reed_engine;
 pub mod ribbon;
 mod robot;
 mod robot_band;

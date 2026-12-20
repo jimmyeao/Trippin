@@ -34,6 +34,8 @@ pub fn refused() -> bool {
 /// you): the camera thread runs the segmentation model and puts the mask in
 /// each frame's alpha (segment.rs). Set by the render loop each frame.
 pub static WANT_CUTOUT: AtomicBool = AtomicBool::new(false);
+/// Repair dark clothing only for the scene that repeats the silhouette.
+pub static WANT_WAKE: AtomicBool = AtomicBool::new(false);
 
 /// The cameras found by the last `refresh_names` (human names).
 static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());

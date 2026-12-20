@@ -72,8 +72,8 @@ fn fs_main(i: V) -> @location(0) vec4f {
     var col = water;
     if draw.p.x==3.0 {
         // Distant shafts fade down into the dark water behind the bed.
-        let top = smoothstep(-1.0,14.0,p.y);
-        col = water*(0.45+1.88*top)*(0.28+1.12*shafts);
+        let top = smoothstep(0.0,14.0,p.y);
+        col = water*mix(0.26,(0.45+1.88*top)*(0.28+1.12*shafts),smoothstep(0.0,4.2,p.y));
         col += cyan*0.22*pow(shafts,5.0)*top;
     } else if draw.p.x==2.0 {
         let sand = vec3f(0.24,0.31,0.36)*(0.16+0.49*pool);

@@ -905,8 +905,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   and writes it into the frame's **alpha**, so `cam_tex.a` is the person
   (`cam_person()`; 1 everywhere when off) and the mips blur it for free.
   Camera scenes that draw only the person (`camera::needs_cutout`:
-  camera_particles, camera_flame) also switch it on while on air, and
-  snaps of them run MODNet on the stand-in clip.
+  camera_particles, camera_flame, camera_wake) also switch it on while on air.
+  Wake Print alone bridges gaps in dark shirts before temporal smoothing.
+  A camera clip in `--snap-bench` includes synchronous decode, cut-out and
+  mip generation in `bench.tsv`. Live playback does that on workers.
+  Check the separate camera prep and remaining wall times in stdout before
+  attributing a slow snap to the shader. Repeated clip frames reuse raw
+  predictions so temporal smoothing still advances on each source frame.
   **Camera Particles** move with the camera's *optical flow*
   (`camflow.rs`: pyramidal Lucas-Kanade on the 160x90 last mip, every camera
   frame, written into that mip's RGB as 0.5 + v/4 sRGB-encoded; the alpha

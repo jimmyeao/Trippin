@@ -277,6 +277,7 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "laser_tunnel" => Some(Box::new(super::laser_tunnel::LaserTunnel::default())),
         "fold_theatre" => Some(Box::new(super::fold_theatre::FoldTheatre)),
         "pearl_diver" => Some(Box::new(super::pearl_diver::PearlDiver)),
+        "reed_engine" => Some(Box::new(super::reed_engine::ReedEngine)),
         "colossus" => Some(Box::new(super::colossus::Colossus::default())),
         "leviathan" => Some(Box::new(super::leviathan::Leviathan::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),
