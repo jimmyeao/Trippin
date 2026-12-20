@@ -33,7 +33,7 @@ pub(super) struct Passes {
     pub layers: Vec<Layer>,
     pub chamber: Option<(w::TextureView, Vec<Layer>)>,
     depth: Option<w::BindGroup>,
-    reads_depth: bool,
+    pub(super) reads_depth: bool,
 }
 
 impl Factory<'_> {
@@ -138,6 +138,16 @@ impl Passes {
             "kaleido" => super::kaleido::build(&b, &mut p, q, s)?,
             "lasers" => {
                 super::lasers::build(&b, &mut p, s);
+                p.reads_depth = true;
+            }
+            "laser_tunnel" => {
+                // Share the fixture shader. The tunnel marches distances
+                // to the sheets instead of lighting the entire room.
+                let sheet = d.create_shader_module(w::ShaderModuleDescriptor {
+                    label: Some("laser tunnel"),
+                    source: w::ShaderSource::Wgsl(include_str!("../../shaders/native3d/laser_tunnel.wgsl").into()),
+                });
+                super::laser_tunnel::build(&Factory { d, sm: &sheet, frame }, &mut p, s);
                 p.reads_depth = true;
             }
             "leviathan" => super::leviathan::build(&b, &mut p),

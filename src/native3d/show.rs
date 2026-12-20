@@ -274,6 +274,7 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "marble" => Some(Box::new(super::marble::Marble::default())),
         "kaleido" => Some(Box::new(super::kaleido::Kaleido::default())),
         "lasers" => Some(Box::new(super::lasers::Lasers::default())),
+        "laser_tunnel" => Some(Box::new(super::laser_tunnel::LaserTunnel::default())),
         "colossus" => Some(Box::new(super::colossus::Colossus::default())),
         "leviathan" => Some(Box::new(super::leviathan::Leviathan::default())),
         "neon_hall" => Some(Box::new(super::neon_hall::NeonHall::default())),

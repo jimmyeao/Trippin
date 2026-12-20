@@ -367,3 +367,29 @@ cargo run --release -- --snap robot_club_3d,fluid_3d,lasers_3d,leviathan_3d --sn
 Set `TRIPPIN_LASERS_DEBUG=1` for a line per simulated second with formation, current and peak kick, onset count, current spread and range, and the largest angular step of the first projector's outer ray across all frames and on onset frames. `TRIPPIN_RX_DEBUG=1` still gives the per-frame multiplier and ray in `native_rx`. Disable both for timings. For the 60 Hz two-hit test input, the calculated first throw is 1.193× at onset, 1.246× the following frame and 1.019× after 250 ms. These are envelope calculations, not track measurements.
 
 Extended the CPU checks for the helmet cut and clearance, both crowd finishes, compact dye pulse, fan opening and scanner timing, and actual outer-ray movement from eased kick alone across all formations. Rustfmt passed. The `polish_snaps/port15` images weren't available here. Builds, tests, shader validation, real-track logs, renders, correlations and timings still need the owner's machine.
+
+## Round 17
+
+- **Laser Tunnel 3D** is a new show. One projector draws a continuous closed surface, with an optional second scan at 63% radius. There are no individual beam draws. The 240 angular samples include every polygon and star corner. Each four-bar change blends corresponding points over one beat, including at beat wrap. The camera cuts between morphs, looking down the axis, across the cone from the audience and up from below. Sheet visibility falls to zero from 6 m to 3 m from the lens.
+- **Music** (`src/native3d/laser_tunnel.rs`). Eased bass opens the tunnel. Each onset launches a smooth bulge down the 32 m cone. Rotation integrates the energy clock with a phrase-length reversal. Tension tightens and accelerates the scan. The native impact envelope already has the quarter-second attack and widens the cone while bringing in the inner surface. Calm returns to one soft, slow circle. The show controls are Opening, Smoke, Rotation and Laser power.
+- **Smoke and light** (`private.rs`, `pass.rs`, `shaders/native3d/laser_tunnel.wgsl`). Reused the unmodified `lasers.wgsl` fixture and depth-limited march. The tunnel's extra WGSL module is embedded like the particle kernels. It bakes 96 × 32 × 120 voxels of density, light scattered from the sheets and soft interior spill. The bake and surface read the same outline and wave profile. Drifting haze banks reveal the cross section from inside. The surface samples that density and the march's fine noise. Shared vertex normals keep the white grazing highlights smooth. No changes to the existing laser show's code or assets.
+- **Registration** (`mod.rs`, `show.rs`, scene stub and three scene JSON files). The name selects clean effects and suppresses flight strobes. The closed tag vocabulary uses stage, neon, geometric and driving. Club and laser appear in the catalog. Energy 0.65 is an estimate pending measurement. Marked heavy like Lasers 3D.
+
+### Verification
+
+Added CPU tests for continuity at all eight transitions, near-lens fade using the uploaded thresholds, camera clearance, travelling kick crests, drop nesting and calm. Rustfmt parsed the edits. Checked JSON, tag vocabulary and shader binding slots. Sampled camera paths stayed at least 8.65 m from the aperture. Build, tests, Naga validation, visual checks and GPU times remain pending. At 1080p check for a closed contour without spokes or a seam, especially on square corners and the spinning star. Check the low shot for a sheet crossing the lens, and the axial shot for distinct nested outlines in the smoke. Time the double scan against 1.3 ms.
+
+```
+cargo test --release
+cargo run --release -- --check-shaders
+cargo run --release -- --snap laser_tunnel_3d --snap-size 1920x1080 --palette sunset --snap-bench 120
+```
+
+## Round 18
+
+- **Dark air** — `laser_tunnel.wgsl`, `laser_tunnel.rs`, `private.rs`. The tunnel now has its own depth-limited smoke march. The old march added palette light in every cloud and the tunnel bake lit the interior. The new 96 × 64 × 120 volume stores signed radial offsets from both shells and drifting density. Each segment integrates a soft profile within 5 cm of a shell crossing, with fine noise for wisps. Empty air adds zero light. The projector still uses the unchanged `lasers.wgsl`. Rebuild to pick up the embedded tunnel shader.
+- **Thin walls** — The additive surface uses a clamped reciprocal view cosine with a low face-on contribution. Screen derivatives size the hot silhouette and the narrow cross sections visible from inside to roughly 1–3 pixels. Reduced the scene stub's bloom from 0.52 to 0.16.
+- **Seams** — At the opening axial pose the floor's far edge projects to row 741 of 1080 and the 11 m truss to row 523. These match the reported heights. There was no mirror floor. Removed the room slabs and truss, centred the volume vertically around the aperture and faded the sheet before its bounds. Only the projector writes depth. All camera paths, including the low shot, are unchanged.
+- **Kick** — Eased bass varies opening by 10%. Each onset launches a 15% radial bulge with a 45 ms attack. Its bright crest travels at 44 m/s and follows the continuous wave position between mesh samples. Illumination is local to the crest. Added CPU checks for the bass range, projector-only geometry, crest position, amplitude and cut reset.
+
+Rustfmt passed. Checked shader bindings against the pass layouts and checked the halo integral numerically across different step counts. The tunnel PNGs were unavailable here. Build, tests, Naga validation, real-track response and timings remain unverified. At 1080p check for dark gaps and no horizontal seams on axis, both silhouette edges through the side shot, and a distinct outward ripple on the low purple shot. Compare single and double scans against 1.3 ms.

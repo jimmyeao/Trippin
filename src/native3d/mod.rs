@@ -55,6 +55,7 @@ mod fluid;
 mod marble;
 mod kaleido;
 mod lasers;
+mod laser_tunnel;
 mod colossus;
 mod leviathan;
 pub mod pendulum;

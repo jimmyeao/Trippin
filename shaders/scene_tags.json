@@ -79,6 +79,7 @@
   "laser_cavern": ["stage", "neon", "dark"],
   "laser_fan": ["stage", "neon", "driving"],
   "laser_show": ["stage", "neon", "driving"],
+  "laser_tunnel_3d": ["stage", "neon", "geometric", "driving"],
   "lattice": ["geometric", "flight", "driving"],
   "led_chase": ["stage", "bright", "driving"],
   "led_wall": ["stage", "analyser", "bright"],

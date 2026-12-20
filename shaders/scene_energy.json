@@ -67,6 +67,7 @@
   "laser_cavern": 0.42,
   "laser_fan": 0.56,
   "laser_show": 0.18,
+  "laser_tunnel_3d": 0.65,
   "lattice": 0.91,
   "led_chase": 0.67,
   "led_wall": 0.31,

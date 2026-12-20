@@ -616,7 +616,7 @@ impl Native {
             queue.write_buffer(&self.meshes[slot].vb, 0, bytemuck::cast_slice(vertices));
         }
 
-        let smoke = self.name == "lasers";
+        let smoke = self.private.as_ref().is_some_and(|p| p.reads_depth);
         if self.depth.as_ref().is_none_or(|d| d.1 != w || d.2 != h) {
             let t = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("native3d depth"),
