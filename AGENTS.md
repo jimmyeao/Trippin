@@ -1810,7 +1810,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     VirtualDJ `tracklist.txt`, rekordbox `master.db`
     (decrypted SQLCipher), the Mixxx set log, and a text-file watcher.
   - **Auto** picks the source whose track changed most recently. History
-    files don't count as a change at startup; live sources do.
+    files don't count as a change at startup; live sources do. A history
+    source's startup entry is never *shown* either, in any mode, until it
+    changes (`Latest::current`): with every source stale, Auto showed
+    Mixxx's last track from days before (owner: blank if it can't read).
+  - **VLC** rides the media-session source: VLC 3 publishes no SMTC, so
+    on Windows its window title ("Artist - Title - VLC media player",
+    `vlc_track`) stands in when the session is idle; on macOS it's asked
+    over AppleScript (`name of current item`, no tags). No cover, and a
+    paused VLC still shows its track.
   - `np_delay_s` is the debounce that skips headphone cue-ups.
   - It writes `nowplaying.txt` next to `trippin.json`.
   - **Not built yet:** mixer and on-air detection (needs MIDI or Pro DJ
