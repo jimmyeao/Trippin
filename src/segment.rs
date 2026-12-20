@@ -282,12 +282,13 @@ impl Segmenter {
             .next()
             .and_then(|o| o.into_tensor::<f32>())
             .ok_or_else(|| anyhow!("segmentation: output isn't f32"))?;
-        let m: Vec<f32> = t.to_vec();
+        let mut m: Vec<f32> = t.to_vec();
         if m.len() < w * h {
             return Err(anyhow!("segmentation: output {} values, expected {}", m.len(), w * h));
         }
         // [1, 1, H, W] or [1, H, W, 1]: either way W*H values in row order.
-        Ok(Mask { w, h, v: m[..w * h].to_vec() })
+        m.truncate(w * h);
+        Ok(Mask { w, h, v: m })
     }
 
     /// The mask, smoothed with the last one: the edges settle instead of
@@ -485,18 +486,93 @@ pub fn mask_into_alpha(mask: &Mask, rgba: &mut [u8], ow: usize, oh: usize) {
     }
 }
 
+// Same pixel centres and clipped triangle as imageops. Reuse one set of
+// taps for every line. For a 720p camera we need at most 11 taps per axis.
+struct Triangle {
+    start: usize,
+    count: usize,
+    weights: [f32; 12],
+}
+
+fn triangles(input: usize, output: usize) -> Vec<Triangle> {
+    let scale = input as f32 / output as f32;
+    (0..output)
+        .map(|i| {
+            let centre = (i as f32 + 0.5) * scale;
+            let start = (centre - scale).floor() as usize;
+            let end = ((centre + scale).ceil() as usize).min(input);
+            let count = end - start;
+            let mut weights = [0.; 12];
+            let mut sum = 0.;
+            for (j, tap) in weights[..count].iter_mut().enumerate() {
+                *tap = (1.0 - (((start + j) as f32 - (centre - 0.5)) / scale).abs()).max(0.);
+                sum += *tap;
+            }
+            for tap in &mut weights[..count] {
+                *tap /= sum;
+            }
+            Triangle { start, count, weights }
+        })
+        .collect()
+}
+
 /// A `w` x `h` RGB copy of an `iw` x `ih` RGBA image (filtered down).
 pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> Vec<u8> {
     let Some(img) = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(iw as u32, ih as u32, rgba) else {
         return vec![0; w*h*3];
     };
-    let small = image::imageops::resize(&img, w as u32, h as u32, image::imageops::FilterType::Triangle);
-    small.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect()
+    if w == 0 || h == 0 || !(w..=5*w).contains(&iw) || !(h..=5*h).contains(&ih) {
+        let small = image::imageops::resize(&img, w as u32, h as u32, image::imageops::FilterType::Triangle);
+        return small.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    }
+    // Keep the vertical pass in cache. No full floating-point image or
+    // output alpha plane needs to cross the CPU while MODNet is running.
+    let xs = triangles(iw, w);
+    let stride = iw * 4;
+    let mut row = vec![0f32; stride];
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for y in triangles(ih, h) {
+        row.fill(0.);
+        for (j, &weight) in y.weights[..y.count].iter().enumerate() {
+            let base = (y.start + j) * stride;
+            for (v, &byte) in row.iter_mut().zip(&rgba[base..base + stride]) {
+                *v += weight * byte as f32;
+            }
+        }
+        for x in &xs {
+            let mut colour = [0f32; 3];
+            let pixels = row[x.start * 4..].chunks_exact(4);
+            for (px, &weight) in pixels.zip(&x.weights[..x.count]) {
+                for c in 0..3 {
+                    colour[c] += weight * px[c];
+                }
+            }
+            rgb.extend(colour.map(|v| (v + 0.5) as u8));
+        }
+    }
+    rgb
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_rows_match_triangle_resize_at_both_model_ratios() {
+        for (w, h) in [(MODNET_W, MODNET_H), (SELFIE_W, SELFIE_H)] {
+            let (iw, ih, w, h) = (160, 90, w / 8, h / 8);
+            let pixels: Vec<u8> = (0..iw * ih * 4).map(|i| (i * 53 + i / 19) as u8).collect();
+            let rgb = downscale_rgb(&pixels, iw, ih, w, h);
+            let img = image::RgbaImage::from_raw(iw as u32, ih as u32, pixels).unwrap();
+            let reference = image::imageops::resize(
+                &img, w as u32, h as u32, image::imageops::FilterType::Triangle,
+            );
+            assert_eq!(rgb.len(), w * h * 3);
+            for (got, px) in rgb.chunks_exact(3).zip(reference.pixels()) {
+                assert!((0..3).all(|c| got[c].abs_diff(px[c]) <= 1));
+            }
+        }
+    }
 
     #[test]
     fn wake_connects_dark_clothing_but_leaves_bright_air_and_unbounded_gaps() {

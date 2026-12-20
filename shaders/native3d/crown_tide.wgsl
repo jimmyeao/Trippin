@@ -70,8 +70,11 @@ fn fs_main(i: V) -> @location(0) vec4f {
         // Only the pool ripples. Let the mirrored draw below it show
         // through between the crests, with no ground plane at the horizon.
         let d = r-f.g[0].x;
-        let ripple = 0.5+0.5*cos(10.8*d-2.0*f.g[1].w-3.2*f.g[1].y+0.29*sin(6.0*a+t));
-        let glint = pow(max(ripple,0.0),6.0)*strip((d-0.92)*0.42)*smoothstep(0.0,1.1,r);
+        // Cross-waves break the specular return into arcs on the pool.
+        let cross_wave = sin(3.1*p.z+t+sin(2.3*p.x-t))+0.48*sin(6.2*p.x+4.1*p.z+t);
+        let ripple = 0.5+0.5*cos(10.8*d-2.0*f.g[1].w-3.2*f.g[1].y+0.65*cross_wave);
+        let light = 0.12+0.88*strip(1.6*sin(3.0*a-t+0.53*cross_wave));
+        let glint = light*pow(max(ripple,0.0),4.0)*strip((d-0.92)*0.47)*smoothstep(0.0,1.1,r);
         let ring = strip(d*7.0);
         let colour = tint*(glint*0.35+ring*0.84)+cool*0.049*strip(d*0.55);
         return vec4f(ACES_MATCH*colour,0.0);
@@ -80,17 +83,22 @@ fn fs_main(i: V) -> @location(0) vec4f {
     let ray = reflect(-view,n);
     let fres = pow(1.0-clamp(abs(dot(n,view)),0.0,1.0),3.0);
     let azimuth = atan2(ray.z,ray.x+1e-7);
-    // A blue strip at the water line, overhead boxes, and a moving
-    // warm reflector. All three also appear in the separated beads.
-    let box = strip((ray.y-0.65+0.16*ray.x)*11.0);
+    // The smaller beads only have room for one overhead catchlight.
+    if draw.p.x == 1.0 {
+        let lamp = max(0.0,dot(ray,normalize(vec3f(-0.5,0.8,-0.45))));
+        let bead = mix(dark,tint,0.5-0.48*ray.y)*(0.45+0.98*fres)
+            + cool*(0.04+0.36*fres)+vec3f(3.5,3.2,2.8)*pow(lamp,9.0);
+        return vec4f(ACES_MATCH*bead,1.0);
+    }
+    let box = strip((ray.y-0.65+0.16*ray.x)*15.0);
     let under = strip((ray.y+0.38)*7.7);
     let vertical = strip(6.3*cos(azimuth-t));
     let ripples = sin(p.y*6.1+4.0*a+1.48*sin(6.0*a+t));
     let fold = strip((ray.y+0.12*ripples)*13.0);
-    let rim = select(smoothstep(0.94,1.0,i.uv.y),0.0,draw.p.x==1.0);
+    let rim = smoothstep(0.96,1.0,i.uv.y);
     let base = mix(dark,tint,0.45+0.35*ray.y);
     var col = base*(0.27+0.12*ripples+vertical*1.45)+cool*(0.062+under*1.3);
-    col += (tint+0.29)*(rim*2.2+1.68*fres)+vec3f(1.0,0.93,0.84)*(box*2.68+fold*0.91);
+    col += (tint+0.19)*(rim*1.74+1.34*fres)+vec3f(1.0,0.93,0.84)*(box*1.81+fold*0.61);
     col += edge*(0.39+0.13*ripples)*strip((p.y-0.17)*4.7);
     return vec4f(ACES_MATCH*col,1.0);
 }

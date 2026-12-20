@@ -34,7 +34,7 @@ impl Show for CrownTide {
         let phi = 0.45 * (TAU * rx.clk_bass / 64.).sin();
         out.cam = Cam {
             pos: [17.9 * phi.sin(), 7.5 + 0.48 * sweep.sin(), -17.9 * phi.cos()],
-            look: [0., 2.12, 0.],
+            look: [0., 1.65, 0.],
             fov: 35.,
         };
         let height = 1.39 + 1.42 * rx.kick + 0.44 * rx.bass_fast;

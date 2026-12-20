@@ -328,7 +328,8 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
 pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
     if matches!(name, "robot_club_3d" | "night_press" | "reed_engine_3d" | "silk_screen"
         | "weather_map" | "switchyard_3d" | "harbour_lights" | "after_hours" | "camera_wake"
-        | "atlas_moth_3d" | "sonic_loom") && lens[3] == 0.0 {
+        | "atlas_moth_3d" | "sonic_loom" | "crown_tide_3d" | "glass_keys"
+        | "koi_current" | "water_ballet") && lens[3] == 0.0 {
         lens[3] = -1.0;
     }
     lens
@@ -3264,6 +3265,10 @@ mod tests {
         assert_eq!(scene_lens("night_press", lens), [0.3, 0.1, 0.4, -1.0]);
         assert_eq!(scene_lens("reed_engine_3d", lens)[3], -1.0);
         assert_eq!(scene_lens("after_hours", lens)[3], -1.0);
+        for scene in ["crown_tide_3d", "glass_keys", "koi_current", "water_ballet"] {
+            assert_eq!(scene_lens(scene, lens)[3], -1.0);
+            assert_eq!(scene_lens(scene, [0.2; 4]), [0.2; 4]);
+        }
         assert_eq!(scene_lens("camera_wake", [0.2; 4]), [0.2; 4]);
         assert_eq!(scene_lens("weather_map", [0.2; 4]), [0.2; 4]);
         assert_eq!(scene_lens("djbot_3d", lens), lens);

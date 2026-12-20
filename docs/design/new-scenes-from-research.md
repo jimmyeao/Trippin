@@ -20,8 +20,11 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | fixed |
 | 13 | Harbour Lights · `harbour_lights` | The DJ’s sign stands between two fans of light on a dark waterfront. | 2D WGSL | 0.30–0.65 | built |
 | 14 | Atlas Moth · `atlas_moth_3d` | A giant moth opens four stained-glass wings to the kick. | native 3D | 0.30–0.65 | built |
-| 15 | Crown Tide · `crown_tide_3d` | A splash hangs in midair with a different note on every tip. | native 3D | 0.40–0.90 | built |
+| 15 | Crown Tide · `crown_tide_3d` | A splash hangs in midair with a different note on every tip. | native 3D | 0.40–0.90 | fixed |
 | 16 | Sonic Loom · `sonic_loom` | Coloured satin bands weave a moving spectrum into a dark cloth. | 2D WGSL | 0.25–0.55 | built |
+| 17 | Water Ballet · `water_ballet` | Concert fountains exchange volleys of light across a city lake. | 2D WGSL | 0.40–0.95 | built |
+| 18 | Koi Current · `koi_current` | Two long-finned koi chase each other through moonlit water. | 2D WGSL | 0.25–0.65 | built |
+| 19 | Glass Keys · `glass_keys` | A spectrum plays three octaves of smoked crystal piano keys. | 2D WGSL | 0.25–0.55 | built |
 
 ## Direction and score
 
@@ -91,6 +94,18 @@ An oblique macro lens catches a circular sheet of liquid rising from a pool. The
 
 A close view of woven satin with highlights that turn through right angles at each crossing. Bass gathers the weave, kick spreads a ridge across it and the spectrum sets the coloured selvage of each vertical ribbon. Mid and high clocks pull two thread patterns independently. VDMX’s audio textures and Remixvideo’s layered instruments suggested the two directions. This one rewards a larger screen where the thread detail reads.
 
+### 17 · Water Ballet
+
+For a mobile DJ’s big chorus, two banks of six jets cross above a curtain of shorter fountains. The whole show reflects in the lake below a fixed skyline. Kick throws the arches higher and wider, bass raises their resting height and the spectrum sets the short jets. The banks lift half a beat apart and morph over one beat every four bars. The energy clock carries spray along the arcs. This takes HeavyM’s idea of lighting a fixed site and Remixvideo’s separate instrument layers outdoors.
+
+### 18 · Koi Current
+
+A quieter pairing for a breakdown or a first dance. Ivory and vermilion markings and staggered scales follow each curved spine. Kick expands the orbit and fans out the fins. Bass deepens the tail stroke. The two fish swim half a beat apart on a two-beat cycle while a smooth clock carries them round the pool under drifting caustics. Synesthesia’s independent hit and travel controls suggested separating the tail strokes from the current.
+
+### 19 · Glass Keys
+
+For piano house and melodic sets, a close view with black lacquer, gold trim and light refracting down each crystal face. Following VDMX’s audio-as-image approach, the keybed is a spectrum display. Each frequency band depresses a key and sets the length of its light column. Kick adds a low-register stroke, snare moves the black keys and a long phrase swing rolls a window reflection across the bevels. The display makes no pitch or chord estimate.
+
 ## Overnight round 1
 
 Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
@@ -126,3 +141,11 @@ Reviewed all 14 rows. Kick correlations ranged from 0.35 to 0.78. In After Hours
 Wake Print’s last 30.88 ms included 29.77 ms of camera preparation. The remaining wall time including upload was 1.12 ms. Reused interpolated mask rows and removed a full-frame copy without changing model resolution. Offline MODNet still runs synchronously. Check the new dark-gap repair at the neck and shoulders at 20 and 31 seconds.
 
 The original list was complete. Added and built three more designs from the same research. Check Atlas Moth’s wing overlap at full fold, Crown Tide’s droplets at lift-off and Sonic Loom’s gold threads for shimmer. Hand-set energy is 0.56, 0.72 and 0.51 respectively. New tests cover wing travel, bead clearance, matte scaling and the short gaps.
+
+## Overnight round 6
+
+Reviewed all 17 rows. Kick correlations were 0.35–0.78. Reframed Crown Tide, narrowed its blown highlights, gave each bead one catchlight and broke the pool rings into reflected arcs. In Wake Print, restricted the enamel edge to the silhouette transition to keep matte repairs from producing bright scratches. Check the clothing at 31 seconds and the splash at maximum throw. Left the other 15 scenes unchanged.
+
+Wake Print spent 28.01 of 29.04 ms on synchronous camera preparation. The remaining 1.03 ms included upload. Resizing now streams one row at a time at common camera sizes and the model output loses a redundant copy. Added a comparison with the reference triangle filter for both model ratios. Check preparation time separately again. Live inference remains on its worker.
+
+Extended the ranking and built Water Ballet (0.71 energy), Koi Current (0.32) and Glass Keys (0.64). Check the fountain crossings for white patches, the koi tails for clearance and the black keys for readable travel. Confirm timings and kick response on the next real-track run.

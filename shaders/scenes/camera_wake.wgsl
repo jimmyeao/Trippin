@@ -33,8 +33,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     var col = vec3f(0.009,0.012,0.022)+ink*(0.051+0.25*bank);
     col += glaze*(0.07+0.19*flute*flute)*bank;
 
-    // The matte gradient already gives the bevel's orientation. Share
-    // samples across a quad instead of fetching two more for each print.
+    // A repaired shirt can have steps in confidence inside the silhouette.
+    // Polish only the transition to paper, so those steps don't catch light.
     let pivot = vec2f(0.0,1.0);
     let bevel = vec2f(0.004/aspect(),0.005);
     for (var layer=3; layer>0; layer--) {
@@ -51,11 +51,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
             let uv = vec2f(0.5)+local*vec2f(-0.5/aspect(),0.5);
             let m = wake_mask(uv);
             let a = smoothstep(0.20,0.62,m);
-            let slope = clamp((dpdy(m)-dpdx(m))*u.res_y*0.006,-1.0,1.0);
             let shine = exp(-16.0*abs(local.y+0.38*local.x+0.29*cos(2.0*t+1.2*k)));
             let body = (dye+0.021)*(0.62+0.18*side+0.28*local.y+0.51*shine);
-            let lip = (0.46+glaze)*max(0.0,slope);
-            col *= 1.0-0.69*depth*max(0.0,-slope);
+            let lip = (0.13+0.31*glaze)*4.0*a*(1.0-a);
             col = mix(col,body*depth+lip, a);
         }
     }
