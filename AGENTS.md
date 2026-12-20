@@ -144,7 +144,8 @@ overlays.
   gimbal_rings_3d, beam_sweep, comets (the scene; the accent stays),
   dot_wave, ink_3d, light_trails, metaballs, sun_rays, synthwave
   (synthwave_3d stays), ribbons, scope and tide_lines, then breakwater ("the
-  lighthouse"), type_field, crystal_cave, now_playing and roche_choir;
+  lighthouse"), type_field, crystal_cave, now_playing, roche_choir and
+  titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one

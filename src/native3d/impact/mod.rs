@@ -1,4 +1,4 @@
-//! The ten Impact shows share instanced materials, clocks and lighting.
+//! The Impact shows share instanced materials, clocks and lighting.
 //! Meshes are built once. The two large particle fields use low-poly
 //! instances, leaving the curved meshes for the foreground subjects.
 use super::{
@@ -27,8 +27,7 @@ pub(super) enum Scene {
     Serpent,
     Cube,
     Rain,
-    Hand,
-    Gravity,
+    Gravity = 9, // Preserve the shader ID used by running builds.
 }
 impl Scene {
     pub fn show(self) -> Box<dyn Show> {
@@ -251,9 +250,7 @@ impl Show for Impact {
                 mix([1., 0.02, 0.08], warm, 0.4),
                 mix([0.01, 0.085, 0.33], cool, 0.27),
             ),
-            Scene::Reactor | Scene::Hand => {
-                (mix(AMBER, warm, 0.31), mix([0.025, 0.39, 1.], cool, 0.17))
-            }
+            Scene::Reactor => (mix(AMBER, warm, 0.31), mix([0.025, 0.39, 1.], cool, 0.17)),
             Scene::Rain => (warm, mix([0.01, 0.52, 1.], cool, 0.31)),
         };
         o.g[0] = [t, m, rx.kick, rx.bass_fast];
@@ -281,7 +278,6 @@ impl Show for Impact {
             Scene::Cathedral => s.cathedral(),
             Scene::Face => s.liquid(),
             Scene::Serpent => s.serpent(),
-            Scene::Hand => s.hand(),
             Scene::Shards => s.shards(),
             Scene::Cube => s.cube(),
             Scene::Rain => s.rain(),

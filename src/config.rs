@@ -1184,6 +1184,7 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("type_field", "night_press"),
     ("now_playing", "night_press"),
     ("crystal_cave", "crystals_3d"),
+    ("titans_hand_3d", "reactor_3d"),
 ];
 
 /// Settings saved before scenes were replaced, moved onto the scenes that

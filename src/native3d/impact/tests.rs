@@ -13,7 +13,6 @@ fn scenes_survive_cut_drop_and_clock_wrap() {
         "chrome_serpent",
         "singularity",
         "neon_downpour",
-        "titans_hand",
         "gravity_well",
     ] {
         let mut show = show::by_name(name).unwrap();

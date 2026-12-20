@@ -28,7 +28,6 @@ const CATHEDRAL=4.;
 const SERPENT=5.;
 const SINGULARITY=6.;
 const DOWNPOUR=7.;
-const HAND=8.;
 const GRAVITY=9.;
 
 const SKY=0.;
@@ -129,7 +128,7 @@ fn sky(p:vec2f)->vec3f {
         let haze=bell(1.62*length(q+vec2f(.07,.18)));
         return vec3f(.001,.003,.008)+light*haze*(.056+smoke*.071);
     }
-    if scene==HAND || scene==REACTOR {
+    if scene==REACTOR {
         let rib=abs(fract((q.x+.028*drift.x)*4.2)-.5);
         let rig=bell(rib*13.)*(.72+.22*cos(30.*q.y));
         let smokeLight=cloud(q*3.+drift)*(.17+.21*shaft);
@@ -320,7 +319,7 @@ fn plasma(p:vec3f,view:f32,tint:vec3f,solar:bool)->vec3f {
     let top=max(0.,dot(n,vec3f(-.38,.8,-.46)));
     let warm=mix(FIRE,f.g[3].rgb,.31);
     let cool=mix(ICE,f.g[4].rgb,.51);
-    let key=select(warm,cool,id==REACTOR || id==SHARD_STORM || id==HAND);
+    let key=select(warm,cool,id==REACTOR || id==SHARD_STORM);
     let bounce=key*irrad*(.26*diffuse+1.8*spec);
     if mat==GLASS {
         let rim=min(min(i.uv.x,i.uv.y),1.-i.uv.x-i.uv.y);

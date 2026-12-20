@@ -1,6 +1,6 @@
 # Impact scenes
 
-Ten native 3D shows share the instanced materials in `shaders/native3d/impact.wgsl`.
+Nine native 3D shows share the instanced materials in `shaders/native3d/impact.wgsl`.
 The Rust scene order and the material IDs in `src/native3d/impact/mod.rs` must match
 the shader constants. Geometry is built at startup for each show. Each frame
 updates the transforms, lighting, camera and eased music inputs. The four most
@@ -16,7 +16,6 @@ recent kick ages reset on a cut. Auto energy values are hand-set.
 | Chrome Serpent | The neck bends with the kick and each row of overlapping plates tilts to its own frequency. | 0.29 | 0.57 |
 | The Singularity | Each of 13 layers twists to its band. The 2,197 blocks scatter on drops and on a 32-beat cycle during steady drums. | 0.36 | 0.25 |
 | Neon Downpour | A kick launches a splash crown and widens the lamp reflections. Ripples and airborne droplets share the same impact times. | 0.29 | 0.38 |
-| Titan's Hand | The articulated fingers close around a shrinking sphere on builds and spread to release it on drops. | 0.38 | 0.54 |
 | Gravity Well | Five streams of molten droplets spiral inward while kick waves travel outward across the disk. | 0.64 | 0.40 |
 
 Timings use 480 frames per scene with the Sunset palette on an RTX 5070 Ti
@@ -31,7 +30,7 @@ passage. The M2 still needs a separate performance check.
 Run from the checkout containing the new scenes with a release build.
 
 ```powershell
-$scenes = 'leviathan_engine_3d,liquid_god_3d,reactor_3d,shard_storm_3d,infinity_cathedral_3d,chrome_serpent_3d,singularity_3d,neon_downpour_3d,titans_hand_3d,gravity_well_3d'
+$scenes = 'leviathan_engine_3d,liquid_god_3d,reactor_3d,shard_storm_3d,infinity_cathedral_3d,chrome_serpent_3d,singularity_3d,neon_downpour_3d,gravity_well_3d'
 $exe = '.\target\release\trippin.exe'
 & $exe --snap $scenes --snap-size 1920x1080 --snap-bench 480 --palette sunset --snap-at 5
 & $exe --snap $scenes --snap-size 360x640 --snap-calm 1 --snap-at 0.01,5,14 --snap-bench 0

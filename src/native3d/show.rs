@@ -294,7 +294,6 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "chrome_serpent" => Some(super::impact::Scene::Serpent.show()),
         "singularity" => Some(super::impact::Scene::Cube.show()),
         "neon_downpour" => Some(super::impact::Scene::Rain.show()),
-        "titans_hand" => Some(super::impact::Scene::Hand.show()),
         "gravity_well" => Some(super::impact::Scene::Gravity.show()),
         "flux_drive" => Some(Box::new(super::flux_drive::FluxDrive)),
         "pelagic_lace" => Some(Box::new(super::pelagic_lace::PelagicLace)),
