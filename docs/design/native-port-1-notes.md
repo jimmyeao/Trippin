@@ -405,3 +405,13 @@ Round 17 lit the entire fog bank and the inside of the cone. Warm palette spill 
 Added tests for saturation during morphs, the palette control and the narrowest inner wall. Rustfmt passed. Checked binding slots and compared summed cell path lengths with direct analytic square-shell clipping for 384 rays across the three camera positions. These were independent numerical checks. The sandbox denied access to the requested `polish_snaps` folders and the read approval failed. The diagnosis uses the supplied render descriptions and shader review.
 
 Rebuild for the embedded WGSL. Check the sunset palette with Laser colours at 1, including a side shot of a double scan, the axial view through the drifting smoke and the low shot. Look for clear gaps in the smoke, a continuous bright grazing rim, no facets or repeated rings, and no room glow at Smoke 0. Build, unit tests, Naga validation, appearance, real-track response and the 1.3 ms budget at 1080p remain unverified here.
+
+## Round 20
+
+- **Axial views only** — `laser_tunnel.rs` sends the projected rim scale in `g[25].x`, zero for the side and low cuts. Those keep Round 19's smoke, colours and path gain. The camera, aperture flare, scan, bass breathing, kick wave and formation timing are unchanged.
+- **Exposure** — `laser_tunnel.wgsl` compresses grazing paths above 6 cm with a square root. It derives the gain from the full slab so crossing a cell boundary doesn't reset it. A broad falloff follows each projected outline, leaving a dark gap between the source and the smoky rim. With Laser colours on, the red axial double now has a dimmer cyan inner scan. Its gain is 38% of the outer scan's before path length and density.
+- **Air** — Axial drift runs at 30% speed. Large banks determine where the gaps are. One soft Perlin sample adds wisps within those banks, saving one noise lookup per integration step on axis. No extra passes.
+
+Extended the saturation test and added a cut sequence covering drift, rim placement and double colours. Rustfmt passed. An independent numerical check of 495 circular double scans with uniform smoke found a trough between the two peaks across the sampled camera offsets, openings and bass levels. This checks the exposure profile only.
+
+The sandbox blocked access to `polish_snaps/tunnel3` and read approval failed. Rebuild for the embedded shader and compare frames 0, 3 and especially 4 for slow haze, an open centre and separate colours through the kick. Compare the side and low cuts to Round 19. Build, tests, shader validation, renders and the ~0.36 ms timing at 1080p remain unverified here.

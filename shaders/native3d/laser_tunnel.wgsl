@@ -42,6 +42,12 @@ fn smoke(@builtin(global_invocation_id) id: vec3u) {
     // places where it catches the scan describe a broken, smoky opening.
     let front = p.z+7.8+0.23*p.x+1.7*warp.z+1.1*sin(drift.y*0.8+0.4*p.x);
     let bank = exp(-0.32*front*front);
+    if f.g[25].x>0.0 {
+        // On axis a whole wall projects into the lens. Leave holes
+        // on the scale of the rolling banks, shared by both scans.
+        textureStore(air_out, id, vec4f(warp, mix(billow, folds, 0.27)-0.012+0.026*bank));
+        return;
+    }
     textureStore(air_out, id, vec4f(warp, mix(billow, folds, 0.36)-0.014+0.062*bank));
 }
 
@@ -50,6 +56,13 @@ fn smoke(@builtin(global_invocation_id) id: vec3u) {
 fn density(p: vec3f) -> f32 {
     let bank = textureSampleLevel(air, clamp_smp, (p-lo)/span, 0.0);
     let q = p-f.g[0].xyz;
+    if f.g[25].x>0.0 {
+        // Fine detail can feather a cloud, but can't fill a clear patch.
+        // The smoother Perlin channel keeps distant wisps from sparkling.
+        let cloud = smoothstep(0.456, 0.570, bank.w);
+        let wisp = sample_air((q+bank.xyz*0.34)*0.57+vec3f(0.23, 0.47, 0.03)).b;
+        return cloud*(0.48+0.54*smoothstep(0.34, 0.66, wisp));
+    }
     let w = q+bank.xyz*0.66;
     let curl = sample_air(w*0.69+vec3f(0.23, 0.47, 0.03));
     let grain = sample_air((w.yzx+bank.zxy*0.13)*3.1+0.7);
@@ -155,6 +168,23 @@ fn crest(z: f32, centres: vec4f, strength: vec4f) -> f32 {
     return dot(strength, exp(-x*x));
 }
 
+fn axial_gain(z: f32, eye_z: f32, rate: f32, inner: bool) -> f32 {
+    // The length through the two parallel walls is 2*skin/rate.
+    // Above 6 cm let it grow as sqrt(length). Use the unsplit slab
+    // for this gain so crossing a cell boundary doesn't reset the knee.
+    let grazing = sqrt(min(1.0, max(rate, 0.012)*0.06/(2.0*skin)));
+
+    // Measure projected radius in units of this shell's own outline.
+    // The same broad bank follows a turning square, its nested copy
+    // and the moving bulge without tracing a line around any of them.
+    let r = z/max((eye_z-z)*f.g[25].x, 0.1);
+    // Leave a trough between the two colours as the second scan fades in.
+    let rise = mix(0.43, 0.79, f.g[2].x);
+    let rim = smoothstep(rise, 1.03, r)*(1.0-smoothstep(1.03, select(1.90, 1.30, inner), r));
+    let apex = 1.0-smoothstep(0.45, 2.2, z);
+    return grazing*select(1.0, 0.38, inner)*(0.012+1.55*rim+0.21*apex);
+}
+
 @fragment fn fs_sheet(i: Cell) -> @location(0) vec4f {
     let eye = (f.cam.xyz-f.g[3].xyz)*flip;
     let ray = i.entry-eye;
@@ -195,7 +225,10 @@ fn crest(z: f32, centres: vec4f, strength: vec4f) -> f32 {
     let source = f.g[23u+i.layer].rgb;
     let power = f.g[2].y*select(1.0,f.g[2].x,i.layer==1u);
     let falloff = 40.0/(1.0+0.62*length(mid));
-    let energy = scatter*dt*falloff*f.g[0].w*power*end*lens*band*(1.0+1.45*kick);
+    var energy = scatter*dt*falloff*f.g[0].w*power*end*lens*band*(1.0+1.45*kick);
+    if f.g[25].x>0.0 {
+        energy *= axial_gain(mid.z, eye.z, abs(dot(i.plane.xyz,rd)), i.layer==1u);
+    }
     let clip = 0.24*smoothstep(3.5,9.0,energy);
     return vec4f(ACES_MATCH*energy*mix(source,vec3f(1.0),clip), 0.0);
 }
