@@ -54,7 +54,9 @@ fn fracture(grid:vec2f) -> vec2f {
         let edge = row-2u*steps;
         let end = f32(edge&1u);
         local = select(vec2f(end,s),vec2f(s,end),edge>=2u);
-        depth = select(1.-side,side,edge==1u || edge==2u);
+        // Walk left and top from the outer glaze towards the cavity.
+        // The other two strips run in reverse so all four face out.
+        depth = select(side,1.-side,edge==1u || edge==2u);
     }
     let uv = fracture(cell+local);
     let rad = radius(uv.y)-depth*0.084;
@@ -96,7 +98,16 @@ fn fracture(grid:vec2f) -> vec2f {
     let edge = min(i.uv.zw,1.-i.uv.zw);
     let margin = min(edge.x,edge.y);
     let v = normalize(f.cam.xyz-i.p);
-    let n = normalize(i.n);
+    // Reconstruct a tangent across each cut. Vary the glaze normal over
+    // the last few millimetres so a narrow reflection follows the lip.
+    let dx = dpdx(i.p);
+    let dy = dpdy(i.p);
+    let face = normalize(cross(dy,dx));
+    let outward = normalize(i.n);
+    let across = dpdx(margin)*cross(dy,outward)+dpdy(margin)*cross(outward,dx);
+    let tangent = across*inverseSqrt(max(dot(across,across),1e-20));
+    let bevel = 1.-smoothstep(0.,0.034,margin);
+    let n = normalize(outward+0.51*bevel*tangent);
     let light = normalize(vec3f(-0.76+0.18*sin(t),0.83,-0.57));
     let nl = max(0.,dot(n,light));
     let fres = pow(1.-clamp(dot(n,v),0.,1.),4.);
@@ -104,7 +115,7 @@ fn fracture(grid:vec2f) -> vec2f {
     let refl = reflect(-v,n);
     let key = bell((refl.x+0.53)*8.)*bell((refl.y-0.49)*3.6);
     let strip = bell((refl.x-0.69)*21.)*bell((refl.y-0.17)*1.65);
-    let sheen = (key+0.57*strip+0.47*bell(12.*(refl.y-0.86)))*smoothstep(-0.37,0.17,-refl.z);
+    let sheen = (key+0.57*strip+0.34*bell(16.*(refl.y-0.86)))*smoothstep(-0.37,0.17,-refl.z);
     // Overlapping scallops under cobalt glaze, with gold wheel lines.
     let uv = vec2f(24.*a/TAU,h*18.);
     let wave = vec2f(fract(uv.x+0.5*floor(uv.y))-0.5,fract(uv.y));
@@ -117,17 +128,26 @@ fn fracture(grid:vec2f) -> vec2f {
     let gild = bell(364.*(h-0.144))+bell(311.*(h-0.67))+bell(485.*(h-0.69))
         +bell(172.*(h-0.978))+bell(171.*(h-0.027));
     let aa = max(0.001,0.52*fwidth(margin));
-    let seam = 1.-smoothstep(0.008-aa,0.008+aa,margin);
-    var col = china*(0.081+0.87*nl)*(0.67+0.33*lines);
+    let seam = 1.-smoothstep(0.013-aa,0.013+aa,margin);
+    var col = china*(0.081+0.87*nl)*(0.67+0.33*lines)*(1.-0.48*bevel);
     col += vec3f(0.5,0.89,1.)*(0.18*fres+0.82*sheen)+0.13*dye*max(0.,n.x);
-    let gold = GOLD*(0.14+0.74*nl+1.37*sheen+0.46*lines);
+    let gold = GOLD*(0.12+0.74*nl+1.37*sheen+0.38*lines+0.4*fres);
     col = mix(col,gold,clamp(gild+seam,0.,1.));
     let glow = dye*(0.22+1.24*bell(4.*(h-0.42)))+0.14*GOLD;
     let cavity = 0.07+0.74*bell(0.85*length(i.p.xy));
     col = mix(col,glow*cavity*(0.72+0.28*lines),i.info.x);
     if i.info.y>0.5 {
-        col = mix(GOLD*(0.41+0.76*i.info.z),glow*0.53,i.info.x)
-            *(0.49+0.65*lines)+GOLD*bell(12.*(i.info.x-0.18));
+        // The exposed gold sidewalls pick up the key on their outer
+        // lip and palette light from the cavity along the inner edge.
+        let wall = face*sign(dot(v,face));
+        let depth = i.info.x;
+        let diffuse = max(0.,dot(light,wall));
+        let glint = pow(max(0.,dot(normalize(v+light),wall)),18.);
+        let lip = bell(10.*(depth-0.15));
+        let metal = GOLD*(0.12+0.87*diffuse+0.32*i.info.z)*(0.72+0.28*lines);
+        let occlusion = 1.-0.62*smoothstep(0.08,0.86,depth);
+        col = mix(metal*occlusion,glow*0.43,depth*depth)
+            +GOLD*(0.37+0.65*diffuse)*lip+0.82*glint*occlusion;
     }
     return vec4f(col,1.);
 }

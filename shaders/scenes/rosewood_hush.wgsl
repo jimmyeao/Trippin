@@ -66,11 +66,16 @@ fn rh_frets(p:vec2f,wood:vec3f,t:f32,aa:f32) -> vec3f {
 fn rh_bridge(p:vec2f,wood:vec3f,t:f32,aa:f32) -> vec3f {
     let v = abs(p.y);
     let wing = rh_box(vec2f(p.x-1.36,p.y),vec2f(0.221+0.089*rh_bell(v*2.),0.816),0.073);
-    let saddle = rh_box(vec2f(p.x-1.224-0.056*p.y,p.y),vec2f(0.035,0.49),0.023);
+    let ridge = p.x-1.224-0.056*p.y;
+    let saddle = rh_box(vec2f(ridge,p.y),vec2f(0.035,0.49),0.023);
     let grain = tnoise(vec3f(p.y*0.53,p.x*3.61,0.33));
     let ebony = vec3f(0.034,0.016,0.014)*(0.39+grain.r);
     var block = ebony+RH_SILVER*0.13*rh_bell(58.*(wing+0.022))*(1.+0.82*sin(9.*p.y+t));
-    block = mix(block,RH_GOLD*0.52+0.43*RH_SILVER,rh_mask(saddle,aa));
+    // The saddle has a rounded crown and sits in a narrow milled groove.
+    let bone = (RH_GOLD*0.52+0.43*RH_SILVER)*(0.41+0.49*rh_bell(39.*(ridge+0.008))
+        +0.26*rh_bell(185.*(ridge+0.016))+0.11*grain.g);
+    block *= 1.-0.86*rh_mask(saddle-0.012,0.008);
+    block = mix(block,bone,rh_mask(saddle,aa));
     return mix(wood*(1.-0.89*rh_mask(wing-0.046,0.065)),block,rh_mask(wing,aa));
 }
 
@@ -109,11 +114,14 @@ fn rh_level(j:f32) -> f32 {
     let fretPos = p-0.039*tilt;
     let neck = rh_box(fretPos+vec2f(1.67,0.),vec2f(1.2,0.483+0.032*(fretPos.x+0.47)),0.034);
     col = mix(col*(1.-0.85*rh_mask(neck-0.032,0.041)),rh_frets(fretPos,wood,t,aa),rh_mask(neck,aa));
-    col = rh_bridge(p,col,t,aa);
+    let bridgePos = p-0.052*tilt;
+    col = rh_bridge(bridgePos,col,t,aa);
 
     // Independent transverse modes share a fixed termination on the
     // bone saddle. At each span draw the contact shadow first.
-    let s = p-0.088*tilt;
+    // The strings rise above the bridge at the saddle and return to
+    // the level of the pin heads behind it, even at an oblique view.
+    let s = bridgePos-0.036*tilt*(1.-smoothstep(1.26,1.45,bridgePos.x));
     for (var idx=0;idx<6;idx++) {
         let j = f32(idx);
         let y = (j-2.5)*0.156;
@@ -127,7 +135,9 @@ fn rh_level(j:f32) -> f32 {
         let off = smoothstep(0.,0.11,along)*envelope*tanh(amp*mode/0.054);
         let d = s.y-y-off+0.011*y*max(0.,along);
         let radius = 0.0194-0.00242*j;
-        let shadow = rh_bell((d-0.048)/(radius+0.013))*(0.36+0.56*smoothstep(0.56,0.75,r));
+        let gap = smoothstep(0.013,0.172,abs(along));
+        let shadow = rh_bell((d-0.046*gap)/(radius+0.003+0.011*gap))
+            *(0.36+0.56*smoothstep(0.56,0.75,r));
         let end = rh_mask(s.x-1.462,aa);
         col *= 1.-shadow*end;
         let normal = clamp(d/radius,-1.,1.);
@@ -141,10 +151,12 @@ fn rh_level(j:f32) -> f32 {
         let glint = wire*(0.088+0.33*(1.-normal*normal)+card*(0.85+2.*shine))
             +palette(0.15+0.14*j)*rh_bell((normal-0.69)/width)*0.2/width;
         col = mix(col,glint,end*rh_mask(abs(d)-radius,aa));
-        let pin = s-vec2f(1.459,y);
+        let pin = bridgePos-vec2f(1.459,y);
         let dist = length(pin);
-        let cap = RH_BLACK+RH_SILVER*(0.42*rh_bell(93.*length(pin+0.026))+0.19*rh_bell(182.*(dist-0.039)))
-            +RH_GOLD*rh_mask(dist-0.016,aa);
+        let highlight = length(pin+vec2f(0.022+0.009*sin(t),0.028));
+        let stud = RH_GOLD*(0.32+0.84*rh_bell(75.*(pin.x+0.006)));
+        let cap = RH_BLACK+RH_SILVER*(0.89*rh_bell(109.*highlight)+0.18*rh_bell(215.*(dist-0.047)))
+            +stud*rh_mask(dist-0.016,aa);
         col = mix(col,cap,rh_mask(dist-0.059,aa));
     }
     return vec4f(col*(0.27+0.73*rh_bell(0.67*length(view))),1.);

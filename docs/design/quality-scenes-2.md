@@ -1,5 +1,26 @@
 # Quality scenes, second set
 
+## Summary
+
+All ten scenes are built and ready to try. **Start with Gloaming Gill**, my pick for a full-screen stream. The cap makes a clear silhouette at a distance, and up close the light travels between individual folds. **Nacre Vow** gives the clearest hit. Start it in a breakdown and watch the gold seams open as the kick returns. For a vertical clip, try **Amber Draw**. The main drop fills the frame and you can follow the trapped bubbles through the glassy surface.
+
+| Scene ID | What to watch and how it reacts | 1080p ms/frame | Kick r |
+| --- | --- | ---: | ---: |
+| `gloaming_gill_3d` | A luminous mushroom spreads on the kick. Different frequencies lift separate folds as a ripple runs round the cap. | 0.19 | 0.54 |
+| `nacre_vow_3d` | A turning porcelain vase separates into 77 pieces. Kick and bass open the bowl as a wave of twists moves around it. | 0.17 | 0.65 |
+| `amber_draw` | The kick stretches the centre drop of honey. Three bands pull the smaller drops while the threads sway. | 0.31 | 0.64 |
+| `borrowed_noon` | Bass hollows the upper sand bed and raises the heap below. Mids bend the stream between them. | 0.22 | 0.53 |
+| `malachite_coil_3d` | A wave rolls along a scaled body. Each kick deepens the bend and lifts the enamel scales. | 0.18 | 0.48 |
+| `mercury_cadence` | Five polished weights trade a swing over eight beats. Kicks widen the arc and turn the coloured bands in opposite directions. | 0.33 | 0.41 |
+| `opal_narrows` | A slice of agate rocks in the light. Kick and bass open its quartz pocket as glints travel across the crystals. | 0.20 | 0.64 |
+| `oxide_waltz` | Tape runs between brushed metal reels. Kicks swing the guides while the needles follow different bands. | 0.33 | 0.42 |
+| `rosewood_hush` | Six guitar strings vibrate above an abalone rosette. Each follows a different band and the kick deepens the pluck. | 0.33 | 0.53 |
+| `vermilion_lock` | A copper zip slides on kick and bass. Mids spread the teeth to reveal moving silk underneath. | 0.24 | 0.57 |
+
+All ten met the 1.3 ms budget on the RTX 5070 Ti and cleared 0.40 kick correlation on the test excerpt. The table uses the final local measurements described in Round 6. Each scene has an original title, tags, a catalogue description and a measured energy rating.
+
+**Still to verify** — M2 frame times and live playback with the owner's sets. Mercury Cadence and Oxide Waltz were closest to the kick target. Give each at least eight beats on a track with softer drums. The final local run also leaves seven localhost tests for the automatic check.
+
 ## Round 1
 
 Two of ten scenes are ready for review. Start with **Malachite Coil** on a steady kick to see the scales rise in sequence. Switch to **Opal Narrows** on a breakdown and watch the crystal pocket contract while the polish keeps catching light.
@@ -105,3 +126,29 @@ All ten scenes are ready for review. Try **Nacre Vow** first where a quiet secti
 - Both additions use fixed shader array indices and have tags and catalogue entries. The isolated built-in energy pass rated Nacre Vow 0.43 and Rosewood Hush 0.47.
 - Inspected the four changed scenes in portrait and at 9, 20 and 31 seconds on the sunset track run. Also checked both new scenes in calm mode. Cost uses 120 frames at 1920×1080 on the RTX 5070 Ti. Kick correlation uses the Round 1 excerpt. M2 performance remains unmeasured.
 - Release build and shader validation passed. Local tests passed 375 with three ignored. Seven localhost tests were filtered out in the sandbox and remain for the automatic run.
+
+## Round 6
+
+Final review of the ten existing additions. No new scenes this round.
+
+| Scene | Review and changes | Status |
+| --- | --- | --- |
+| `nacre_vow_3d` | Inward-facing sidewalls left thin outlines where the shards separated. Reversed the winding on all four edges. Rounded the glaze highlights and shaded the cut faces from bright gold lips into the darker cavity. Kick r rose from 0.60 to 0.65 at 0.17 ms. | Fixed and remeasured |
+| `rosewood_hush` | The strings cast detached shadows across the saddle. Tapered the shadows at contact, aligned the strings with the pin heads as the view shifts, and added a rounded bone saddle with a recessed seat. Held 0.53 kick r at 0.33 ms. | Fixed and remeasured |
+| `amber_draw` | The central drop stays in frame at full extension and the smaller threads remain separate. | Reviewed, unchanged |
+| `borrowed_noon` | The stream meets the shifting sand crest and the glass stays visible against both background colours. | Reviewed, unchanged |
+| `gloaming_gill_3d` | The rim stays clear of the lens. The darker grooves preserve detail through the warm highlights. | Reviewed, unchanged |
+| `malachite_coil_3d` | The bend fills the width as intended. The scale pattern remains readable through each turn. | Reviewed, unchanged |
+| `mercury_cadence` | All three standard stills caught the right end up. Extra frames show the left weight raised at 10.5 s and the weights meeting again at 11.5 s. | Swing verified, unchanged |
+| `opal_narrows` | The dark quartz pocket holds its depth as the lit rim tilts. | Reviewed, unchanged |
+| `oxide_waltz` | Both reels, the tension arms and the needle scales stay readable through the camera move. | Reviewed, unchanged |
+| `vermilion_lock` | The teeth line up behind the slider and the silk folds remain distinct inside the opening. | Reviewed, unchanged |
+
+The extra `laser_tunnel_3d` row is an existing comparison scene. Its blue square is the darkest sample, with smoke still visible around it. It was left unchanged and is excluded from the ten.
+
+### Final checks
+
+- Rendered all ten with the sunset palette at 9, 20 and 31 seconds. Checked the two fixes in landscape and portrait, including portrait cut-in. Audited all ten titles, catalogue entries, tags, energy ratings and shader indexing. The new shaders use constant array indices.
+- Repeated the built-in energy pass on an isolated copy. Nacre Vow moved from 0.43 to 0.47 and Rosewood Hush stayed at 0.47. Only Nacre Vow's rating changed in the catalogue.
+- Measured 120 frames per scene at 1920×1080 on an RTX 5070 Ti using Vulkan. Kick r measures how closely frame changes follow kicks over 12 seconds at 320×180, starting 90 seconds into the Niels Van Gogh vs Thomas Gold remix of *Silence*.
+- The incoming Round 5 build passed shader validation and 382 tests with three ignored. After the fixes the release build and all shaders passed locally. The sandbox run passed 375 tests with three ignored and seven localhost tests filtered out.
