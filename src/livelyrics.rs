@@ -52,7 +52,14 @@ impl LiveLyricsMode {
 pub static STATUS: Mutex<String> = Mutex::new(String::new());
 
 fn set_status(s: impl Into<String>) {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = s.into();
+    let s = s.into();
+    let mut st = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    // TRIPPIN_LYRICS_DEBUG=1 logs every change (the M2 saw no lyrics and
+    // couldn't tell a missing lookup from a placement that never landed).
+    if *st != s && std::env::var_os("TRIPPIN_LYRICS_DEBUG").is_some() {
+        eprintln!("live lyrics: {s}");
+    }
+    *st = s;
 }
 
 /// A line to put up now, for `secs` seconds.
