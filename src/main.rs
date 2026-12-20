@@ -641,7 +641,7 @@ fn apply_playhead(
 /// in a hot section a hot one. Random order only — an ordered playlist is
 /// a curated sequence, and a queued "play next" is the operator's call.
 fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio::Features, s: &Settings) {
-    if s.mode != Mode::Auto || !s.random_order || usable.len() < 2 || dir.next_queued {
+    if s.mode != Mode::Auto || usable.len() < 2 || dir.next_queued {
         return;
     }
     // Mid-moods get no opinion — any pick is honest.
@@ -670,6 +670,19 @@ fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio
     // Keep the queued pick only if it already fits: near the target energy
     // AND in the pool (a low-energy main-pool scene isn't a Style's calm pick).
     if dir.next.is_some_and(|n| close(n) && pool.contains(&n)) {
+        return;
+    }
+    // In order (Random off): the next scene down the list that fits, so
+    // the order stays but a breakdown still gets a calm scene (it used to
+    // ignore the mood entirely; owner: "just cycles through in order").
+    if !s.random_order {
+        let at = usable.iter().position(|&n| n == dir.scene).map_or(0, |i| i + 1);
+        if let Some(n) = (0..usable.len())
+            .map(|k| usable[(at + k) % usable.len()])
+            .find(|&n| n != dir.scene && pool.contains(&n) && close(n))
+        {
+            dir.next = Some(n);
+        }
         return;
     }
     // Pick among every scene that fits the mood and hasn't played lately;

@@ -47,8 +47,9 @@ in `update_events`), and the vocal-break proxy (bass thin, mids hot, 5
 beats). Event cuts share a gap (1 bar in-scene + 4 beats since the last
 cut), ride `cut_on_drops`, and stay off in Static and Manual. The queued
 next scene is refit to the mood every frame (`repick_for_mood` in main.rs:
-calm picks low-energy scenes, hot picks high-energy; random order only, and
-never an operator's "play next"). Unrated scenes (`SceneMeta::rated` false:
+calm picks low-energy scenes, hot picks high-energy; in order (Random off,
+the R key) it takes the next scene down the list that fits; never an
+operator's "play next"). Unrated scenes (`SceneMeta::rated` false:
 every `unity_*` show, which `--snap-energy` can't measure) fit any mood,
 weighted by the share of rated scenes that fit: at the 0.5 default they
 never played, and counted as always fitting they took 43% of cuts.
