@@ -2043,11 +2043,11 @@ fn render_loop(
         // The dancer as you (Dancer page): slot 0 dances the camera's
         // person cut-out instead of a routine; no canon companions.
         let dancer_cam = cam_live && s.dancer_camera && !camera_scene;
+        let repair = camera::needs_cutout(r.scene_name(dir.scene));
+        camera::WANT_REPAIR.store(repair, Ordering::Relaxed);
         camera::WANT_CUTOUT.store(
             !s.camera.is_empty()
-                && ((cam_layer && s.camera_key == config::CamKey::Person)
-                    || dancer_cam
-                    || (camera_scene && camera::needs_cutout(r.scene_name(dir.scene)))),
+                && ((cam_layer && s.camera_key == config::CamKey::Person) || dancer_cam || repair),
             Ordering::Relaxed,
         );
         camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);

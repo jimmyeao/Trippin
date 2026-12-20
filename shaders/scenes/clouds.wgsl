@@ -1,106 +1,90 @@
-// @heavy — raymarched; only in rotation when the GPU tier allows.
-// Realistic cloud flight: skimming over a sea of volumetric clouds at sunset.
-// Density is 3D noise shaped into a layer; each sample is lit by marching a
-// short way toward the sun, so tops glow warm and undersides fall into shade.
-// Forward motion follows the tempo clock; the music warms the light a little.
+// @heavy
+// @title Clouds
+// Flight above a broken cloud deck at sunset. Bass parts the near banks
+// and each kick pushes a roll through the mist. The sun stays steady.
 
-fn hash3(p: vec3<f32>) -> f32 {
-    let i = vec3<i32>(floor(p));
-    return f32(pcg(u32(i.x) + pcg(u32(i.y) + pcg(u32(i.z))))) / 4294967295.0;
+// The volume's blue channel is centred on .5, red on .22. Red has a
+// long upper tail which gives the high turrets above the main layer.
+fn cloud_bank(q: vec3<f32>, h: f32) -> f32 {
+    let n = tnoise(q);
+    let mass = 1.6 * (n.b - 0.49) + 0.95 * (n.r - 0.21) + 0.48 * (n.g - 0.43);
+    let dome = h - 0.39;
+    return mass + 0.07 - 1.7 * dome * dome;
 }
 
-fn noise3(p: vec3<f32>) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let w = f * f * (3.0 - 2.0 * f);
-    let a = mix(mix(hash3(i), hash3(i + vec3<f32>(1.0, 0.0, 0.0)), w.x),
-                mix(hash3(i + vec3<f32>(0.0, 1.0, 0.0)), hash3(i + vec3<f32>(1.0, 1.0, 0.0)), w.x), w.y);
-    let b = mix(mix(hash3(i + vec3<f32>(0.0, 0.0, 1.0)), hash3(i + vec3<f32>(1.0, 0.0, 1.0)), w.x),
-                mix(hash3(i + vec3<f32>(0.0, 1.0, 1.0)), hash3(i + vec3<f32>(1.0, 1.0, 1.0)), w.x), w.y);
-    return mix(a, b, w.z);
-}
-
-fn fbm3(p_in: vec3<f32>, octaves: i32) -> f32 {
-    var p = p_in;
-    var v = 0.0;
-    var a = 0.5;
-    for (var i = 0; i < octaves; i++) {
-        v += a * noise3(p);
-        p = p * 2.03 + vec3<f32>(1.7, 9.2, 3.1);
-        a *= 0.5;
-    }
-    return v;
-}
-
-const BOTTOM: f32 = -1.6;
-const TOP: f32 = -0.2;
-
-fn density(p: vec3<f32>, octaves: i32) -> f32 {
-    let h = (p.y - BOTTOM) / (TOP - BOTTOM);
-    let shape = smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.55, h);
-    let n = fbm3(p * vec3<f32>(0.45, 0.75, 0.45) + vec3<f32>(u.time * 0.02, 0.0, 0.0), octaves);
-    // Firm edges with gaps between the clouds; tops rounder than bases.
-    // Shape: the cloud deck thickens and billows as the bass builds.
-    return clamp((n - 0.53 + 0.1 * u.pres4.x + 0.12 * (1.0 - h)) * 7.0 * shape, 0.0, 1.0);
-}
-
-fn sky(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
-    let y = max(dir.y, 0.0);
-    var c = mix(vec3<f32>(1.0, 0.45, 0.2), vec3<f32>(0.08, 0.14, 0.38), pow(y, 0.35));
-    let s = max(dot(dir, sun), 0.0);
-    c += vec3<f32>(1.0, 0.55, 0.25) * pow(s, 8.0) * 0.4 + vec3<f32>(1.0, 0.9, 0.7) * pow(s, 600.0) * 5.0;
-    return c;
+fn cloud_sky(rd: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
+    let alt = max(rd.y, 0.0);
+    let horizon = vec3<f32>(1.04, 0.45, 0.17);
+    let rose = mix(horizon, vec3<f32>(0.51, 0.22, 0.32), smoothstep(0.0, 0.18, alt));
+    let sky = mix(rose, vec3<f32>(0.048, 0.092, 0.27), smoothstep(0.05, 0.61, alt));
+    let s = clamp(dot(rd, sun), 0.0, 1.0);
+    return sky + vec3<f32>(1.0, 0.53, 0.23) * (0.43 * pow(s, 9.0) + 1.4 * pow(s, 145.0))
+               + vec3<f32>(6.0, 4.9, 3.4) * pow(s, 810.0);
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    let sun = normalize(vec3<f32>(0.25, 0.1, 1.0));
-    let ro = vec3<f32>(sin(u.clock4.x * 0.02) * 2.5, 0.8, u.clock4.x * 1.2);
-    // Yaw, not roll: banking tilted the cloud deck's horizon line.
-    // Direction: banking turns that swing each way.
-    let yaw = sin(u.clock4.x * 0.03) * 0.25;
-    let dxz = rot(yaw) * vec2<f32>(p.x, 1.5);
-    let rd = normalize(vec3<f32>(dxz.x, -p.y - 0.18 + sin(u.time * 0.06) * 0.015, dxz.y));
-
-    var col = sky(rd, sun);
-    // Only rays heading down into the cloud layer need marching.
-    if rd.y < -0.01 {
-        let t0 = (TOP - ro.y) / rd.y;
-        let t1 = min((BOTTOM - ro.y) / rd.y, t0 + 30.0);
-        let steps = 40;
-        let dt = (t1 - t0) / f32(steps);
-        var trans = 1.0;
-        var light = vec3<f32>(0.0);
-        let warm = vec3<f32>(1.25, 0.72, 0.4) * (1.0 + 0.25 * u.intensity);
-        let shade = vec3<f32>(0.1, 0.09, 0.18);
-        // Jitter the start to hide banding.
-        var t = t0 + dt * hash21(in.uv * vec2<f32>(u.res_x, u.res_y));
-        for (var i = 0; i < steps; i++) {
-            let pos = ro + rd * t;
-            let d = density(pos, 5);
-            if d > 0.01 {
-                // How much cloud lies between here and the sun.
-                let towards = density(pos + sun * 0.35, 3) + density(pos + sun * 0.8, 2);
-                let lit = exp(-towards * 2.6);
-                let height = clamp((pos.y - BOTTOM) / (TOP - BOTTOM), 0.0, 1.0);
-                // Sun on the lit sides, blue sky light on the tops, dark bases.
-                let c = mix(shade, warm, lit) * (0.45 + 0.55 * height) + vec3<f32>(0.08, 0.1, 0.18) * height;
-                let a = 1.0 - exp(-d * dt * 2.2);
-                light += trans * a * c;
-                trans *= 1.0 - a;
-                if trans < 0.02 {
-                    break;
-                }
-            }
-            t += dt;
-        }
-        // Distant cloud fades into the horizon haze.
-        let haze = smoothstep(14.0, 40.0, t0);
-        // Through the gaps: the dim world far below, not more sky.
-        let below = vec3<f32>(0.06, 0.06, 0.12);
-        col = mix(light + below * trans, sky(vec3<f32>(rd.x, 0.0, rd.z), sun), haze);
+    let clock = u.clock4.x;
+    let sun = normalize(vec3<f32>(0.25, 0.104, 1.0));
+    let ro = vec3<f32>(2.3 * sin(clock * 0.022), 0.85, clock * 0.58);
+    // Turn about world up so the horizon cannot roll.
+    let dxz = rot(0.235 * sin(clock * 0.031)) * vec2<f32>(p.x, 1.5);
+    let rd = normalize(vec3<f32>(dxz.x, -p.y - 0.18 + 0.015 * sin(u.time * 0.06), dxz.y));
+    let sky = cloud_sky(rd, sun);
+    let top = -0.15;
+    let bottom = -1.85;
+    let enter = (ro.y - top) / max(-rd.y, 0.001);
+    if enter >= 36.0 {
+        return vec4<f32>(sky, 1.0);
     }
-    col = pow(col, vec3<f32>(1.3)) * 0.95;
-    return vec4<f32>(col, 1.0);
+
+    // The integration domain is just the cloud slab. Keep enough steps
+    // for slant views, shade only occupied samples and stop at opacity.
+    let span = min((top - bottom) / -rd.y, 24.0);
+    let stride = span / 26.0;
+    let scale = vec3<f32>(0.098, 0.167, 0.083);
+    let drift = vec3<f32>(u.time * 0.0038, 0.0, 0.0);
+    let sunlight = vec3<f32>(1.55, 0.81, 0.39) * (0.8 + 0.63 * pow(max(dot(rd, sun), 0.0), 7.0));
+    let jitter = (bluen(in.pos.xy) - 0.5) * 0.55;
+    let breeze = 0.48 * rx_bass() + 0.78 * rx_kick();
+    var light = vec3<f32>(0.0);
+    var trans = 1.0;
+    for (var i = 0; i < 26; i++) {
+        let t = enter + (f32(i) + 0.5 + jitter) * stride;
+        let pos = ro + rd * t;
+        let h = (pos.y - bottom) / (top - bottom);
+        let near = 1.0 - smoothstep(3.0, 14.0, t);
+        // Pull the banks apart in the slipstream and lift their scalloped
+        // sides. Displace the density coordinates, never the exposure.
+        let x = pos.x - ro.x + 0.57 * sin(pos.z * 0.86);
+        let push = near * breeze * x / sqrt(0.7 + x * x);
+        let wind = vec3<f32>(-0.92 * push, 0.35 * near * breeze - 0.73 * abs(push), 0.16 * push);
+        let q = (pos + wind) * scale + drift;
+        let mass = cloud_bank(q, h);
+        if mass < -0.075 {
+            continue;
+        }
+        let detail = tnoise(q * 3.75 + vec3<f32>(0.0, u.time * 0.006, 0.2));
+        // Limit outward growth to the margin in the empty-space test.
+        let erosion = near * min(0.02, 0.33 * (detail.b - 0.52) + 0.21 * (detail.a - 0.53));
+        let d = smoothstep(-0.055, 0.21, mass + erosion) *
+            smoothstep(0.0, 0.21, h) * (1.0 - smoothstep(0.83, 1.0, h));
+        if d > 0.002 {
+            // Two coarse optical depth probes give short self-shadow and
+            // long shadows from a neighbouring bank without a second march.
+            let close = cloud_bank(q + sun * scale * 0.31, h + 0.019);
+            let far_mass = cloud_bank(q + sun * scale * 1.06, h + 0.065);
+            let sunlit = exp(-5.8 * max(close, 0.0) - 3.1 * max(far_mass, 0.0));
+            let bounce = mix(vec3<f32>(0.036, 0.04, 0.10), vec3<f32>(0.31, 0.37, 0.58), h * h);
+            let c = bounce + sunlight * sunlit * (0.35 + 0.73 * h);
+            let a = 1.0 - exp(-d * stride * 3.25);
+            light += c * (trans * a);
+            trans *= 1.0 - a;
+            if trans < 0.014 { break; }
+        }
+    }
+    let deck = light + vec3<f32>(0.035, 0.052, 0.119) * trans;
+    let col = mix(deck, sky, smoothstep(6.0, 36.0, enter));
+    return vec4<f32>(finite(col), 1.0);
 }

@@ -34,7 +34,9 @@ pub fn refused() -> bool {
 /// you): the camera thread runs the segmentation model and puts the mask in
 /// each frame's alpha (segment.rs). Set by the render loop each frame.
 pub static WANT_CUTOUT: AtomicBool = AtomicBool::new(false);
-/// Repair dark clothing only for the scene that repeats the silhouette.
+/// Silhouette scenes share matte repair. A keyed layer still uses the original mask.
+pub static WANT_REPAIR: AtomicBool = AtomicBool::new(false);
+/// Only Wake Print can skip the mip chain. Particles carries flow in mip 3.
 pub static WANT_WAKE: AtomicBool = AtomicBool::new(false);
 
 /// The cameras found by the last `refresh_names` (human names).
@@ -437,9 +439,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wake_uses_the_matte_without_requesting_optical_flow() {
-        assert!(needs_cutout("camera_wake"));
-        assert!(!needs_flow("camera_wake"));
+    fn silhouette_scenes_share_a_cutout_but_only_particles_needs_flow() {
+        for scene in ["camera_wake", "camera_flame", "camera_particles"] {
+            assert!(needs_cutout(scene));
+            assert_eq!(needs_flow(scene), scene == "camera_particles");
+        }
+        assert!(!needs_cutout("camera_outline"));
     }
 
     /// Any camera size fills the video texture exactly (cropped, not

@@ -1,8 +1,27 @@
 # Effects review
 
+## Fix run
+
+**Round 1** covers priorities 1–3. Done means implemented for review. The first post-change renders, validation and timings are pending. The review and measurements below are the original baseline. All removal candidates, including Highlands, are out of scope.
+
+| # | Scenes | Status | Changes |
+|---:|---|---|---|
+| 1 | Camera Flame, Particles, Outline | done | Flame and Particles now share Wake Print’s dark-shirt repair in snaps and live processing. Flame burns along the repaired silhouette. Particles keeps optical flow, tightens the core and sends coloured outer strands off on kicks. Outline uses continuous hues and limits trail buildup. |
+| 2 | LED Wall, VU | done | Both fill from the bottom. Domed LEDs follow the eased spectrum with a moving kick crest. VU has recessed banks, falling peaks and a single dark corner texel for peak memory. Removed the edge flash. |
+| 3 | Clouds, Dunes | done | Both keep heavy gating and a level sunset. Clouds uses the baked volume, skips empty space and parts the foreground mist. Dunes intersects coarse ridges first and adds cross-light, moving sand and crest spray at the hit. |
+| 4 | Chrome Helix, Chains, Gallery Cube, Bass Core | not started | — |
+| 5 | Laser Cavern, Fan, Show, Lasers 3D | not started | — |
+| 6 | Fluid 3D, Chladni, Particle Fountain | not started | — |
+| 7 | Neon Portals, Prism Field, Lattice, Neon Coaster | not started | — |
+| 8 | Drone trio, Particle Iso, Morph | not started | — |
+| 9 | Decks, CDJ, Groovebox | not started | — |
+| 10 | Robot Band, Warehouse Haze, Stage Rig | not started | — |
+
+**First checks.** Compare the stand-in’s torso at 20 s and Outline’s backlights at 9 s. Watch a rising tone and its decay in VU. Check that the sunset stays still on kicks, that cloud gaps and wind ripples move, and that both flights meet 1.3 ms at 1080p. Report camera prep separately from rendering.
+
 ## Summary
 
-**281 scenes reviewed across 12 sheets, 843 frames.** My recommendation is to leave 76 alone, polish 106, rework 68 and put 31 to the owner for possible removal. This is a review only. No scene, pack, setting or rotation has changed.
+**281 scenes reviewed across 12 sheets, 843 frames.** The initial recommendation was to leave 76 alone, polish 106, rework 68 and put 31 to the owner for possible removal.
 
 | Source | Total | Keep | Polish | Rework | Remove candidate | Kick r < 0.20 | Over 1.3 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|

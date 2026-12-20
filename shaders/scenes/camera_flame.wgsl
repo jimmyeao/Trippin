@@ -1,5 +1,5 @@
 // @title Camera Flame
-// @bloom 0.7
+// @bloom 0.44
 // @tonemap agx
 // @no-dancer
 // Camera Flame: the DJ on the webcam (Settings > Camera), cut out of the
@@ -36,43 +36,41 @@ fn fire_ramp(h: f32) -> vec3<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let uv = in.uv;
     let asp = aspect();
-    let t = u.time;
-    // How far the flames reach (uv): the bass makes them taller, a kick
-    // throws them higher.
-    let reach = 0.2 * max(u.roto4.x, 0.05) * (0.75 + 0.5 * u.pres4.x + 0.5 * kick_swell());
-    let turb = u.roto4.z * (0.6 + 1.4 * u.lvl4.y);
-    let lean = 0.35 * sin(u.clock4.x * 3.14159265 / 32.0);
+    let t = u.clock4.z * 0.13 + u.time * 0.16;
+    let kick = rx_kick();
+    let reach = max(u.roto4.x, 0.05) * (0.14 + 0.11 * rx_bass() + 0.22 * kick);
+    let turb = u.roto4.z * (0.68 + 1.1 * rx_mids());
+    let lean = 0.28 * sin(u.clock4.x * TAU / 64.0);
 
-    // The flame: the blurred body below this pixel, looked for along a
-    // wavering path (the noise climbs with the flame, so the tongues travel
-    // up), fading with the distance it has to reach.
-    // Each pixel starts its steps at a blue-noise offset: on a fixed grid
-    // the steps showed as stacked copies of the silhouette.
-    let jit = bluen(in.pos.xy);
+    // Advect two scales of flame together. A lateral search as well as a
+    // vertical one lets tongues peel off upright arms and legs.
+    let q = vec3<f32>(uv.x * asp * 2.4, uv.y * 0.95 + t, t * 0.34);
+    let roll = tnoise(q);
+    let curl = tnoise(q * 2.8 + vec3<f32>(roll.b, 0.0, t * 0.2));
+    let wind = (roll.b - 0.5) * 1.9 + (curl.g - 0.48) * 0.55;
+    let side = (0.028 + 0.043 * kick) * turb / asp;
     var heat = 0.0;
-    for (var k = 0; k < 14; k++) {
-        let f = (f32(k) + jit) / 14.0;
-        let n = noise(vec2<f32>(uv.x * asp * 6.0, (uv.y + f * reach) * 6.0 + t * 2.6)) - 0.5;
-        let off = vec2<f32>((n * 0.14 * turb + lean * 0.04) * f, f * reach);
-        let falloff = (1.0 - f) * (1.0 - f);
-        heat = max(heat, body(uv + off, 2.5) * falloff);
+    for (var k = 0; k < 12; k++) {
+        let f = (f32(k) + 0.2) / 12.0;
+        let rise = f * reach;
+        let plume = tnoise(q + vec3<f32>(0.0, rise * 1.65, f * 0.18));
+        let shift = (lean + turb * (wind + 1.6 * (plume.b - 0.5))) * rise / asp;
+        let p = uv + vec2<f32>(shift, rise);
+        let dx = vec2<f32>(side * (0.22 + 1.3 * f) * (0.8 + wind), 0.0);
+        let mask = max(body(p, 2.0), 0.8 * max(body(p + dx, 2.4), body(p - dx, 2.4)));
+        heat = max(heat, mask * (1.0 - f) * (1.0 - f));
     }
-    // Carved into tongues by noise rising faster than the flame.
-    let tq = vec2<f32>(uv.x * asp * 10.0, uv.y * 3.0 + t * 3.4);
-    let tn = 0.6 * noise(tq) + 0.4 * noise(tq * 2.3 + 11.0);
-    heat *= smoothstep(0.32, 0.85, tn + heat * 0.35);
-    heat *= u.roto4.y * (1.0 + 0.35 * u.hits4.x);
-
-    let pc = palette(fract(0.1 + heat * 0.4));
-    let flame = mix(fire_ramp(heat * 1.25), pc * pc * heat * 2.0, clamp(u.roto5.x, 0.0, 1.0));
-
-    // The person: the camera dimmed by the Body control, lit by the flames
-    // round its edge; the flames show over the body only faintly.
-    let me = smoothstep(0.35, 0.65, body(uv, 0.0));
-    let cam = untonemap(cam_lod(vec2<f32>(1.0 - uv.x, uv.y), 0.3));
-    // Fire light only in a thin rim at the outline.
-    let edge = smoothstep(0.55, 0.95, 1.0 - body(uv, 2.0));
-    let person = cam * (0.15 + 0.85 * clamp(u.roto4.w, 0.0, 1.0)) * 0.8 + fire_ramp(0.7) * edge * 0.6 * u.roto4.y;
-    let col = mix(flame, person + flame * 0.25, me);
-    return vec4<f32>(finite(col), 1.0);
+    let fuel = roll.g * 0.68 + curl.a * 0.32;
+    heat *= smoothstep(0.34, 0.79, fuel + heat * 0.33);
+    let alpha = body(uv, 0.0);
+    let me = smoothstep(0.34, 0.66, alpha);
+    // A narrow hot seam lights the inside of the outline. Keep the camera
+    // image in shadow so an arm crossing the torso still reads as skin.
+    let edge = 1.0 - smoothstep(0.48, 0.97, body(uv, 3.0));
+    let h = mix(heat * 1.32, edge * 0.89 + heat * 0.055, me) * u.roto4.y;
+    let pc = palette(clamp(0.06 + h * 0.76, 0.0, 1.0));
+    let flame = mix(fire_ramp(h), pc * pc * h * 1.9, clamp(u.roto5.x, 0.0, 1.0));
+    let cam = cam_lod(vec2<f32>(1.0 - uv.x, uv.y), 0.3);
+    let person = cam * (0.08 + 0.9 * clamp(u.roto4.w, 0.0, 1.0));
+    return vec4<f32>(finite(flame + person * me), 1.0);
 }

@@ -906,7 +906,8 @@ pub fn run(args: &[String]) -> Result<()> {
         let feed_cam = name.starts_with("camera_") || snap_cam_layer > 0.0 || snap_dancer_cam;
         // A batch that includes Wake Print shouldn't run inference for
         // every other camera scene. Share the weights, not the history.
-        let want_seg = feed_cam && (key_person || snap_dancer_cam || crate::camera::needs_cutout(&name));
+        let repair = crate::camera::needs_cutout(&name);
+        let want_seg = feed_cam && (key_person || snap_dancer_cam || repair);
         let seg = if want_seg {
             if model.is_none() {
                 model = Some(if which == "all" {
@@ -924,7 +925,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let cut = |px: &mut [u8], cached: &mut Option<crate::segment::Mask>| {
             use crate::gfx::{VID_H, VID_W};
             if let Some(s) = &seg {
-                let _ = s.borrow_mut().cut(px, VID_W as usize, VID_H as usize, name == "camera_wake", cached);
+                let _ = s.borrow_mut().cut(px, VID_W as usize, VID_H as usize, repair, cached);
             }
         };
         let snap_cam_image = camera_still.as_ref().filter(|_| feed_cam).map(|img| {

@@ -75,7 +75,13 @@ pub struct Mask {
 }
 
 impl Mask {
-    fn follow(&mut self, next: &Mask, wake: bool) {
+    // Join a dark torso before testing connected area, or we can lose a whole arm.
+    fn repair_silhouette(&mut self, rgb: &[u8]) {
+        self.bridge_shirt(rgb);
+        self.remove_scraps();
+    }
+
+    fn follow(&mut self, next: &Mask, repair: bool) {
         if self.w != next.w || self.h != next.h || self.v.len() != next.v.len() {
             self.clone_from(next);
             return;
@@ -85,7 +91,7 @@ impl Mask {
         // decisive changes quickly, retaining the damping on soft edges.
         for (p, &v) in self.v.iter_mut().zip(&next.v) {
             let delta = v - *p;
-            let rate = if wake {
+            let rate = if repair {
                 0.6 + 0.31 * ((delta.abs() - 0.42) / 0.48).clamp(0., 1.)
             } else {
                 0.6
@@ -383,20 +389,19 @@ impl Segmenter {
 
     /// Cut the person out of an RGBA image in place (blocking): the mask
     /// goes into the alpha.
-    pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize, wake: bool, cached: &mut Option<Mask>) -> Result<()> {
+    pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize, repair: bool, cached: &mut Option<Mask>) -> Result<()> {
         let (w, h) = self.kind.size();
         // A looping snap clip repeats inference inputs exactly. Cache the
         // raw predictions, never the history-dependent smoothed matte.
         if cached.is_none() {
             let rgb = downscale_rgb(rgba, iw, ih, w, h);
             let mut raw = self.run_raw(&rgb)?;
-            if wake {
-                raw.bridge_shirt(&rgb);
-                raw.remove_scraps();
+            if repair {
+                raw.repair_silhouette(&rgb);
             }
             *cached = Some(raw);
         }
-        self.prev.follow(cached.as_ref().unwrap(), wake);
+        self.prev.follow(cached.as_ref().unwrap(), repair);
         mask_into_alpha(&self.prev, rgba, iw, ih);
         Ok(())
     }
@@ -486,12 +491,11 @@ fn worker(
             return;
         }
         if let Ok(mut raw) = seg.run_raw(&rgb) {
-            let wake = crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed);
-            if wake {
-                raw.bridge_shirt(&rgb);
-                raw.remove_scraps();
+            let repair = crate::camera::WANT_REPAIR.load(std::sync::atomic::Ordering::Relaxed);
+            if repair {
+                raw.repair_silhouette(&rgb);
             }
-            seg.prev.follow(&raw, wake);
+            seg.prev.follow(&raw, repair);
             if mtx.send(seg.prev.clone()).is_err() {
                 return;
             }
