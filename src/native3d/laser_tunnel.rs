@@ -1,9 +1,9 @@
-//! One scanner in a black room. The smoke bake and both skins read the
-//! same polar outline and the same longitudinal section of the cone.
+//! One scanner in a black room. The scan determines where a ray enters
+//! the light. The air moving through it determines what the eye sees.
 use super::{
     gear::{self, Material},
     lit::smooth01,
-    mesh::{MeshData, V3, add, mul, rounded_box, sphere},
+    mesh::{MeshData, V3, add, lerp3, mul, rounded_box, sphere},
     private::{Factory, Mode, Passes},
     rx::Rx,
     scenery::clock_delta,
@@ -22,16 +22,18 @@ const SPEED: f32 = 44.;
 
 pub(super) fn build(skin: &Factory<'_>, p: &mut Passes, s: &crate::gfx::Statics) {
     use wgpu::BindingResource::{Sampler, TextureView as T};
-    let vol = skin.texture("tunnel distance and smoke", [96, 64, 120], wgpu::TextureUsages::STORAGE_BINDING);
+    let vol = skin.texture("tunnel smoke and flow", [96, 64, 120], wgpu::TextureUsages::STORAGE_BINDING);
     let clamp = skin.linear();
     p.steps.push(skin.step(
-        "splat",
+        "smoke",
         &[skin.frame(), (2, T(&s.noise3_view)), (3, Sampler(&s.repeat)), (4, T(&vol))],
         [24, 16, 30],
     ));
     let air = [skin.frame(), (2, T(&s.noise3_view)), (3, Sampler(&s.repeat)), (5, T(&vol)), (6, Sampler(&clamp))];
-    p.layers.push(skin.layer("vs_full", "fs_smoke", Mode::Smoke, &air, 3, 1));
-    p.layers.push(skin.layer("vs_sheet", "fs_sheet", Mode::Add, &air, (6 * SIDES * STEPS) as u32, 2));
+    // Four possible entry faces per cell. Every second polar sample
+    // still lands on every corner, with <2 mm sag at a 5 m radius.
+    p.layers.push(skin.layer("vs_sheet", "fs_sheet", Mode::Add, &air, (24 * (SIDES / 2) * STEPS) as u32, 2));
+    p.layers.push(skin.layer("vs_flare", "fs_flare", Mode::Add, &[skin.frame()], 6, 1));
 }
 
 // Intersect a polar spoke with the straight chord between consecutive
@@ -59,11 +61,33 @@ fn outline(sides: usize, theta: f32) -> f32 {
 // dissolves over the same beat as the corners change.
 const ORDER: [(usize, f32); 8] = [(0, 0.), (4, 0.), (6, 1.), (3, 0.), (0, 1.), (10, 0.), (4, 1.), (6, 0.)];
 
-fn formation(beat: f32, calm: f32, impact: f32, g: &mut [[f32; 4]]) -> f32 {
+fn cue(beat: f32) -> (usize, usize, f32) {
     let i = ((beat / 16.).floor() as i32).rem_euclid(8) as usize;
-    let (from, old_pair) = ORDER[(i + 7) % 8];
+    ((i + 7) % 8, i, smooth01(beat.rem_euclid(16.)))
+}
+
+// Add or remove one diode at a time. Even midway through a change
+// there's a full-power channel and a completely dark channel.
+fn laser_colour(beat: f32, inner: bool) -> V3 {
+    const GREEN: V3 = [0., 1., 0.];
+    const CYAN: V3 = [0., 1., 1.];
+    const BLUE: V3 = [0., 0., 1.];
+    const MAGENTA: V3 = [1., 0., 1.];
+    const RED: V3 = [1., 0., 0.];
+    const YELLOW: V3 = [1., 1., 0.];
+    let wheel = if inner {
+        [YELLOW, GREEN, CYAN, BLUE, MAGENTA, BLUE, CYAN, GREEN]
+    } else {
+        [GREEN, CYAN, BLUE, MAGENTA, RED, MAGENTA, BLUE, CYAN]
+    };
+    let (prev, next, t) = cue(beat);
+    lerp3(wheel[prev], wheel[next], t)
+}
+
+fn formation(beat: f32, calm: f32, impact: f32, g: &mut [[f32; 4]]) -> f32 {
+    let (prev, i, t) = cue(beat);
+    let (from, old_pair) = ORDER[prev];
     let (to, new_pair) = ORDER[i];
-    let t = smooth01(beat.rem_euclid(16.));
     for j in 0..SIDES {
         let theta = j as f32 * TAU / SIDES as f32;
         let r = (1. - t) * outline(from, theta) + t * outline(to, theta);
@@ -81,7 +105,7 @@ pub struct LaserTunnel {
     // The pulse detector's 120 ms refractory time leaves room for
     // every wave to reach the back wall before its slot is reused.
     ages: [Option<f32>; 8],
-    knobs: Option<[f32; 4]>,
+    knobs: Option<[f32; 5]>,
 }
 
 impl LaserTunnel {
@@ -90,9 +114,7 @@ impl LaserTunnel {
             self.ages.rotate_right(1);
             self.ages[0] = Some(0.);
         }
-        // Keep the crest at its continuous position between the mesh
-        // rings. The shader can then resolve a much thinner band of light
-        // than the 33 cm spacing of the radius samples.
+        // Share the continuous crest position with the smoke integrator.
         for (i, slot) in self.ages.iter_mut().enumerate() {
             *slot = slot.map(|a| a + dt).filter(|&age| age < 0.85);
             let age = slot.unwrap_or(1.);
@@ -134,17 +156,22 @@ impl Show for LaserTunnel {
             param("hazeAmt", "Smoke", 0., 1.6, 1.),
             param("spin", "Rotation", 0., 2., 1.),
             param("power", "Laser power", 0.2, 2., 1.),
+            param("laserColours", "Laser colours", 0., 1., 1.),
         ]
     }
     fn set_params(&mut self, v: &[f32]) {
-        self.knobs = v.try_into().ok();
+        let mut knobs = [1.; 5];
+        for (k, value) in knobs.iter_mut().zip(v) {
+            *k = *value;
+        }
+        self.knobs = Some(knobs);
     }
     fn cut_in(&mut self) {
         self.prev = None;
         self.ages = [None; 8];
     }
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
-        let [spread, smoke, spin, power] = self.knobs.unwrap_or([1.; 4]);
+        let [spread, smoke, spin, power, laser] = self.knobs.unwrap_or([1.; 5]);
         let delta = clock_delta(&mut self.prev, rx.clk);
         let phrase = rx.beat_s * TAU / 64.;
         let live = 1. - rx.calm;
@@ -170,24 +197,24 @@ impl Show for LaserTunnel {
         let slope = (0.29 + 0.115 * rx.impact - 0.072 * build) * (1. + 0.10 * rx.bass_fast) * spread;
         self.section(rx, dt, slope, &mut out.g);
         let (sin, cos) = self.angle.sin_cos();
-        out.g[0] = [0.24 * t, 0.09 * t, -0.35 * t, smoke];
+        out.g[0] = [0.32 * t, 0.19 * t, -0.43 * t, smoke];
         out.g[1] = [cos, sin, t, rx.calm];
         out.g[2] = [nested, power * (0.62 + 0.38 * live), 3., 6.];
         out.g[3] = [SOURCE[0], SOURCE[1], SOURCE[2], REACH];
 
         let hue = 0.49 + 0.31 * (0.034 * t).sin();
-        let a = pal.hue(hue - 0.14);
-        let b = pal.hue(hue + 0.16);
-        let c = pal.hue(0.5 - 0.35 * (0.034 * t).sin());
-        for (i, [r, g, b]) in [a, b, c].into_iter().enumerate() {
-            out.g[23 + i] = [r * r, g * g, b * b, 1.];
+        let colour = |h, inner| lerp3(pal.hue(h).map(|x| x * x), laser_colour(rx.beat_s, inner), laser);
+        let a = colour(hue - 0.14, false);
+        let b = colour(hue + 0.16, true);
+        for (i, [r, g, b]) in [a, b].into_iter().enumerate() {
+            out.g[23 + i] = [r, g, b, 1.];
         }
         gear::lights(
             out,
             [
                 ([0., 0.53, 0.06, 0.17], mul(a, 0.25)),
                 ([0.45, 0.62, 0.22, 0.3], mul(b, 0.14)),
-                ([-0.45, 0.62, 0.22, 0.3], mul(c, 0.14)),
+                ([-0.45, 0.62, 0.22, 0.3], mul(a, 0.14)),
                 ([0., 0.8, 0.18, 0.28], [0.06; 3]),
             ],
             [0.012; 3],
@@ -197,7 +224,7 @@ impl Show for LaserTunnel {
         );
         let metal = Material([0.25; 3], 1., 0.33);
         Material([0.033; 3], 0.4, 0.35).draw(out, 0, Xf::t(add(SOURCE, [0., 0., 0.34])), [0.; 3]);
-        metal.draw(out, 1, Xf::t(SOURCE), mul(add(a, [0.55; 3]), 4. * power));
+        metal.draw(out, 1, Xf::t(SOURCE), mul(a, 6. * power));
     }
 }
 
@@ -206,6 +233,42 @@ mod tests {
     use super::super::mesh::{len, sub};
     use super::super::show::GLOBALS;
     use super::*;
+
+    #[test]
+    fn laser_colours_hold_saturation_through_cues_and_override_warm_palettes() {
+        for step in 0..=512 {
+            for inner in [false, true] {
+                let c = laser_colour(step as f32 * 0.25, inner);
+                assert!(c.contains(&0.) && c.contains(&1.));
+            }
+        }
+        let mut show = LaserTunnel::default();
+        let mut rx = Rx::default();
+        rx.beat_s = 2.;
+        let warm = Pal(vec![[1., 0.5, 0.25]; 8]);
+        let mut f = Frame::default();
+        show.set_params(&[1.; 4]); // A saved show without the new control.
+        show.frame(&rx, &warm, 1. / 60., &mut f);
+        assert_eq!(f.g[23], [0., 1., 0., 1.]);
+        show.set_params(&[1., 1., 1., 1., 0.]);
+        f.begin();
+        show.frame(&rx, &warm, 1. / 60., &mut f);
+        assert_eq!(f.g[23], [1., 0.25, 0.0625, 1.]);
+    }
+
+    #[test]
+    fn inner_wall_stays_open_at_the_narrowest_setting() {
+        let mut show = LaserTunnel::default();
+        show.set_params(&[0.6, 1., 1., 1., 1.]);
+        let mut rx = Rx::default();
+        rx.tension = 1.;
+        let mut f = Frame::default();
+        show.frame(&rx, &Pal(vec![[1.; 3]; 8]), 1. / 60., &mut f);
+        // The first cell starts 25 cm from the aperture. Its inner
+        // boundary must never cross the axis, even during a build.
+        let start = f.g[86][1] * 0.25 / (REACH / STEPS as f32);
+        assert!(start * 0.63 > 0.019);
+    }
 
     #[test]
     fn closed_outline_morphs_over_one_beat_even_at_wrap() {

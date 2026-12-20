@@ -141,8 +141,8 @@ impl Passes {
                 p.reads_depth = true;
             }
             "laser_tunnel" => {
-                // Share the fixture shader. The tunnel marches distances
-                // to the sheets instead of lighting the entire room.
+                // The projector shares the rig shader. The first tunnel
+                // layer clips each illuminated interval to scene depth.
                 let sheet = d.create_shader_module(w::ShaderModuleDescriptor {
                     label: Some("laser tunnel"),
                     source: w::ShaderSource::Wgsl(include_str!("../../shaders/native3d/laser_tunnel.wgsl").into()),

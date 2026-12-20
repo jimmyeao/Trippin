@@ -82,7 +82,7 @@
   "laser_cavern": {"see": "underground rave in a cave, lasers, water reflection", "mood": "underground, secret party, dark", "colour": "palette lasers in black cave"},
   "laser_fan": {"see": "laser fans through smoke, club", "mood": "club, intense, euphoric", "colour": "palette beams in smoke"},
   "laser_show": {"see": "festival laser show, crowd with phones, big stage", "mood": "euphoric, anthem, festival", "colour": "palette lasers"},
-  "laser_tunnel_3d": {"see": "inside a laser tunnel, round and square walls of light turning in smoke", "mood": "hypnotic, club, euphoric", "colour": "palette laser light", "energy": 4},
+  "laser_tunnel_3d": {"see": "inside a laser tunnel, round and square walls of light turning in smoke", "mood": "hypnotic, club, euphoric", "colour": "saturated green, cyan, blue, magenta, red and yellow lasers", "energy": 4},
   "lattice": {"see": "glowing cube lattice, flying corridors", "mood": "digital, driving, maze", "colour": "palette frames"},
   "led_chase": {"see": "LED chase lights round the frame edge", "mood": "upbeat, club trim, racing", "colour": "palette runners"},
   "led_wall": {"see": "festival LED screen, pixels", "mood": "festival, bold", "colour": "palette pixels"},

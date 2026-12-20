@@ -1,6 +1,6 @@
 // @native laser_tunnel
 // @title Laser Tunnel 3D
-// @bloom 0.16
+// @bloom 0.42
 // @heavy
 // A club laser wraps the audience in rotating tunnels of light through drifting smoke.
 // Drawn by Trippin's native renderer before the scene pass.

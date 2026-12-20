@@ -547,8 +547,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Rebind the depth view on resize. Keep the same scene depth test for
   the additive sheets and cores.
   Laser Tunnel shares only the projector shader with Lasers. Keep the
-  tunnel air unlit away from the shell. Its volume stores signed offsets
-  to the two sheets so the march can resolve a halo thinner than a voxel.
+  tunnel air unlit away from the shell. Its volume stores smoke and flow.
+  Rasterize the entry faces of the closed scan cells, clip each ray to
+  the exit planes and integrate only that short path through smoke.
   The tunnel WGSL is embedded in `private.rs` and needs a rebuild after edits.
   Native RobotKit (`src/native3d/robot.rs`) takes world-space targets, left
   first (+x at zero yaw). `robot_club.rs` reads Alice TCRW meshes, flipping
