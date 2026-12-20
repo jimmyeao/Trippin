@@ -100,7 +100,7 @@ fn bc_ink(p:vec2f,t:f32,k:f32) -> vec3f {
     let height = card.y+0.58*(reflected.z-0.52);
     let box = (1.-smoothstep(0.30,0.48,abs(card.x)))*(bc_peak(height*13.)+0.69*bc_peak((height+0.14)*45.));
     let spec = ggx(max(0.,dot(vec3f(uv,z),vec3f(key*0.56,0.82849))),max(0.,side*0.94+z*0.34),0.24);
-    let highlight = 0.063*spec+1.34*box*smoothstep(0.62,0.78,z);
+    let highlight = 0.063*spec+1.34*box*smoothstep(0.62,0.78,z)*smoothstep(1.5,7.,r/px);
     let F = fresnel(0.04,z);
     // Internal return from the opposite contact line shows as a thin,
     // inverted image of the mineral seam inside the drop.
@@ -112,6 +112,10 @@ fn bc_ink(p:vec2f,t:f32,k:f32) -> vec3f {
         + vec3f(1.,0.52,0.16)*rim*pow(clamp(-side,0.,1.),6.)
         + vec3f(0.56,0.73,1.)*bc_peak((z-0.17)*27.)*pow(clamp(uv.x,0.,1.),6.);
     var col = mix(ink*lens.w,inside,mask);
+    // Keep the focal arc inside this lens. Outside, a tiny neighbour can
+    // become the closest contact and abruptly cut the arc short.
+    let caustic = bc_peak((d/r+0.045)*38.)*bc_peak((side+0.95)*8.);
+    col += vec3f(0.51,0.24,0.061)*caustic*mask*smoothstep(0.04,0.21,r);
     col *= 1.-0.62*smoothstep(0.58,2.05,length(p));
     return vec4f(col,1.);
 }

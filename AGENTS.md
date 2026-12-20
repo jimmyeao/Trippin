@@ -156,7 +156,8 @@ overlays.
   beat.
 - **Look before you claim it's done.** Render the scene (`--snap`) and look
   at the PNG. Many shader bugs only show up visually: upside-down worlds,
-  seams, grey veils.
+  seams, grey veils. Use `--snap-at 0.01` for the first rendered frame.
+  At exactly zero the `while t < at` loop in `snap.rs` skips the draw.
 
 ## 3. Working together (several agents in one repo)
 

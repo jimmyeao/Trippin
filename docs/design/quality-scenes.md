@@ -58,3 +58,38 @@ Kick stretches the main arch and bass spreads its footpoints. Spectrum bins set 
 - **Escapement** now reveals the spindle beneath the ruby, catches light on its far facets and seats the screws in machined recesses. The front bezel casts a shadow over the rear teeth.
 - **Build repair.** The automatic run stopped before rendering because CMake cached a deleted Vulkan SDK. The vendored Windows Whisper build refreshes the Vulkan discovery entries on configure. A separate stale-cache reproduction found the current SDK after the change. Local release compilation used Ninja and an installed libclang. Shader validation passed. Seven loopback socket tests still need the unrestricted runner.
 - **Review basis.** Local Sunset renders at 9, 20 and 31 seconds on the same track and offset as round 1. Timings use 360 frames at 1080p on the 5070 Ti. Reactivity uses 14 seconds at 320×180. Auto energy is hand-set. No scene needed the heavy flag. Check the fine strands and solar grain after stream compression. Owner playback and M2 measurements remain open.
+
+## Round 3
+
+Start with **Inner Weather** as the kick returns. Watch the blue and amber fibres compress around the pupil while the window reflection moves independently. Try **Vesper Quill** in a breakdown, then bring in the bass to see the shaft bow and the highlights travel across both sides.
+
+| Scene | Status | 1080p ms/frame | Kick r | Beat × | Auto energy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `inner_weather` | New, rendered and measured | 0.16 | 0.67 | 1.42 | 0.61 |
+| `vesper_quill_3d` | New, rendered and measured | 0.16 | 0.64 | 1.21 | 0.39 |
+| `black_current` | Refined the glass contact line | 0.24 | 0.57 | 1.47 | 0.48 |
+| `ember_meridian` | Filtered fine surface detail at the horizon | 0.28 | 0.63 | 1.22 | 0.71 |
+| `escapement_3d` | Relit outer teeth and textured the backplate | 0.20 | 0.44 | 1.12 | 0.69 |
+| `lyra_cascade_3d` | Separated the two glass highlights | 0.36 | 0.66 | 1.22 | 0.55 |
+
+### Inner Weather
+
+STVinMotion’s [OrnaMental](https://resolume.com/footage/OrnaMental) in Resolume’s Eye category suggested a single hypnotic centre. The original procedural macro in `shaders/scenes/inner_weather.wgsl` builds radial bundles, branching fibres, dark pits, amber flecks and contraction furrows. The pigment stays attached to the tissue under a glossy cornea with a split softbox reflection, Fresnel rim and GGX glint.
+
+Eased kick and bass dilate the pupil. The spectrum bunches fibres locally, with much less displacement at the edge of the pupil to keep it round. The whole-mix and mid clocks steer the gaze on separate axes. The corneal reflection has a shorter excursion, giving the two layers parallax.
+
+### Vesper Quill
+
+The sheen across the folds of RAW Designs’ [DeepSilk](https://resolume.com/footage/DeepSilk) suggested a material whose colour changes with the angle of the fibres. A native 3D feather in `src/native3d/vesper_quill.rs` and `shaders/native3d/vesper_quill.wgsl` carries 720 curved strips along a shared shaft. Tangent highlights cross the barbs as they twist. Neighbouring roots join to prevent dotted gaps at phone size, while groups of tips separate in the wind.
+
+Kick bends the shaft and rolls the vanes. Eased bass adds spread and the spectrum adjusts the length and lift along each side. Separate smooth clocks drive the camera arc, twist and travelling breeze. The feather turns upright in portrait. A Rust test checks that the kick leaves the camera and strip counts alone.
+
+### Returning scenes and checks
+
+- **Black Current** keeps the warm focal arc inside each lens so a smaller neighbour cannot cut it short. Tiny drops lose the hard white strip before it aliases.
+- **Ember Meridian** rolls off small cells as they compress towards the limb. Darker patches break up the convection under the arcs.
+- **Escapement** catches a grazing light on the outer wheels. Staggered circular polishing marks pick up cool fill behind their shadows.
+- **Lyra Cascade** separates the lower caustic from the upper glint and softens the aperture rings outside the focal plane.
+- **Laser Tunnel** is the runner’s comparison row. Its smoke leaves a deliberate dark centre around a visible source. It stays unchanged at 0.26 ms and kick r 0.35 in the supplied report.
+
+Local Sunset checks used the same track and offset as round 1, with frames at 9, 20 and 31 seconds, 12 seconds of reactivity at 320×180 and separate 360-frame timings at 1080p on the 5070 Ti. Both new scenes also got portrait and first-frame checks. Energy is hand-set. None requires the heavy flag. All names are original. Release build and shader validation passed. The sandbox passed 370 tests with three ignored. Seven loopback tests need the unrestricted runner. Check the fine iris fibres and feather edges under stream compression. M2 performance remains unmeasured.

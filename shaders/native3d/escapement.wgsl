@@ -89,7 +89,8 @@ fn fs_main(i:V) -> @location(0) vec4f {
     // blocks its key, but a little coloured fill reaches the tooth roots.
     if mode == 0. {
         let st = p.xy*1.85;
-        let d = length(fract(st)-0.5);
+        // Staggered perlage. Blend the cut circles before the cell edge.
+        let d = length(fract(st+vec2f(0.5*floor(st.y),0.))-0.5);
         var shade = 1.;
         for(var j=36u;j<=38u;j++){
             let wheel = f.g[j];
@@ -100,8 +101,8 @@ fn fs_main(i:V) -> @location(0) vec4f {
             let occlusion = max(bell((b-wheel.z+0.22)*2.8),bell(sin(theta*spoke)*b*0.99));
             shade *= 1.-0.86*max(occlusion,1.-smoothstep(0.45,1.2,b))*(1.-smoothstep(wheel.z,wheel.z+0.43,b));
         }
-        let machining = 0.72+0.084*cos(16.*d+1.5*st.y)+0.06*lathe;
-        let under = vec3f(0.013,0.024,0.06)*machining+coat*(0.008+0.085*bell(rad-3.7));
+        let machining = 0.82+(0.22*cos(16.*d+1.5*st.y)+0.083*cos(46.*d))*(1.-smoothstep(0.34,0.5,d));
+        let under = vec3f(0.019,0.041,0.092)*machining+coat*(0.008+0.085*bell(rad-3.7));
         let spill = bell((abs(p.x)-5.7)*0.45)*bell((p.y-0.21*p.x)*0.39);
         return vec4f(under*shade*(0.12+0.36*bell((rad-4.)*0.5)+0.65*spill),1.);
     }
@@ -172,6 +173,8 @@ fn fs_main(i:V) -> @location(0) vec4f {
     let spec = mix(metal,vec3f(1.),edge)*shine;
     let bounce = metal*(vec3f(0.055,0.043,0.04)+0.15*coat*bell(rad-3.45));
     var col = ((spec+bounce)*brushed*ao+light);
-    col *= 1.-0.7*smoothstep(4.7,9.6,rad);
+    // A grazing strip outlines the outside teeth when the key misses.
+    col += metal*ao*0.34*bell((ray.x+0.03-0.31*ray.y)*5.)*smoothstep(3.7,5.3,rad);
+    col *= 1.-0.42*smoothstep(4.7,9.6,rad);
     return vec4f(0.6*col,1.);
 }

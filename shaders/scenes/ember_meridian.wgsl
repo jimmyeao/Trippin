@@ -73,12 +73,16 @@ fn em_flux(p:vec2f, span:f32, lift:f32, lean:f32, phase:f32, drift:f32) -> vec2f
     sky += vec3f(1.,0.76,0.41)*pow(max(0.,strands-0.72),2.);
     sky += mix(fire,gold,flames.g)*(0.36+base)*exp(-32.*ray)*(flames.r+spicule.r);
     // The surface is opaque. Flare footprints light its convection cells.
-    let density = 0.54*large.r+0.51*medium.r+0.53*cells.a+0.28*fine.g;
+    // The last few degrees of the sphere compress hundreds of cells per
+    // pixel. Fade high frequencies to their mean there and in thumbnails.
+    let resolve = 1.-smoothstep(0.004,0.027,length(fwidth(coord)));
+    let density = 0.54*large.r+0.51*medium.r+mix(0.405,0.53*cells.a+0.28*fine.g,resolve);
     let heat = smoothstep(0.33,0.99,density);
     let ridge = em_bell((medium.b+0.32*cells.b-0.68)*19.);
-    let hot = heat*heat*(0.54+0.85*ridge+0.45*fine.a);
+    let hot = heat*heat*(0.54+0.85*ridge+0.45*mix(0.5,fine.a,resolve));
     let furnace = mix(fire*0.076,gold,0.70*hot);
-    let spots = 0.18+0.68*large.g+0.89*base*exp(-z);
+    let penumbra = smoothstep(0.17,0.36,large.b+0.11*medium.g);
+    let spots = (0.18+0.68*large.g)*mix(0.18,1.,penumbra)+0.89*base*exp(-z);
     let crust = furnace*spots+fire*0.18*heat+gold*(0.41+base)*exp(-16.*abs(h));
     let col = mix(crust,sky,smoothstep(-0.01,0.006,h));
     return vec4f(col*(1.-0.43*smoothstep(0.96,2.1,length(p))),1.);

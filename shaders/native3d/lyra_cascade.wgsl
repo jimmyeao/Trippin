@@ -106,9 +106,11 @@ fn sample_at(x:f32) -> vec4f {
     let body = 1.-smoothstep(0.82,1.06,r);
     let rim = bell((r-0.83)*9.);
     let glint = bell(4.8*length(q-vec2f(-0.24,0.36)));
-    let facet = max(0.,-q.y)*body;
-    let glass = body*0.46+rim*1.3+4.*facet+glint*4.4;
-    let bokeh = 1.74*body+0.89*rim;
+    // The lower caustic faces away from the strip. Keep an unlit gap
+    // between it and the upper reflection even on the saturated tips.
+    let facet = bell(4.6*(length(q-vec2f(-0.11,0.16))-0.77))*max(0.,-q.y)*body;
+    let glass = body*0.29+rim*(1.2+0.68*q.x)+6.4*facet+glint*4.4;
+    let bokeh = 1.74*body+0.45*rim;
     let light = mix(glass,bokeh,soft)+0.12*bell(0.97*r);
     let core = vec3f(length(i.tint)*glint*(1.-soft)*2.7);
     return vec4f(i.tint*light+core,1.);
