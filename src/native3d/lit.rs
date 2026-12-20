@@ -30,6 +30,8 @@ pub const GLASS: f32 = 12.0;
 pub const GLOW: f32 = 13.0;
 /// A mirror tile: chrome plus `e` as the light it throws at the eye.
 pub const MIRROR: f32 = 14.0;
+/// Chrome with a broad image of each studio strip behind the sharp glint.
+pub const STRIP_CHROME: f32 = 15.0;
 #[allow(dead_code)] // projectors: a kit feature no current show uses
 const MAX_SPOTS: usize = 3;
 

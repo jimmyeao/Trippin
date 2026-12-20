@@ -116,7 +116,9 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         }
         // A few re-appear somewhere else on the body (a lost particle, or
         // the global balance: a newly raised arm gets its share at once).
-        if sim_rand_f(i, 9u) < 0.15 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
+        // Optical flow can converge on a bright trouser seam. Redistribute
+        // often enough that it cannot monopolise the whole point budget.
+        if sim_rand_f(i, 9u) < 1.1 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
             let s = spot_near(i, vec2<f32>(-9.0));
             if s.z > 0.0 {
                 p.pos = vec4<f32>(s.xy, s.xy);
@@ -218,7 +220,7 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     // The minimum screen footprint can cover several times the intended
     // area in the preview. Pay for that here, before additive blending.
     let footprint = min(1.0, 0.0021 / size);
-    let power = select(0.24, 0.34, dust) * footprint * footprint * (size / len);
+    let power = select(0.055, 0.29, dust) * footprint * footprint * (size / len);
     o.col = c * power * pp.vel.w;
     return o;
 }
@@ -239,6 +241,24 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let trails = clamp(u.roto5.y, 0.0, 0.95);
     let last = prev(in.uv);
     var col = last * (trails / (1.0 + 0.48 * max(last.r, max(last.g, last.b))));
+    // A layer of grains pinned to the current matte guarantees coverage
+    // even on a newly raised arm. Two looser banks peel away on the hit.
+    let uv = in.uv;
+    let cell = uv * vec2<f32>(aspect(), 1.0) * min(285.0, u.res_y * 0.46);
+    let seed = hash21(floor(cell));
+    let delta = fract(cell) - 0.5;
+    let grain = (0.32 + seed) * (1.0 - smoothstep(0.11, 0.52, length(delta)));
+    let band = 0.51 + 0.4 * sin(uv.y * 6.0 + u.clock4.x * 0.12);
+    let pc = palette(band);
+    let ink = mix(vec3<f32>(0.66, 0.84, 1.0), pc * pc + 0.08, clamp(u.roto5.x, 0.0, 1.0));
+    let kick = rx_kick() * u.roto4.y;
+    let warp = sin(uv.y * 14.0 - u.clock4.z * 0.26);
+    let dx = vec2<f32>((0.012 + kick * 0.15) * (0.87 + 0.22 * warp + seed * 0.23) / aspect(), 0.0);
+    let flank = max(body(uv + dx, 1.5), body(uv - dx, 1.5));
+    let me = smoothstep(0.32, 0.67, body(uv, 0.0));
+    let rim = me * (1.0 - smoothstep(0.45, 0.94, body(uv, 2.8)));
+    let core = me * (0.19 + 0.97 * grain) + 0.9 * rim;
+    col += ink * (core + (1.0 - me) * flank * grain * (0.27 + 0.65 * u.roto4.x));
     col += vec3<f32>(0.002, 0.002, 0.005);
     return vec4<f32>(finite(col), 1.0);
 }

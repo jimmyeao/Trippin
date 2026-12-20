@@ -1,7 +1,7 @@
 // @bloom 0.9 @tonemap agx @no-dancer
 // Festival laser rig: volumetric beam fans sweeping from a point behind the
 // crowd, side rigs crossing overhead, haze catching it all. Sweeps are on the
-// tempo clock, brightness rides the beat, and the fans open wider as the
+// tempo clock, bundle width rides the beat, and the fans open wider as the
 // track drives. The crowd silhouette holds phone lights twinkling on the
 // highs. Big-room imagery, Tomorrowland-style.
 
@@ -44,12 +44,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var beams = vec3<f32>(0.0);
     let o = vec2<f32>(0.0, 0.62);
     let n = 14;
-    let bar = floor(u.beat / 16.0);
-    let f_now = i32(hash21(vec2<f32>(bar, 3.1)) * 6.0);
-    let f_prev = i32(hash21(vec2<f32>(bar - 1.0, 3.1)) * 6.0);
-    let m = smoothstep(0.0, 1.0 / 16.0, fract(u.beat / 16.0));   // morph over a beat
+    // Every cue, including the wrap, leads to a different pose.
+    let order = array<i32, 8>(0, 3, 1, 4, 2, 0, 5, 3);
+    let cue = rx_formation(4.0, 8.0);
+    let bar = i32(cue.x);
+    let f_now = order[bar];
+    let f_prev = order[(bar + 7) % 8];
+    let m = cue.y;
     let t = u.clock4.x;
-    let open = 0.6 + 0.4 * u.intensity + 0.4 * u.pres4.y;
+    let open = 0.73 + 0.36 * u.pres4.y + 0.44 * rx_kick();
     for (var i = 0; i < n; i++) {
         let fi = f32(i);
         let k = fi / f32(n - 1) - 0.5;                  // -0.5..0.5 across the rig
@@ -63,18 +66,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 a += k * 1.35 * open + 0.35 * sin(t * 0.35 + fi * 0.3);
             } else if f == 1 {
                 let s = select(-1.0, 1.0, i % 2 == 0);
-                a += s * (0.15 + 0.55 * (0.5 + 0.5 * sin(t * 0.5))) + k * 0.25;
+                a += s * (0.15 + 0.55 * (0.5 + 0.5 * sin(t * 0.5))) + k * (0.26 + 0.45 * rx_kick());
             } else if f == 2 {
-                a += (fi / f32(n)) * TAU + t * 0.25;
+                a += (fi / f32(n)) * TAU + t * 0.25 + 0.19 * rx_kick() * sin(fi * 2.0);
             } else if f == 3 {
                 a += k * 1.6 * open + 0.25 * sin(t * 0.8 - fi * 0.6);
             } else if f == 4 {
-                a += k * (0.06 + 0.5 * u.hits4.x) + 0.7 * sin(t * 0.22);
+                a += k * (0.085 + 0.78 * rx_kick()) + 0.7 * sin(t * 0.22);
                 l = 0.35;                                   // 14 stacked beams
             } else {
                 a += k * 1.7 * open;
-                let seq = fract(t * 0.5 - fi / f32(n));
-                l = 0.15 + 0.85 * exp(-seq * 6.0);
+                let seq = fract(rx_beat() * 0.5 - fi / f32(n));
+                l = 0.15 + 0.85 * exp(-seq * 5.0) * smoothstep(0.0, 0.05, seq);
             }
             if w == 0 {
                 ang.x = a;
@@ -91,7 +94,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let hue = fi / f32(n) + u.hue * 0.15;
         let bc = palette(hue) * palette(hue);            // squared: saturated
         let bl = beam(p, o, a);
-        let lv = lv0 * (0.3 + 0.9 * spec(abs(k) * 1.6 + 0.05)) * (0.6 + 0.4 * beat_pulse(2.5)) * 1.8;
+        let lv = lv0 * (0.27 + 0.55 * spec_eased(abs(k) * 1.6 + 0.05)) * 1.45;
         beams += bc * bl.x * lv;
         halo += bc * bl.y * lv;
     }
@@ -107,16 +110,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Unlit smoke stays faintly visible — cool ambient drifting past.
     col += vec3<f32>(0.012, 0.015, 0.028) * fog * (0.5 + u.energy * 0.4);
     // Smoke rolling low across the crowd picks up spill light.
-    col += palette(u.hue * 0.15 + 0.5) * ground_fog * (0.02 + u.bass * 0.05);
+    col += palette(u.hue * 0.15 + 0.5) * ground_fog * (0.02 + rx_bass() * 0.05);
 
     // Haze bloom around the rig point, breathing on the beat.
     let d2 = dot(p - o, p - o);
-    col += palette(u.hue * 0.15) * 0.22 * (0.5 + 0.5 * beat_pulse(2.0) + 0.4 * u.energy)
+    col += palette(u.hue * 0.15) * 0.22 * (0.67 + 0.11 * rx_bass() + 0.4 * u.energy)
          / (1.0 + d2 * 18.0);
 
     // Crowd: a head-bumpy silhouette across the bottom that sways with the
     // groove, plus phone torches that twinkle with the highs.
-    let sway = (fbm(vec2<f32>(p.x * 8.0, floor(u.time * 2.0))) - 0.5) * 0.05;
+    let sway = (fbm(vec2<f32>(p.x * 8.0, rx_beat() * 0.5)) - 0.5) * 0.05;
     let heads = 0.78 + 0.06 * abs(noise(vec2<f32>(p.x * 14.0, 2.0)) - 0.5) * 2.0 + sway;
     let crowd = step(heads, p.y);
     // Raised arms: sparse vertical dashes above the head line.
@@ -128,7 +131,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let cell = floor(p * vec2<f32>(60.0, 40.0));
     let phone = step(0.985, hash21(cell + floor(u.time * 3.0)))
               * crowd * step(heads + 0.02, p.y);
-    col += vec3<f32>(0.9, 0.9, 1.0) * phone * (0.2 + 0.8 * spec(0.85));
+    col += vec3<f32>(0.9, 0.9, 1.0) * phone * (0.2 + 0.8 * spec_eased(0.85));
 
     col = pow(col, vec3<f32>(1.2));
     return vec4<f32>(col, 1.0);

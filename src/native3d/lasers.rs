@@ -252,7 +252,7 @@ impl Show for Lasers {
         let (pos, look) = match (beat / 32.).floor().rem_euclid(4.) as i32 {
             0 => ([sw * 2.5, 1.7, -16.], [0., 3.8, 0.]),
             1 => ([-4. + 1.5 * sw, 2.2, -15.], [0.5, 4., 0.]),
-            2 => ([1. + sw, 0.9, -10.], [0., 6.5, -4.]),
+            2 => ([1. + sw, 1.2, -14.], [0., 4.2, 0.]),
             _ => ([sw * 2., 7.5, -22.], [0., 3.2, 0.]),
         };
         out.cam = Cam { pos, look, fov: 60. };
@@ -316,7 +316,14 @@ impl Show for Lasers {
                 };
                 let x = (j as f32 / 6.5 - 1.).abs();
                 let fade = (1. - rx.calm * (0.3 + 0.65 * x)) * if p >= 4 { 1. - 0.8 * rx.calm } else { 1. };
-                out.g[32 + p * 14 + j] = [dir[0], dir[1], dir[2], gain * fade];
+                // Leave a pair in front of the chorus. Apply to the
+                // volume as well as the cores or dim rays still fill the air.
+                let lead = match p {
+                    1 | 2 => 1.0,
+                    0 | 3 => 0.55,
+                    _ => 0.33,
+                };
+                out.g[32 + p * 14 + j] = [dir[0], dir[1], dir[2], gain * fade * lead];
             }
         }
         if let Some(trace) = &mut self.trace {

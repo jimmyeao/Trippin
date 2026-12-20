@@ -75,8 +75,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let wind = sin(u.clock4.z * TAU / 64.0);
     let grains = tnoise(vec3<f32>(xz * 0.113, u.time * 0.018));
     let gust = rx_kick() * 0.31 + rx_bass() * 0.22;
-    let ripple = dot(xz, vec2<f32>(2.3, 0.72)) + 0.45 * sin(xz.y * 1.65 + wind)
-        + 1.9 * grains.b - u.clock4.z * 0.077 - gust * (0.67 + 0.48 * profile.y);
+    let ripple = dot(xz, vec2<f32>(1.8, 0.54)) + 0.39 * sin(xz.y * 1.65 + wind)
+        + 1.3 * grains.b - u.clock4.z * 0.077 - gust * (0.76 + 1.15 * profile.y);
     // Fade the fine slopes before a grazing view can turn them to moire.
     let atten = smoothstep(0.04, 0.35, dot(normal, -rd)) * close;
     let rippled = normalize(normal + vec3<f32>(0.97, 0.0, 0.26) *
@@ -92,7 +92,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var col = violet + sand * direct;
     // Backlit spindrift streams downwind in ribbons at the crest.
     let drift = tnoise(vec3<f32>(xz * vec2<f32>(0.21, 0.46) - vec2<f32>(u.clock4.z * 0.042, 0.0), 0.25));
-    let veil = smoothstep(0.91 - 0.28 * gust, 1.0, profile.y + 0.22 * (drift.g - 0.5));
+    let veil = smoothstep(0.92 - 0.56 * gust, 1.0, profile.y + 0.3 * (drift.g - 0.5));
     col += vec3<f32>(1.0, 0.59, 0.25) * veil * (0.17 + 0.68 * light) * (0.29 + drift.a);
     let haze = 0.35 * smoothstep(4.0, 44.0, hi) + 0.65 * smoothstep(28.0, 84.0, hi);
     return vec4<f32>(finite(mix(col, sky, haze)), 1.0);

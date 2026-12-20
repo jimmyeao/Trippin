@@ -2,22 +2,24 @@
 
 ## Fix run
 
-**Round 1** covers priorities 1–3. Done means implemented for review. The first post-change renders, validation and timings are pending. The review and measurements below are the original baseline. All removal candidates, including Highlands, are out of scope.
+**Round 2** covers priorities 4–6 and follow-ups on 1 and 3. Done means implemented for review. Round 2 validation and timings are pending. The review and measurements below are the original baseline. All removal candidates, including Highlands, are out of scope.
 
 | # | Scenes | Status | Changes |
 |---:|---|---|---|
-| 1 | Camera Flame, Particles, Outline | done | Flame and Particles now share Wake Print’s dark-shirt repair in snaps and live processing. Flame burns along the repaired silhouette. Particles keeps optical flow, tightens the core and sends coloured outer strands off on kicks. Outline uses continuous hues and limits trail buildup. |
+| 1 | Camera Flame, Particles, Outline | done | Flame and Particles share Wake Print’s dark-shirt repair. Outline uses continuous hues and limits trail buildup. Round 2 spreads flames sideways on hits and anchors a layer of grains to the current mask so optical flow cannot pull all the points off the torso. |
 | 2 | LED Wall, VU | done | Both fill from the bottom. Domed LEDs follow the eased spectrum with a moving kick crest. VU has recessed banks, falling peaks and a single dark corner texel for peak memory. Removed the edge flash. |
-| 3 | Clouds, Dunes | done | Both keep heavy gating and a level sunset. Clouds uses the baked volume, skips empty space and parts the foreground mist. Dunes intersects coarse ridges first and adds cross-light, moving sand and crest spray at the hit. |
-| 4 | Chrome Helix, Chains, Gallery Cube, Bass Core | not started | — |
-| 5 | Laser Cavern, Fan, Show, Lasers 3D | not started | — |
-| 6 | Fluid 3D, Chladni, Particle Fountain | not started | — |
+| 3 | Clouds, Dunes | done | Both keep heavy gating and a level sunset. Clouds samples the baked volume and skips empty space. Dunes intersects coarse ridges first and adds cross-light and sand at the hit. Round 2 widens the wind ripples and pushes spray down the slope on kicks. |
+| 4 | Chrome Helix, Chains, Gallery Cube, Bass Core | done | Added broad reflections from actual strip lights on these metal props. Reframed the helix above the rail, increased torsion, enlarged links and spaced the spheres on an expanding shell. Raised the plate view and widened the highlights on travelling crests. |
+| 5 | Laser Cavern, Fan, Show, Lasers 3D | done | Four-bar cues and one-beat morphs for the 2D rigs, including Cavern colour. Darker rock, eased spreads, inset Fan projector and finer wisps. Kept Show’s smoke gaps. Pulled back the low 3D shot, faded close edges and lowered the supporting fans in beams, sheets and smoke. |
+| 6 | Fluid 3D, Chladni, Particle Fountain | done | Fluid kicks drive two compact opposing jets at the dye feeds. A brief surface shear leaves the fine folds out of feedback. Chladni lifts the centre before the ring peaks. Fountain opens the spray already at each nozzle while airborne sparks follow their arcs. |
 | 7 | Neon Portals, Prism Field, Lattice, Neon Coaster | not started | — |
 | 8 | Drone trio, Particle Iso, Morph | not started | — |
 | 9 | Decks, CDJ, Groovebox | not started | — |
 | 10 | Robot Band, Warehouse Haze, Stage Rig | not started | — |
 
-**First checks.** Compare the stand-in’s torso at 20 s and Outline’s backlights at 9 s. Watch a rising tone and its decay in VU. Check that the sunset stays still on kicks, that cloud gaps and wind ripples move, and that both flights meet 1.3 ms at 1080p. Report camera prep separately from rendering.
+**Round 1 evidence.** Build and shaders passed, 361 tests passed. At 1080p Clouds fell from 6.57 to 0.27 ms and Dunes from 5.01 to 0.18 ms. Both meters fill upward and the VU patch is gone. Flame has a continuous torso and Outline lost its colour seam. Particles still bunched at the hips. Kick r was −0.18 for Particles, 0.06 for Flame and 0.19 for Dunes. Camera rendering including upload took 0.62–0.72 ms for the three edited scenes. Stand-in preparation added 1.93–31.37 ms.
+
+**Check next.** Revisit the performer at 20 s and the sand at 31 s. Check the chrome silhouettes on a dim phone, then watch the 3D crossings at 20 s and two four-bar laser changes. Compare the first frames after a kick in Fluid, Chladni and Fountain with the later curls, ring and spray. Check Fluid for any loss of marbling. Still frames alone cannot verify motion or VU decay.
 
 ## Summary
 

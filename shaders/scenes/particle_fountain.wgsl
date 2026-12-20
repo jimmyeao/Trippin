@@ -20,14 +20,14 @@ const FLOOR: f32 = -1.7;
 // Jet j's launch velocity for spark i (fresh randoms k picks).
 fn launch(i: u32, j: u32, k: u32) -> vec3<f32> {
     let fj = f32(j);
-    let swivel = 0.35 * sin(TAU * u.flow / 32.0);
+    let swivel = 0.24 * sin(TAU * rx_beat() / 32.0);
     // The mids fan the jets out.
-    let spread = 0.24 + 0.06 * u.pres4.y + 0.16 * u.lvl4.y;
+    let spread = 0.23 + 0.13 * rx_mids() + 0.054 * rx_kick();
     let ang = (fj - 2.0) * spread + swivel + (sim_rand_f(i, k) - 0.5) * 0.12;
     let az = (sim_rand_f(i, k + 1u) - 0.5) * 0.5;
     // The loudness throws them higher, and the jets surge on each kick: a
     // spark keeps the push it was launched with, so a kick climbs the jet.
-    let v0 = (2.1 + 0.9 * sim_loud() + 0.35 * u.pres4.x + 1.9 * u.hits4.x) * (1.0 - 0.3 * u.calm) * (0.9 + 0.2 * sim_rand_f(i, k + 2u));
+    let v0 = (2.25 + 0.55 * rx_mids() + 0.48 * rx_bass() + 0.91 * rx_kick()) * (1.0 - 0.3 * u.calm) * (0.9 + 0.2 * sim_rand_f(i, k + 2u));
     return vec3<f32>(sin(ang) * v0, cos(ang) * v0, sin(az) * v0 * 0.4);
 }
 
@@ -58,14 +58,14 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
     let x = p.pos.xyz;
     var acc = vec3<f32>(0.0, -G, 0.0) - p.vel.xyz * 0.25;
     // The mids stir the falling sparks.
-    acc += sim_curl(x * 0.5 + vec3<f32>(0.0, u.clock4.z * 0.02, 0.0)) * (0.2 + 3.0 * u.lvl4.y) * smoothstep(0.1, 0.8, p.pos.w);
+    acc += sim_curl(x * 0.5 + vec3<f32>(0.0, u.clock4.z * 0.02, 0.0)) * (0.2 + 2.4 * rx_mids()) * smoothstep(0.1, 0.8, p.pos.w);
     // The highs make them fizz.
     let jt = vec3<f32>(sim_rand_f(i, 0u), sim_rand_f(i, 1u), sim_rand_f(i, 2u)) - vec3<f32>(0.5);
-    acc += jt * u.lvl4.w * 10.0;
+    acc += jt * rx_hats() * 9.0;
     var v = p.vel.xyz + acc * dt;
     // Kick: the sparks in the air jolt outward.
     let k = simc.onset.x * (1.0 - 0.8 * u.calm);
-    v += vec3<f32>((x.x - base(j).x) * 1.2, 0.5, 0.0) * k;
+    v += vec3<f32>(clamp(x.x - base(j).x, -0.8, 0.8) * 0.53, 0.32, 0.0) * k;
     p.vel = vec4<f32>(v, p.vel.w);
     p.pos = vec4<f32>(x + v * dt, p.pos.w + dt);
     return p;
@@ -80,10 +80,21 @@ fn view(w: vec3<f32>) -> vec3<f32> {
 fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> POut {
     var o: POut;
     let pp = sim_p[ii];
-    let w = pp.pos.xyz;
-    let a = view(w);
+    // The spray already in the nozzle opens on the hit. Blend out
+    // along the launch arc so the rising plume keeps its momentum.
+    // Rotate both ends of the streak about the same fixed pivot.
+    let j = ii % 5u;
     let age = pp.pos.w;
-    let sq = sim_quad(a, view(w - pp.vel.xyz * 0.035), vi, 0.006 * (1.0 - 0.15 * min(age, 2.0)), 1.7);
+    let pivot = base(j);
+    let surge = rx_kick() * (1.0 - smoothstep(0.17, 0.68, age));
+    let angle_k = (2.0 - f32(j)) * 0.175 * surge;
+    let turn = rot(angle_k);
+    let jet = pp.pos.xyz - pivot;
+    let sweep = turn * jet.xy;
+    let w = pivot + vec3<f32>(sweep.x, sweep.y * (1.0 + 0.23 * surge), jet.z);
+    let v = turn * pp.vel.xy;
+    let velocity = vec3<f32>(v.x, v.y * (1.0 + 0.23 * surge), pp.vel.z);
+    let sq = sim_quad(view(w), view(w - velocity * 0.035), vi, 0.006 * (1.0 - 0.15 * min(age, 2.0)), 1.7);
     o.pos = sq.pos;
     o.q = sq.q;
     let fj = f32(ii % 5u);
@@ -108,7 +119,7 @@ fn fs_particles(in: POut) -> @location(0) vec4<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
     // Trails: the sparks streak as they fly.
-    var col = prev(in.uv) * 0.7;
+    var col = prev(in.uv) * 0.55;
     col += palette(0.1) * palette(0.1) * exp(-length((p - vec2<f32>(0.0, 0.75)) * vec2<f32>(0.5, 2.5)) * 3.0) * 0.04;
     return vec4<f32>(finite(col), 1.0);
 }

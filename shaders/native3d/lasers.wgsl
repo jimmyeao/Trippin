@@ -155,7 +155,7 @@ fn density(p: vec3f) -> f32 {
         let t = t0+(f32(k)+jitter)*dt;
         let p = ro+rd*t;
         let value = textureSampleLevel(light_vol, clamp_smp,(p-lo)/span, 0.0);
-        var d = value.a*smoothstep(1.5, 6.0, t);
+        var d = value.a*smoothstep(4.0, 9.5, t);
         if d<0.001 { continue; }
         let fine = textureSampleLevel(noise, wrap_smp,(p-1.6*f.g[0].xyz)*(3.0/26.0)+0.53, 0.0).b;
         d *= saturate((fine-0.28)*2.2)*1.5;
@@ -190,13 +190,21 @@ fn quad(v: u32) -> vec2f {
     let clip = select(vec4f(2.0, 2.0, 2.0, 1.0), f.view_proj*vec4f(p, 1.0), w>0.0001);
     return Scan(clip, p, vec2f(s, t), col);
 }
+// Widen the exclusion zone toward the corners. A long grazing
+// crossing there used to read as a strip stuck to the camera.
+fn lens_fade(wp: vec3f) -> f32 {
+    let clip = f.view_proj * vec4f(wp, 1.0);
+    let ndc = abs(clip.xy) / max(0.001, clip.w);
+    let margin = 3.3 * smoothstep(0.57, 1.0, max(ndc.x, ndc.y));
+    return smoothstep(4.4, 9.6, distance(wp, f.cam.xyz) - margin);
+}
 @fragment fn fs_sheet(i: Scan) -> @location(0) vec4f {
     let v = f.cam.xyz-i.wp;
     let n = normalize(cross(dpdx(i.wp), dpdy(i.wp))+1e-6);
     let edge = min(4.0, 1.0/(abs(dot(n, normalize(v)))+0.15));
-    let smoke = 0.35+1.3*saturate(density(i.wp)*1.6);
+    let smoke = 0.08+1.25*saturate(density(i.wp)*1.6);
     let t = i.uv.y;
-    let fade = smoothstep(2.0, 5.5, length(v))*(1.0-smoothstep(26.0, 38.0, t))*smoothstep(0.0, 0.6, t);
+    let fade = lens_fade(i.wp)*(1.0-smoothstep(26.0, 38.0, t))*smoothstep(0.0, 0.6, t);
     return vec4f(i.col.rgb*(i.col.a*smoke*edge*fade*ACES_MATCH/(1.0+0.22*t)), 0.0);
 }
 @vertex fn vs_beam(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Scan {
@@ -205,7 +213,7 @@ fn quad(v: u32) -> vec2f {
     let d = beam(i);
     let cp = f.cam.xyz-o;
     let near = length(cp-d.xyz*clamp(dot(cp, d.xyz), 0.0, 40.0));
-    let lens = smoothstep(0.75, 4.0, near);
+    let lens = smoothstep(1.7, 5.7, near);
     let side = normalize(cross(d.xyz, cp)+1e-6);
     let x = (uv.x*2.0-1.0)*3.0;
     let t = uv.y*40.0;
@@ -217,6 +225,6 @@ fn quad(v: u32) -> vec2f {
     let core = exp(-x*3.5);
     let c = i.col.rgb*(core*3.0+0.35*exp(-x*0.9))+core*0.55;
     let smoke = mix(1.0, 0.06+2.3*saturate(density(i.wp)*1.4), 0.9);
-    let fade = smoothstep(0.0, 0.02, i.uv.y)*(1.0-smoothstep(0.9, 1.0, i.uv.y))*smoothstep(2.0, 5.5, distance(i.wp, f.cam.xyz));
+    let fade = smoothstep(0.0, 0.02, i.uv.y)*(1.0-smoothstep(0.9, 1.0, i.uv.y))*lens_fade(i.wp);
     return vec4f(c*(smoke*fade*i.col.a*ACES_MATCH), 0.0);
 }

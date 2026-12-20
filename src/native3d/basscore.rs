@@ -102,9 +102,9 @@ impl Basscore {
                 *slot = None;
                 continue;
             }
-            let env = smooth01(ring.age / 0.15) * (1.0 - ring.r).max(0.0).powf(1.5);
+            let env = smooth01(ring.age / 0.065) * (1.0 - ring.r).max(0.0).powf(1.5);
             out.g[1][i] = ring.r;
-            out.g[2][i] = 1.8 * ring.strength * env * self.kick_rings;
+            out.g[2][i] = 2.55 * ring.strength * env * self.kick_rings;
         }
     }
 }
@@ -169,7 +169,7 @@ impl Show for Basscore {
         let b = rx.cam_beat;
         let swing = (b * (TAU / 128.0)).sin();
         let r = 34.0 - 6.0 * tn + (b * (TAU / 64.0)).sin() * 3.0;
-        let y = 14.0 + (b * (TAU / 48.0)).sin() * 1.2;
+        let y = 21.0 + (b * (TAU / 48.0)).sin() * 1.2;
         let want = [swing.sin() * r, y, -swing.cos() * r];
         out.cam = stage::orbit(&mut self.rig, rx, dt, want, 3.5, self.zoom, SHAFT_R + 5.5);
 

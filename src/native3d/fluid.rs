@@ -1,6 +1,6 @@
 use super::{
     mesh::*,
-    rx::Rx,
+    rx::{KickStroke, Rx},
     show::{Frame, Geometry, Pal, Show},
 };
 use std::f32::consts::TAU;
@@ -10,11 +10,12 @@ pub struct Fluid {
     prev: Option<f32>,
     orbit: f32,
     ink: f32,
+    stroke: KickStroke,
     colour: V3,
 }
 impl Default for Fluid {
     fn default() -> Self {
-        Self { k: [40., 1.6, 1.6, 1., 1., 0.8], prev: None, orbit: 0., ink: 0., colour: [0.; 3] }
+        Self { k: [40., 1.6, 1.6, 1., 1., 0.8], prev: None, orbit: 0., ink: 0., stroke: KickStroke::default(), colour: [0.; 3] }
     }
 }
 impl Show for Fluid {
@@ -45,6 +46,8 @@ impl Show for Fluid {
     }
     fn cut_in(&mut self) {
         self.prev = None;
+        self.stroke = KickStroke::default();
+        self.ink = 0.;
     }
 
     fn frame(&mut self, rx: &Rx, pal: &Pal, dt: f32, out: &mut Frame) {
@@ -67,6 +70,7 @@ impl Show for Fluid {
         let [r, gc, b] = pal.at(hue);
         g[1] = [r, gc, b, shine];
         g[2][0] = rx.gain(0.75, 1.3);
+        g[2][1] = self.stroke.step(rx, dt) * force.min(1.5) * (0.72 + 0.28 * rx.bass_fast);
         // Each slot has independent force and pigment footprints.
         for (i, band) in [rx.bass_fast, rx.mid_fast, rx.high_fast].into_iter().enumerate() {
             let (s, c) = (self.orbit + i as f32 * TAU / 3.).sin_cos();
@@ -81,22 +85,19 @@ impl Show for Fluid {
             g[14 + i] = [r, gc, b, amount];
         }
         g[12] = [0.; 4];
+        g[19] = [0.; 4];
         if rx.kick_onset {
-            // Push tangentially through the dyed annulus. A small splat in
-            // empty water can disappear almost entirely under projection.
-            let (s, c) = (self.orbit + 1.25 * phrase.sin()).sin_cos();
-            let radius = 0.205 + 0.055 * (2. * phrase).cos();
+            // Strike where pigment is arriving, not at an independent
+            // orbital phase that can put the impulse in clear water.
             let speed = 1.8 * (1.55 + 2.4 * rx.bass_fast) * force;
-            // Carry the impulse through the rest of the tank as a broad
-            // circulation. Reverse with the phrase like the three jets.
             let turn = swing.signum();
-            // A tank-wide turn swirled everything into one disc, even pulsed
-            // on the kick (kicks every beat add up). The kick stays in the jet.
-            let spin = 0.0 * turn;
-            // The circulation moves the field. Keep the jet local so
-            // its two counter-rotating curls fit inside the dyed ring.
-            g[7] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * 2.6, rad * 1.05];
-            g[12] = [(-s * turn - 0.35 * c) * speed / aspect, (c * turn - 0.35 * s) * speed, spin, 0.];
+            for (j, (spot, velocity)) in [(7, 12), (18, 19)].into_iter().enumerate() {
+                let jet = g[4 + j];
+                let (s, c) = (self.orbit + j as f32 * TAU / 3.).sin_cos();
+                let impulse = if j == 0 { speed } else { -0.72 * speed };
+                g[spot] = [jet[0], jet[1], rad * 2.55, rad * 1.05];
+                g[velocity] = [(-s * turn - 0.35 * c) * impulse / aspect, (c * turn - 0.35 * s) * impulse, 0., 0.];
+            }
             self.colour = pal.hue(hue + 0.5 + 0.15 * phrase.sin());
             self.ink = 0.9;
         }

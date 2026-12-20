@@ -50,7 +50,11 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @locatio
         h = n.x * m.y - m.x * n.y;
         let xz = (uv - 0.5) * 44.0;
         let delta = vec4<f32>(length(xz)) - f.g[1];
-        let lift = h * mode.z * mode.w + dot(f.g[2], exp(-delta * delta * 0.15));
+        let stroke = d.p.w * exp(-dot(xz, xz) / 124.0);
+        let wave = dot(f.g[2], exp(-delta * delta * 0.112));
+        // Displace the nodes as a group at impact, leaving the surrounding
+        // folds in their own mode. Bound the highest combined crest.
+        let lift = h * mode.z * mode.w + 10.5 * tanh((5.6 * stroke + wave) / 10.5);
         local_pos = vec3<f32>(xz.x, lift, xz.y);
     }
     let p = vec4<f32>(local_pos, 1.0);
@@ -132,7 +136,7 @@ fn chladni(i: VOut) -> vec3<f32> {
     // A narrow highlight follows the crest through gaps in the sand.
     // Measure on the plate so it stays attached through every flex.
     let delta = vec4<f32>(length(i.uv - 0.5) * 44.0) - f.g[1];
-    let crest = dot(f.g[2], exp(-delta * delta * 0.75));
+    let crest = dot(f.g[2], exp(-delta * delta * 0.56));
     let colour = c * c * (glow + fill) + c * (0.18 * crest + 0.42 * rim);
     return colour * exp(-dist / 500.0) * edge * d.p.z;
 }
@@ -226,7 +230,13 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
     let spokes = wire(i.uv.x * 96.0) * smoothstep(0.04, 0.2, r);
     let glow = clamp(abs(i.h) * 0.35, 0.0, 1.0);
     let edge = 1.0 - smoothstep(0.82, 1.0, r);
-    let brightness = (rings + spokes * 0.8) * (0.25 + 1.5 * glow) + 0.05 * (0.5 + glow);
-    let c = pal(f.g[0].z + r * 0.3 + i.h * 0.02);
-    return vec4<f32>(c * c * brightness * edge * f.g[0].w * ACES_MATCH, 0.0);
+    // Separate the crests from the slower standing wave. At the far
+    // edge integrate across the projected width of a pixel as well.
+    let dx = (vec4<f32>(r) - f.g[1]) / (0.043 + min(fwidth(r), 0.025));
+    let crest = min(1.0, dot(f.g[2], exp(-dx * dx)));
+    let brightness = (rings + spokes * 0.68) * (0.48 + 1.6 * glow) + 0.055 + 0.13 * glow;
+    let c = pal(clamp(f.g[0].z + 0.16 + r * 0.5 + i.h * 0.025, 0.01, 0.99));
+    let filament = mix(c * c, c, 0.52) * brightness;
+    let tip = (c + vec3<f32>(0.52, 0.38, 0.22)) * crest * (0.65 + rings);
+    return vec4<f32>((filament + tip) * edge * f.g[0].w * ACES_MATCH, 0.0);
 }

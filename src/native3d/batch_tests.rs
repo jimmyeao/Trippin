@@ -6,6 +6,32 @@ use super::rx::Rx;
 use super::show::{self, Frame, Geometry, Pal};
 
 #[test]
+fn chrome_shots_clear_the_foreground_at_minimum_camera_distance() {
+    let mut rx = Rx::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for name in ["chrome_helix", "chains", "gallery_cube"] {
+        let mut show = show::by_name(name).unwrap();
+        let meshes = show.build();
+        show.set_params(&[1., 1., 1., 0.5]);
+        let mut f = Frame::default();
+        for shot in 0..3 {
+            show.cut_in();
+            f.begin();
+            rx.beat_s = 32. * shot as f32;
+            rx.kick = 1.;
+            show.frame(&rx, &pal, 1. / 60., &mut f);
+            assert!(f.draws.iter().all(|d| d.mesh < meshes.len()));
+            let [_, y, z] = f.cam.pos;
+            match name {
+                "chrome_helix" => assert!(y > 4.6 && y > f.cam.look[1]),
+                "chains" => assert!(z <= -3.6),
+                _ => assert!(z <= 0.65),
+            }
+        }
+    }
+}
+
+#[test]
 fn first_rising_frame_reaches_all_three_kick_paths() {
     use super::rx::{Drops, Feed, SpecPeak};
     use crate::render::Uniforms;
@@ -44,6 +70,12 @@ fn first_rising_frame_reaches_all_three_kick_paths() {
                 // The kick is the jet's push (no tank-wide turn: it swirled
                 // the paint into one disc).
                 assert_eq!(f.g[12][0].hypot(f.g[12][1]) > 0., rx.kick_onset);
+                assert_eq!(f.g[19][0].hypot(f.g[19][1]) > 0., rx.kick_onset);
+                if rx.kick_onset {
+                    assert_eq!(&f.g[7][..2], &f.g[4][..2]);
+                    assert_eq!(&f.g[18][..2], &f.g[5][..2]);
+                    assert!(f.g[2][1] > 0.5);
+                }
             } else {
                 let stroke = if name == "lasers" {
                     // Outermost ray on the open fan. Read its actual

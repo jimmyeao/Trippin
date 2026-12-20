@@ -48,7 +48,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let roll = tnoise(q);
     let curl = tnoise(q * 2.8 + vec3<f32>(roll.b, 0.0, t * 0.2));
     let wind = (roll.b - 0.5) * 1.9 + (curl.g - 0.48) * 0.55;
-    let side = (0.028 + 0.043 * kick) * turb / asp;
+    // The head is often near the top crop. Throw the front sideways
+    // along the arms too, so a kick survives that crop.
+    let side = (0.025 + 0.195 * kick) * turb / asp;
     var heat = 0.0;
     for (var k = 0; k < 12; k++) {
         let f = (f32(k) + 0.2) / 12.0;
@@ -56,7 +58,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let plume = tnoise(q + vec3<f32>(0.0, rise * 1.65, f * 0.18));
         let shift = (lean + turb * (wind + 1.6 * (plume.b - 0.5))) * rise / asp;
         let p = uv + vec2<f32>(shift, rise);
-        let dx = vec2<f32>(side * (0.22 + 1.3 * f) * (0.8 + wind), 0.0);
+        let dx = vec2<f32>(side * (0.12 + 1.6 * sqrt(f)) * (0.8 + wind), 0.0);
         let mask = max(body(p, 2.0), 0.8 * max(body(p + dx, 2.4), body(p - dx, 2.4)));
         heat = max(heat, mask * (1.0 - f) * (1.0 - f));
     }

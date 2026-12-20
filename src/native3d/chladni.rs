@@ -1,4 +1,4 @@
-//! chladni_3d: a Chladni plate, flexing through its rest position
+//! chladni_3d: a Chladni plate, flexing around its rest position
 //! every beat. The sand traces nodes of the mode even while a kick
 //! travels across the surface (ChladniShow.cs, WireSurface mode 2).
 
@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 
 use super::lit::smooth01;
 use super::mesh::{self, MeshData};
-use super::rx::{ClkAcc, Rx};
+use super::rx::{ClkAcc, KickStroke, Rx};
 use super::show::{CamRig, Draw, Frame, Pal, Show};
 use super::stage::{self, BeatClock, param};
 use super::xf::{Xf, euler};
@@ -18,6 +18,7 @@ pub struct Chladni {
     rig: CamRig,
     spin: ClkAcc,
     beats: BeatClock,
+    stroke: KickStroke,
     // Four (age, kick peak) pairs so a new kick doesn't flatten the
     // previous crest while it's still travelling towards the corners.
     strikes: [(f32, f32); 4],
@@ -34,6 +35,7 @@ impl Default for Chladni {
             rig: CamRig::default(),
             spin: ClkAcc::default(),
             beats: BeatClock::default(),
+            stroke: KickStroke::default(),
             strikes: [(2.0, 0.0); 4],
             depth: 1.0,
             ripple: 1.0,
@@ -76,6 +78,7 @@ impl Show for Chladni {
     fn cut_in(&mut self) {
         self.rig.snap();
         self.beats = BeatClock::default();
+        self.stroke = KickStroke::default();
         self.strikes = [(2.0, 0.0); 4];
     }
 
@@ -89,9 +92,11 @@ impl Show for Chladni {
         let n = prev[0] + (next[0] - prev[0]) * m + 0.53 * rx.mid_fast;
         let k = prev[1] + (next[1] - prev[1]) * m + 0.42 * rx.high_fast;
         let quiet = 1.0 - 0.6 * rx.tension;
-        let amp = (2.5 + 5.0 * rx.bass_fast + 4.0 * rx.impact) * quiet * self.depth;
-        let drive = (0.35 + 0.9 * rx.bass_fast).min(1.0) * (1.0 - 0.7 * rx.calm);
-        let vib = 1.0 + ((b * TAU).cos() - 1.0) * drive;
+        // Full inversion twice per beat buried the actual strike. Keep
+        // the modes legible between hits, with a small standing vibration.
+        let amp = (2.2 + 2.45 * rx.bass_fast + 1.8 * rx.impact) * quiet * self.depth;
+        let vib = 0.78 + 0.22 * (b * TAU).cos();
+        let strike = self.stroke.step(rx, dt) * quiet * self.ripple;
         out.g[0] = [n, k, amp, vib];
         if rx.kick_onset {
             self.strikes.rotate_right(1);
@@ -104,16 +109,16 @@ impl Show for Chladni {
                 *peak = (*peak).max(rx.kick);
             }
             *age = (*age + dt).min(2.0);
-            let envelope = smooth01(*age / 0.07) * (-1.65 * *age).exp();
+            let envelope = smooth01(*age / 0.044) * (-2.5 * *age).exp();
             out.g[1][i] = 32.0 * *age;
-            out.g[2][i] = 8.5 * *peak * envelope * quiet * self.ripple;
+            out.g[2][i] = 10.0 * *peak * envelope * quiet * self.ripple;
         }
         let hue = self.hue + 0.1 * (phrase * 0.5).sin();
         let yaw = self.spin.step(rx.clk, self.spin_amt) * 0.4 + 25.0 * self.spin_amt * phrase.sin();
         out.draws.push(Draw {
             xf: Xf::tr([0.0, 3.0, 0.0], euler(0.0, yaw, 0.0)),
             add: true,
-            ..Draw::at(0, [0.0; 3], [2.0, hue, 0.8 * rx.gain(0.35, 1.6), 0.0])
+            ..Draw::at(0, [0.0; 3], [2.0, hue, 0.8 * rx.gain(0.35, 1.6), strike])
         });
         // A low, shallow arc puts the lit plate across about four fifths
         // of a 16:9 frame. Keep the eye outside even a raised corner.
@@ -142,6 +147,7 @@ mod tests {
         show.frame(&rx, &pal, 0.02, &mut f);
         let mode = f.g[0];
         assert_eq!(f.g[2][0], 0.0);
+        assert!(f.draws[0].p[3] > 0.8); // centre moves before the ripple peaks
         f.begin();
         rx.kick_onset = false;
         rx.kick = 0.7;

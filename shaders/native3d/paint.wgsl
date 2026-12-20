@@ -32,10 +32,9 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
     // Brake fast jets before the next impulse. Leave the slow folds to
     // the Flow life control. A held velocity ceiling hid successive hits.
     v /= 1.0+f.g[0].x*14.0*max(0.0,length(v)-0.24);
-    // Curl of (1-x²)(1-y²) in tank coordinates. Tangent to every wall
-    // and divergence free, so projection keeps the whole-field turn.
-    let q = uv*2.0-1.0;
-    v += f.g[12].z*vec2f(-q.y,q.x)*(1.0-q*q);
+    // Counter-jet on the second dyed lobe. Both velocities are impulses
+    // on one frame, before the pressure projection and dye backtrace.
+    v += f.g[19].xy*weight((uv-f.g[18].xy)*aspect, f.g[18].z);
     for (var j = 0; j<5; j++) {
         let spot = f.g[4+j];
         v += f.g[9+j].xy*weight((uv-spot.xy)*aspect, spot.z);
@@ -200,8 +199,15 @@ fn gradient(t: texture_2d<f32>, uv: vec2f, r: f32) -> vec4f {
     return vec4f(a.x, b.x, a.w, b.w);
 }
 @fragment fn fs_fluid(i: Full) -> @location(0) vec4f {
-    let d = sample_at(src, i.uv);
-    let n = normalize(vec3f(-3.0*gradient(src, i.uv, 1.5).zw, 1.0));
+    // The meniscus shears on the leading edge while the two jets roll
+    // up. Sample pigment and relief at the same displaced point. Keeping
+    // this short elastic motion out of feedback preserves the fine folds.
+    let a = (i.uv-f.g[4].xy)*aspect;
+    let b = (i.uv-f.g[5].xy)*aspect;
+    let twist = a*weight(a, 0.208)-b*weight(b, 0.208);
+    let uv = i.uv+vec2f(-twist.y, twist.x)*0.6*f.g[2].y/aspect;
+    let d = sample_at(src, uv);
+    let n = normalize(vec3f(-3.0*gradient(src, uv, 1.5).zw, 1.0));
     let l = normalize(vec3f(-0.5, 0.6, 0.65));
     let shine = pow(saturate(dot(n, normalize(l+vec3f(0.0, 0.0, 1.0)))), 60.0)*f.g[1].w;
     let bg = mix(vec3f(0.004, 0.004, 0.008), f.g[1].xyz*f.g[1].xyz*0.03,(1.0-i.uv.y)*0.8);
