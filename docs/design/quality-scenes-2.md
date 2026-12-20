@@ -35,3 +35,24 @@ Four of ten scenes are ready for review. Start with **Gloaming Gill** to see lig
 - **Mercury Cadence** traces the neighbouring weight in each reflection and mirrors the assembly in the floor. Added visible support rails for portrait. Widening the bands alone left too little movement when the weights met. Opposing rotations and the coupled swing raised kick r from 0.20 to 0.41 without pulsing exposure.
 - Local timings and real-track measurements use the Round 1 setup. Checked both orientations and additional points in the swing. All four shaders use fixed array indices. M2 performance awaits hardware testing.
 - Both additions have catalogue entries and tags. An isolated built-in energy run rated Gloaming Gill 0.70 and Mercury Cadence 0.59. Local release build and shader checks passed, with 374 tests passing, three ignored and the seven localhost tests left for the automatic run.
+
+## Round 3
+
+Six of ten scenes are ready for review. Try **Amber Draw** first in portrait to see the bubbles travel through the main drop. On **Oxide Waltz**, watch how the tape follows the tension rollers and how the two reels turn at different speeds.
+
+| Scene | Work and response | 1080p ms/frame | Kick r | Status |
+| --- | --- | ---: | ---: | --- |
+| `amber_draw` | Backlit wax cells with five suspended threads of honey. Eased kick and bass lengthen and thicken the central drop. Three eased spectrum bins stretch the smaller drops. Mid and full-band clocks steer the sway, refraction and drifting bubbles. | 0.30 | 0.64 | Built, previewed |
+| `oxide_waltz` | Open-reel recorder with brushed aluminium, copper tape and twin needle meters. Kick opens the illuminated scales, swings the tension arms and moves the tape. Eased spectrum bins set the light visible through the reels. The full-band clock turns the reels at speeds matched to their winding radii. | 0.32 | 0.42 | Built, previewed |
+| `gloaming_gill_3d` | Replaced the fine fluting at the narrow stem with broader fibres, a soft blue rim and reflected cap colour. Eased mids now widen the drift of the spores. | 0.19 | 0.54 | Refined, previewed |
+| `mercury_cadence` | Spread the floor reflection along the lacquer grain, keeping the image sharper near each weight. Kept the swing and opposing inlay motion. | 0.33 | 0.41 | Refined, previewed |
+| `malachite_coil_3d` | Overlapping gold rims and the curved silhouette stay distinct through the bend. | 0.19 | 0.48 | Reviewed, unchanged |
+| `opal_narrows` | The rough side and polished face stay separated and the crystal pocket retains a dark centre. | 0.20 | 0.64 | Reviewed, unchanged |
+
+### Review notes
+
+- Round 2 passed the build, all shaders and 381 tests with three ignored. All names in this set are original. The comparison row `laser_tunnel_3d` still has a darker middle formation with a visible square and smoke, matching the previous sheet. Left it alone.
+- **Amber Draw** uses a continuous liquid profile with curved normals, thickness-dependent absorption and two layers of trapped air. Smoothed the thread axes and joins to remove refraction seams, then filtered the narrow strip lights at grazing angles.
+- **Oxide Waltz** separates the faceplate, winding, flange and hub in depth. Fixed the cutout mask, followed the tape tangent from each reel to its roller and blended the two lights behind the deck to remove a centre seam in portrait. The winding radii stay fixed for a seamless loop.
+- Both additions use procedural shading and constant spectrum indices. The built-in energy pass rated Amber Draw 0.63 and Oxide Waltz 0.49. Both have catalogue entries and tags.
+- Local RTX 5070 Ti timings use 120 frames at 1080p. Reactivity uses the same 12-second track excerpt as Round 1. Checked both orientations and the 9, 20 and 31 second track frames. Release build and shader validation passed. 374 tests passed with three ignored and seven localhost tests left for the automatic run. M2 timings remain unmeasured.

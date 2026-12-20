@@ -133,8 +133,6 @@ fn mc_metal(o:vec3f,r:vec3f,hit:McHit,swing:f32,t:f32) -> vec3f {
         col = mc_metal(o,ray,h,swing,t);
     } else if ground<24. {
         let p = o+ray*ground;
-        let bounced = vec3f(ray.x,-ray.y,ray.z);
-        let image = mc_trace(p,bounced,swing);
         var floor_col = vec3f(0.003,0.005,0.012);
         for(var j=-2;j<=2;j++) {
             let c = mc_centre(f32(j),swing);
@@ -143,8 +141,19 @@ fn mc_metal(o:vec3f,r:vec3f,hit:McHit,swing:f32,t:f32) -> vec3f {
             let light = palette(0.53+0.18*f32(j)+0.064*sin(t));
             floor_col += light*light*0.19*bounce*(1.-0.91*mc_bell(4.*dist));
         }
-        if image.dist<50. {
-            floor_col += mc_metal(p,bounced,image,swing,t)*0.31*exp(-0.39*image.dist);
+        // Brushed lacquer spreads the reflected image along the grain.
+        // Keep the footprint narrow at the contact shadows.
+        if p.z<1. {
+            let blur = 0.001+0.004*smoothstep(0.,3.,-p.z);
+            for(var tap=-2;tap<=2;tap++) {
+                let offset = f32(tap);
+                let bounced = normalize(vec3f(ray.x,-ray.y+offset*blur,ray.z));
+                let image = mc_trace(p,bounced,swing);
+                if image.dist<50. {
+                    let weight = (3.-abs(offset))/9.;
+                    floor_col += mc_metal(p,bounced,image,swing,t)*weight*0.38*exp(-0.54*image.dist);
+                }
+            }
         }
         col=mix(floor_col,col,smoothstep(1.,7.,p.z));
     }

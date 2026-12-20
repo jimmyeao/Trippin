@@ -36,7 +36,11 @@ fn surface(s:f32, lane:f32) -> vec3f {
     let rib = fluting*fluting*height*(1.-smoothstep(0.895,1.,u));
     let pulse = 0.36*kick+0.17*f.g[0].w;
     let span = 2.74+pulse+0.19*sin(3.*a+t)+0.088*ripple;
-    let r = 0.28+0.19*stem+reach*span+0.017*fluting*(1.-stem)
+    // The pleats merge into broader cords down the stalk. Keeping the
+    // full relief here aliases across the much smaller circumference.
+    let cords = cos(13.*ang+1.7*sin(8.*s+3.*a));
+    let r = 0.28+0.19*stem+reach*span+0.017*fluting*smoothstep(0.29,0.51,s)
+        +0.011*cords*(1.-smoothstep(0.26,0.48,s))
         +0.093*bell((u-0.966)*25.);
     let base = -0.93-1.01*stem-7.8*stem*stem;
     let y = base+1.28*u+0.22*sin(3.14159*u)+reach*(0.23*sin(2.*a-t)+0.15*ripple)
@@ -57,7 +61,7 @@ fn surface(s:f32, lane:f32) -> vec3f {
         let seed = salt(j);
         let z = 16.*salt(j+21.)-7.;
         let drift = fract(salt(j+7.)+t/TAU*(1.+floor(3.*seed)));
-        let p = vec3f(13.*(salt(j+12.)-0.5)+0.55*sin(7.*drift+seed*28.+t),
+        let p = vec3f(13.*(salt(j+12.)-0.5)+(0.55+0.12*f.g[1].x)*sin(7.*drift+seed*28.+t),
                       mix(5.,-6.,drift),z);
         let defocus = smoothstep(1.,8.,abs(z));
         let size = 0.008+seed*0.013+0.143*defocus*defocus;
@@ -120,5 +124,11 @@ fn surface(s:f32, lane:f32) -> vec3f {
     col += vec3f(0.51,0.82,1.)*(0.19*shine+0.09*fresnel)*occlusion*detail;
     col += jade*bell((s-0.31)*7.)*(0.06+0.21*ridge)*variation;
     col += (i.dye+vec3f(0.72,0.31,0.083))*edge*(0.48+0.83*fibre);
+    let stalk = normalize(vec3f(cos(a),0.,sin(a)));
+    let strands = 0.5+0.5*cos(17.*a+1.5*sin(22.*s+3.*a)+0.66*cos(7.*a+6.*s));
+    let warm = i.dye*bell((s-0.32)*9.)*max(0.,stalk.x);
+    let stem = jade*(0.035+0.23*max(0.,dot(stalk,l)))*(0.57+0.43*strands)
+        +0.31*warm+vec3f(0.09,0.28,0.61)*pow(1.-abs(dot(stalk,eye)),3.);
+    col = mix(stem,col,smoothstep(0.18,0.39,s));
     return vec4f(col*(0.22+0.78*smoothstep(-3.,1.,-i.p.z)),1.);
 }
