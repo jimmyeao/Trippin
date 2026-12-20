@@ -19,7 +19,6 @@
 
 use anyhow::{anyhow, Context, Result};
 use rten::{Model, NodeId, RunOptions, ThreadPool, Value};
-use rten_tensor::AsView;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -68,6 +67,7 @@ impl Kind {
 }
 
 /// A person mask, `w` x `h`, 0..1.
+#[derive(Clone, Default)]
 pub struct Mask {
     pub w: usize,
     pub h: usize,
@@ -189,7 +189,7 @@ pub struct Segmenter {
     output: NodeId,
     kind: Kind,
     /// Last mask, for smoothing over frames (less flicker at the edges).
-    prev: Vec<f32>,
+    prev: Mask,
 }
 
 /// Where MODNet is: the download dir, then `models/` in the working dir or
@@ -266,7 +266,7 @@ impl Segmenter {
         let model = Model::load(bytes).context("loading the segmentation model")?;
         let input = *model.input_ids().first().ok_or_else(|| anyhow!("model has no input"))?;
         let output = *model.output_ids().first().ok_or_else(|| anyhow!("model has no output"))?;
-        Ok(Segmenter { model, input, output, kind, prev: Vec::new() })
+        Ok(Segmenter { model, input, output, kind, prev: Mask::default() })
     }
 
     pub fn is_modnet(&self) -> bool {
@@ -320,7 +320,7 @@ impl Segmenter {
             .next()
             .and_then(|o| o.into_tensor::<f32>())
             .ok_or_else(|| anyhow!("segmentation: output isn't f32"))?;
-        let mut m: Vec<f32> = t.to_vec();
+        let mut m = t.into_data();
         if m.len() < w * h {
             return Err(anyhow!("segmentation: output {} values, expected {}", m.len(), w * h));
         }
@@ -333,22 +333,22 @@ impl Segmenter {
     /// flickering, while a move still shows within a few frames.
     pub fn run(&mut self, rgb: &[u8]) -> Result<Mask> {
         let m = self.run_raw(rgb)?;
-        Ok(self.smooth(&m))
+        Ok(self.smooth(&m).clone())
     }
 
     pub fn reset_history(&mut self) {
-        self.prev.clear();
+        self.prev.v.clear();
     }
 
-    fn smooth(&mut self, m: &Mask) -> Mask {
-        if self.prev.len() == m.v.len() {
-            for (p, &v) in self.prev.iter_mut().zip(&m.v) {
+    fn smooth(&mut self, m: &Mask) -> &Mask {
+        if self.prev.v.len() == m.v.len() {
+            for (p, &v) in self.prev.v.iter_mut().zip(&m.v) {
                 *p += (v - *p) * 0.6;
             }
         } else {
-            self.prev = m.v.clone();
+            self.prev.clone_from(m);
         }
-        Mask { w: m.w, h: m.h, v: self.prev.clone() }
+        &self.prev
     }
 
     /// Cut the person out of an RGBA image in place (blocking): the mask
@@ -367,7 +367,7 @@ impl Segmenter {
             *cached = Some(raw);
         }
         let m = self.smooth(cached.as_ref().unwrap());
-        mask_into_alpha(&m, rgba, iw, ih);
+        mask_into_alpha(m, rgba, iw, ih);
         Ok(())
     }
 }
@@ -378,6 +378,7 @@ impl Segmenter {
 /// and switches to MODNet once that's loaded (downloaded first if needed).
 pub struct Cutter {
     tx: mpsc::SyncSender<(Vec<u8>, usize, usize)>,
+    spare: mpsc::Receiver<Vec<u8>>,
     rx: mpsc::Receiver<Mask>,
     last: Option<Mask>,
 }
@@ -385,21 +386,29 @@ pub struct Cutter {
 impl Cutter {
     pub fn start() -> Self {
         let (tx, frx) = mpsc::sync_channel::<(Vec<u8>, usize, usize)>(1);
+        let (recycle, spare) = mpsc::channel();
+        let _ = recycle.send(Vec::new());
         let (mtx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("cut-out".into())
             .spawn(move || {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker(frx, mtx)));
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker(frx, mtx, recycle)));
             })
             .ok();
-        Cutter { tx, rx, last: None }
+        Cutter { tx, spare, rx, last: None }
     }
 
     /// Put the person mask into `rgba`'s alpha: the newest mask made, and
     /// hand this frame to the worker if it's free. Until the first mask
     /// the frame is fully cut away (nothing rather than the whole room).
     pub fn cut(&mut self, rgba: &mut [u8], iw: usize, ih: usize) {
-        let _ = self.tx.try_send((rgba.to_vec(), iw, ih));
+        // One reusable buffer is also the queue slot. Don't allocate
+        // and copy 3.5 MiB just to discover the worker is still busy.
+        if let Ok(mut px) = self.spare.try_recv() {
+            px.clear();
+            px.extend_from_slice(rgba);
+            let _ = self.tx.try_send((px, iw, ih));
+        }
         while let Ok(m) = self.rx.try_recv() {
             self.last = Some(m);
         }
@@ -410,7 +419,11 @@ impl Cutter {
     }
 }
 
-fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>) {
+fn worker(
+    frx: mpsc::Receiver<(Vec<u8>, usize, usize)>,
+    mtx: mpsc::Sender<Mask>,
+    recycle: mpsc::Sender<Vec<u8>>,
+) {
     // The bundled model straight away; MODNet loads (or downloads) beside it.
     let mut seg = match Segmenter::new() {
         Ok(s) => s,
@@ -437,13 +450,18 @@ fn worker(frx: mpsc::Receiver<(Vec<u8>, usize, usize)>, mtx: mpsc::Sender<Mask>)
         let (w, h) = seg.size();
         dump::maybe(&seg, &px, iw, ih);
         let rgb = downscale_rgb(&px, iw, ih, w, h);
+        // The model owns the small RGB input now. Capture can queue
+        // another frame while inference is running.
+        if recycle.send(px).is_err() {
+            return;
+        }
         if let Ok(mut raw) = seg.run_raw(&rgb) {
             if crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed) {
                 raw.bridge_shirt(&rgb);
                 raw.remove_scraps();
             }
             let m = seg.smooth(&raw);
-            if mtx.send(m).is_err() {
+            if mtx.send(m.clone()).is_err() {
                 return;
             }
         }
@@ -596,6 +614,30 @@ pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cutout_reuses_one_frame_and_keeps_the_latest_mask_while_busy() {
+        let (tx, frames) = mpsc::sync_channel(1);
+        let (recycle, spare) = mpsc::channel();
+        let (masks, rx) = mpsc::channel();
+        let mut cutter = Cutter { tx, spare, rx, last: None };
+        recycle.send(Vec::new()).unwrap();
+        let mut px = [17, 18, 19, 255];
+        cutter.cut(&mut px, 1, 1);
+        assert_eq!(px[3], 0);
+        let (buf, _, _) = frames.try_recv().unwrap();
+        assert_eq!(buf, [17, 18, 19, 255]);
+        let address = buf.as_ptr();
+        masks.send(Mask { w: 1, h: 1, v: vec![0.5] }).unwrap();
+        cutter.cut(&mut px, 1, 1);
+        assert_eq!(px[3], 128);
+        assert!(frames.try_recv().is_err());
+        recycle.send(buf).unwrap();
+        cutter.cut(&mut px, 1, 1);
+        let (buf, _, _) = frames.try_recv().unwrap();
+        assert_eq!(buf.as_ptr(), address);
+        assert_eq!(buf, px);
+    }
 
     #[test]
     fn wake_scraps_leave_diagonal_fingers_and_another_person() {

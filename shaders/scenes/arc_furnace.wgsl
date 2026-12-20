@@ -52,10 +52,15 @@ fn af_hardware(p: vec2f, light: vec3f, back: vec3f, px: f32) -> vec3f {
     let n = vec3f(q,z);
     let ray = reflect(vec3f(0.0,0.0,-1.0),n);
     let fresnel = (1.0-z)*(1.0-z);
-    let softbox = af_glint((ray.y+0.59)*7.0)*smoothstep(-0.26,0.08,ray.z);
+    // Break the studio strip at the black flag. The two narrow blue
+    // reflections facing the gap belong to the discharge itself.
+    let softbox = af_glint((ray.y+0.59-0.23*ray.x)*9.0)
+        *smoothstep(-0.26,0.08,ray.z)*(1.0-smoothstep(0.32,0.48,ray.x));
+    let glint = af_glint(12.0*(ray.x+0.78))*af_glint(2.8*(ray.y-0.16));
+    let bounce = af_glint(15.0*(ray.y-0.52-0.24*ray.x))*smoothstep(-0.56,0.3,ray.x);
     let source = af_glint((q.x+0.8)*3.2)*af_glint(q.y*2.7);
-    let ball = copper*(0.12+0.17*z+0.46*fresnel)+gold*(softbox+0.29*af_glint(11.0*(ray.y-0.42)))
-        + light*(1.22*source+0.26*fresnel);
+    let ball = copper*(0.032+0.24*af_glint(2.6*(ray.y+0.36))+0.33*fresnel)
+        + gold*(1.47*softbox+0.47*bounce)+light*(1.22*source+0.26*fresnel+1.1*glint);
     return mix(col,ball,1.0-smoothstep(AF_RADIUS-px,AF_RADIUS+px,length(vec2f(stem,y))));
 }
 

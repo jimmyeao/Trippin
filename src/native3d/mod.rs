@@ -69,6 +69,7 @@ mod reed_engine;
 mod atlas_moth;
 mod crown_tide;
 mod hot_shop;
+mod pin_atlas;
 mod switchyard;
 pub mod ribbon;
 mod robot;

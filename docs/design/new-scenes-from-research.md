@@ -25,9 +25,12 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 17 | Water Ballet · `water_ballet` | Concert fountains exchange volleys of light across a city lake. | 2D WGSL | 0.40–0.95 | fixed |
 | 18 | Koi Current · `koi_current` | Two long-finned koi chase each other through moonlit water. | 2D WGSL | 0.25–0.65 | built |
 | 19 | Glass Keys · `glass_keys` | A spectrum plays three octaves of smoked crystal piano keys. | 2D WGSL | 0.25–0.55 | fixed |
-| 20 | Sleeve Notes · `sleeve_notes` | A black vinyl record slides out of a sleeve bearing the DJ’s logo. | 2D WGSL | 0.20–0.45 | built |
-| 21 | Arc Furnace · `arc_furnace` | The waveform becomes a braid of electricity between copper electrodes. | 2D WGSL | 0.35–0.80 | built |
+| 20 | Sleeve Notes · `sleeve_notes` | A black vinyl record slides out of a sleeve bearing the DJ’s logo. | 2D WGSL | 0.20–0.45 | fixed |
+| 21 | Arc Furnace · `arc_furnace` | The waveform becomes a braid of electricity between copper electrodes. | 2D WGSL | 0.35–0.80 | fixed |
 | 22 | Hot Shop · `hot_shop_3d` | A spinning gather of hot glass twists into two fluted bulbs. | native 3D | 0.30–0.75 | built |
+| 23 | Pin Atlas · `pin_atlas_3d` | A table of hexagonal pins lifts a relief map of the music. | native 3D | 0.35–0.80 | built |
+| 24 | Breakwater · `breakwater` | A lighthouse sweeps across a moonlit sea as the kick lifts the surf. | 2D WGSL | 0.30–0.75 | built |
+| 25 | Velvet Bloom · `velvet_bloom` | Seven tiers of velvet petals open around a golden centre. | 2D WGSL | 0.35–0.85 | built |
 
 ## Direction and score
 
@@ -121,6 +124,18 @@ An industrial peak for a club set. Five electric filaments bridge two polished t
 
 For the change of pace after a drop, one piece of coloured glass spins against a dark studio wall. Kick pinches the waist and inflates both ends, bass sets the resting diameter and the spectrum raises twelve flutes. Separate clocks turn the glass, reverse the twist and pull coloured threads through it. This uses Synesthesia’s idea of independent hit and travel channels for a material close-up.
 
+### 23 · Pin Atlas
+
+For a peak, 943 metal pins form a moving mountain chain on a rigid table. The eased spectrum sets its height. Kick pushes a circular ridge across it and bass sets the swell. Separate energy clocks steer the chain, carry the waves and move the camera. HeavyM’s separate face and edge lighting suggested the ceramic caps and luminous collars. VDMX’s audio textures suggested treating the sound as elevation.
+
+### 24 · Breakwater
+
+A lighthouse and a rocky point stay fixed against the moon. Kick widens the beam and lifts the breaking waves, bass sets the swell and spectrum bands vary the crests. A phrase swing steers the lamp as the energy clock carries foam across six layers of water. Remixvideo’s independent instrument layers suggested separating the light, water and drifting mist for a melodic breakdown.
+
+### 25 · Velvet Bloom
+
+A close view for a first dance. Individual petals have curled edges, fine veins and beads of dew. Kick opens the outer tiers, mids take over toward the centre and the spectrum varies the reach and curl of each petal. Slow clock swings turn the flower and stagger the tiers. Synesthesia’s separation of hit and travel channels and Resolume’s edge treatments inspired the moving silhouette and fine backlighting.
+
 ## Overnight round 1
 
 Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
@@ -172,3 +187,11 @@ Reviewed all 20 rows. Kick correlations ranged from 0.35 to 0.78. Reduced the wh
 Wake Print’s 29.15 ms included 28.11 ms of synchronous camera preparation. Rendering and upload took 1.04 ms. The live worker still uses the full model. The inclusive offline cost remains above budget.
 
 Added and built Sleeve Notes (0.59 energy), Arc Furnace (0.84) and Hot Shop (0.53). Check wide logos and groove shimmer, arc continuity at the terminals and glass highlights at full inflation. Added tests for matte islands, glass closure and camera clearance. Timings, renders and kick response for the new scenes are pending.
+
+## Overnight round 8
+
+Reviewed all 23 rows. Kick correlations ranged from 0.35 to 0.78. Rounded the shadow at the corners of Sleeve Notes and softened its spinning label print. Refined the copper reflections on Arc Furnace. Hot Shop and the other compositions held up across all three frames.
+
+Wake Print spent 27.71 of 28.74 ms on synchronous preparation. Upload and rendering took 1.03 ms. Removed redundant mask copies and gave the live worker one reusable capture buffer. It skips the copy while the slot is busy. Full-resolution model inference remains the main offline cost. Recheck the inclusive timing separately from the render cost.
+
+Extended the ranking and built Pin Atlas (0.73 energy), Breakwater (0.36) and Velvet Bloom (0.43). Added tests for camera buffer reuse, pin clearance and 16:9 framing. Check the relief at the nearest corners, the beam against the horizon and the petal edges through a full opening. Render, cost and kick measurements are pending.

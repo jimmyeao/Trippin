@@ -37,7 +37,11 @@ fn sn_record(p: vec2f, r: f32, t: f32, swing: f32, px: f32) -> vec3f {
         let divider = smoothstep(-0.004,0.004,q.y+0.072);
         let label = mix(gold,dye*dye,divider)*(0.64+0.15*sheen);
         let cut = sn_glint(213.0*(r-0.226))+sn_glint(243.0*(r-0.083));
-        let bars = step(0.0,cos(279.0*q.x))*step(abs(q.x),0.073)*step(abs(q.y-0.146),0.022);
+        // Soften the print by one pixel as the bars turn across the grid.
+        let aa = min(1.0,225.0*px);
+        let bars = smoothstep(-aa,aa,cos(279.0*q.x))
+            *(1.0-smoothstep(0.073-px,0.073+px,abs(q.x)))
+            *(1.0-smoothstep(0.022-px,0.022+px,abs(q.y-0.146)));
         col = mix(col,label*(1.0-0.83*bars)+0.57*gold*cut,1.0-smoothstep(0.245,0.25,r));
         col *= smoothstep(0.015,0.021,r);
     }
@@ -78,7 +82,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let px = 2.0/u.res_y;
     let q = rot(0.066+0.043*sweep)*p+vec2f(0.575,0.0);
     let disc = q-vec2f(SN_REST+SN_PULL*rx_kick()+SN_BASS*rx_bass(),0.0);
-    let edge = max(abs(q.x),abs(q.y))-SN_COVER;
+    let delta = abs(q)-SN_COVER;
+    // The distance to a corner is radial. Extending the two straight
+    // penumbras beyond it left a diagonal crease in the tabletop.
+    let edge = length(max(delta,vec2f(0.0)))+min(max(delta.x,delta.y),0.0);
     let paper = hash21(floor(in.pos.xy));
     let v = p.y+0.33*p.x-0.54*sweep;
     var col = mix(vec3f(0.019,0.025,0.046),vec3f(0.147,0.118,0.158),sn_glint(1.35*v));
