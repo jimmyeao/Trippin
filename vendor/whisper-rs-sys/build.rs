@@ -228,6 +228,10 @@ fn main() {
                 ),
             };
             let vulkan_lib_path = vulkan_path.join("Lib");
+            // Trippin: a reused target dir can retain a removed SDK in
+            // FindVulkan's cache even after VULKAN_SDK changes. Rediscover
+            // the headers, import library and shader tools as a set.
+            config.configure_arg("-UVulkan_*");
             println!("cargo:rustc-link-search={}", vulkan_lib_path.display());
         } else if cfg!(target_os = "macos") {
             println!("cargo:rerun-if-env-changed=VULKAN_SDK");

@@ -68,6 +68,8 @@ mod reed_engine;
 mod atlas_moth;
 mod crown_tide;
 mod hot_shop;
+mod escapement;
+mod lyra_cascade;
 mod pin_atlas;
 mod switchyard;
 pub mod ribbon;

@@ -1,4 +1,8 @@
 {
+  "ember_meridian": ["organic", "warm", "driving"],
+  "lyra_cascade_3d": ["abstract", "neon", "dark", "analyser"],
+  "black_current": ["abstract", "organic", "dark"],
+  "escapement_3d": ["geometric", "analyser", "driving"],
   "arc_furnace": ["neon", "dark", "driving", "analyser"],
   "arc_sweep": ["geometric", "neon", "analyser"],
   "arch_run": ["urban", "flight", "driving", "dark"],

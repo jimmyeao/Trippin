@@ -1472,7 +1472,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     v0.34.0). The crate is copied as published with `whisper.cpp` as a git **submodule** at a
     release tag (v1.9.6), and its version probe reads 1.9's `set(WHISPER_VERSION_*)`. After
     cloning or a new worktree run `git submodule update --init`; CI checks out submodules. To
-    update whisper.cpp, check out a newer tag in the submodule and build. Drop the patch once
+    update whisper.cpp, check out a newer tag in the submodule and build. The vendored
+    Windows build also passes `-UVulkan_*` on CMake configure so reused build directories
+    rediscover the active SDK after a switch. Drop the patch once
     whisper-rs-sys ships a current whisper.cpp.
   - **Build:** whisper-rs-sys's bundled bindings are Linux ones and fail on Windows (`FILE`
     layout asserts), so bindgen needs libclang (CI runners have it; locally set
