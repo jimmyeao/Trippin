@@ -1,58 +1,41 @@
 # M2 performance
 
-**Latest local result** — all five scenes met the 1.3 ms target in the 1080p six-scene run. Highlands has the least headroom. M2 Pro timings after the changes remain unmeasured.
+## Owner summary
 
-| Scene | M2 Pro before | 5070 Ti before | Round 1 automatic | Round 2 local |
-|---|---:|---:|---:|---:|
-| `highlands` | 61.96 | 6.02 | 1.81 | **1.24** |
-| `fireworks` | 25.13 | 2.17 | 0.90 | **0.83** |
-| `block_tunnel` | 21.65 | 1.91 | 1.00 | **0.95** |
-| `christmas` | 18.74 | 1.60 | 0.84 | **0.82** |
-| `wire_terrain` | 18.69 | 1.78 | 0.84 | **0.82** |
-| `neon_coaster` (control) | — | — | 1.02 | 0.96 |
+**All five scenes met the 1.3 ms/frame target on the RTX 5070 Ti at 1080p.** Highlands made the largest gain, from 6.02 to 1.29 ms. It also has the least margin and is the first scene to check on the M2 Pro. The final automatic run passed the release build, shader validation and 379 tests, with three ignored.
 
-Times in ms/frame. Only Highlands changed in round 2. Differences elsewhere show run-to-run variation.
+### Frame times at 1920×1080
 
-## Round 1
+All times are ms/frame with `--snap-bench 120`. Before values come from the supplied master benchmarks. The final 5070 Ti column uses the automatic six-scene run.
 
-Four scenes are below 1.3 ms/frame on the RTX 5070 Ti. **Highlands is at 1.67 ms** with its original ridge silhouettes, lighting and fog. I kept the full terrain detail under the agreed ~2 ms exception. The M2 Pro still needs a repeat run to establish which scenes meet 16.6 ms there.
+| Scene | 5070 Ti before | 5070 Ti final | Time saved | M2 Pro before | M2 Pro estimate |
+|---|---:|---:|---:|---:|---:|
+| `highlands` | 6.02 | **1.29** | 79% | 61.96 | ~13.3 |
+| `fireworks` | 2.17 | **0.81** | 63% | 25.13 | ~9.4 |
+| `block_tunnel` | 1.91 | **0.96** | 50% | 21.65 | ~10.9 |
+| `christmas` | 1.60 | **0.82** | 49% | 18.74 | ~9.6 |
+| `wire_terrain` | 1.78 | **0.80** | 55% | 18.69 | ~8.4 |
 
-All times are ms/frame at 1920×1080 with `--snap-bench 120`. The first two columns of timings are the supplied master results. The last two are local Vulkan runs on the same six-scene list before and after the edits.
+**M2 Pro confirmation is outstanding.** The estimates apply each scene’s measured 5070 Ti speedup to its original M2 Pro time. All five would fit the 16.6 ms budget if those gains transfer. Metal can handle branching, register use and fixed loops differently, so these estimates cannot establish 60 fps on the Mac. The remaining check is to repeat the original release benchmark there with `trippin --snap all --snap-size 1920x1080 --snap-bench 120`. Check Highlands first, then Block Tunnel.
 
-| Scene | M2 Pro before | 5070 Ti before | Local before | Local after |
-|---|---:|---:|---:|---:|
-| `highlands` | 61.96 | 6.02 | 6.22 | **1.67** |
-| `fireworks` | 25.13 | 2.17 | 2.16 | **0.81** |
-| `block_tunnel` | 21.65 | 1.91 | 1.93 | **0.94** |
-| `christmas` | 18.74 | 1.60 | 1.59 | **0.78** |
-| `wire_terrain` | 18.69 | 1.78 | 1.86 | **0.86** |
-| `neon_coaster` (unchanged control) | — | — | 1.03 | 0.98 |
+### What changed
 
-### Where the time went
+- **Highlands** previously evaluated up to 16 noise samples at every march position. Bounds from the valley walls, bass-driven ridge height and partial noise sums now skip empty space. Two full-detail samples estimate the surface crossing on the original depth grid. Lighting normals average the two finest octaves of the scree and valley floor. The skyline test, camera path and broad ridges retain full detail.
+- **Fireworks** skips burst calculations behind buildings and opaque water. Groups of eight sparks share shell calculations, with all 64 sparks per burst retained. Kick-driven size, high-band crackle, trails and reflections stay intact.
+- **Block Tunnel** shares axes and hash seeds across nine neighbouring boxes and takes one square root for the closest box. Normal probes retain signed distances. The same tiles, glowing edges, tunnel path and audio-driven lighting remain.
+- **Christmas** uses eleven fixed groups of ten bulbs so the compiler can calculate constant values ahead of time. Fixed spectrum reads preserve the interpolation between each bulb’s two bands. The garland, star, snow and beat wave are unchanged.
+- **Wire Terrain** skips the entire terrain march when a ray cannot reach even the highest possible crest. Rays that could hit the ground retain the original steps, grid, bass contour and camera turns.
 
-- **Highlands** evaluated 16 noise samples at each of up to 56 march positions. The valley wall and bass-dependent maximum ridge height now rule out empty space first. Partial octave sums bound the remaining height from above and below. Only uncertain samples need the rest. The flat corridor skips mountain noise and adjacent noise corners share a row hash. The original step sequence, five-octave fields, five bisections and normal samples stay intact. Substituting a different noise volume would change the route's skyline.
-- **Fireworks** evaluated 64 sparks per active shell even behind both skylines and underwater. Opaque pixels skip the sky while the shoreline blend, reflections and trails still run. Fixed groups of eight share shell parameters and sum light before applying colour. Burst timing, kick size, crackle and window shimmer use the same signals.
-- **Block Tunnel** searched nine boxes per step and repeated that search six times for the normal. Three rows now share each column's axes, and each row shares its hash seed across columns. Comparing squared distances needs just one box square root per search. Normal probes retain signed distances. The original hit lookup still supplies the tile ID, edge coordinates and depth. Travel, step-count shading and both colour modes stay in place.
-- **Christmas** recomputed bulb hashes and interpolated a variable spectrum band inside a 110-iteration loop. Eleven fixed strands of ten let the compiler fold the bulb constants. Fixed spectrum reads and vector selects preserve each bulb's two-bin interpolation. The 60-light garland, star, snow and beat wave are unchanged.
-- **Wire Terrain** marched the five-octave terrain even on clear sky rays. At maximum ridge height the distance minus the hit tolerance is linear along the ray. It starts positive, so a positive value at the far plane rules out the entire march. Possible hits keep the original steps, grid, bass contour and camera turns.
+The Metal audit found no run-time array indexing left on the five scene paths, including the shared helpers they call. Christmas selects fixed spectrum lanes and Fireworks reads constant bins directly. Shared shaders and the Neon Coaster control were left untouched.
 
-### Metal and image checks
+### Round 3 verification
 
-The five shaders and the shared helpers they call have no run-time array indexing on these paths. The general spectrum and waveform helpers in `common.wgsl` index uniform arrays. Christmas now selects constant lanes and Fireworks reads the fixed bins for 0.5 and 0.85 directly. No shared shader or Neon Coaster code changed.
+Round 1 brought four scenes under budget. Only Highlands changed in round 2, dropping from 1.81 to 1.29 ms in the automatic runs. Round 3 required no shader changes.
 
-Compared sunset renders at 9, 20 and 31 seconds from the same track offset against both the 480×270 review PNGs and fresh 960×540 pre-edit captures. No visible changes in the five scenes. Across the 15 review frames, only three pixels differed by more than five levels in any RGB channel. At 960×540, Wire Terrain and the Neon Coaster control matched exactly. Highlands, Christmas and Fireworks differed by at most one level. Block Tunnel had 11 pixels over five levels across its three frames, consistent with small rounding changes at grazing edges. The older review images of Neon Coaster predate its city changes, so the fresh captures are the control.
+Compared all six rows at 9, 20 and 31 seconds on the same track with the sunset palette. The 480×270 review frames and the 960×540 pre-run captures showed no visible regression in the five edited scenes. Only Highlands differed between the two automatic sheets.
 
-The 12-second real-track run at 320×180 matched all four published reactivity measures for every edited scene to the precision in the review TSV. The automatic run confirmed the release build, all shaders and 379 tests passed, with three ignored.
+- **Highlands** kept the ridge silhouettes, sun and mist. The slightly filtered lighting changed RGB values by an average of 0.16–0.21 levels out of 255 per frame against the pre-run captures.
+- **Fireworks and Christmas** differed by at most one RGB level. **Block Tunnel** had 11 pixels across the three frames with a difference above five levels in any channel.
+- **Wire Terrain and Neon Coaster** matched the pre-run captures pixel for pixel. The older review PNGs show a previous Neon Coaster city layout. The unchanged control measured 0.98 ms in the final run.
 
-## Round 2
-
-The 18 automatic PNGs matched the local round 1 renders pixel for pixel. Rechecking against the review frames showed no visible regression in any edited scene.
-
-**Highlands** measured 1.81 ms/frame on the automatic run. It was the only scene above 1.3. Two changes target the shading cost after a hit.
-
-- Keep the march, full-detail hit test and camera height. Sample the midpoint and the relevant quarter of the crossing interval at full detail. Use their slope to estimate the crossing, constrained to that half of the interval and rounded up on the original 32-step depth grid. A flat or reversed slope falls back to the centre of the outer quarter.
-- For the four lighting normal probes, retain all five broad octaves and the bass-driven ridge term. Use the mean of the last two octaves for the fine scree and valley floor fields. This slightly filters surface shading while preserving the silhouette, material colours, mist and audio inputs.
-
-Highlands took **1.29 ms alone and 1.24 ms in the six-scene run**. At 9, 20 and 31 seconds the ridges, snow, sky and valley haze still matched by eye. Mean absolute RGB differences from the 960×540 pre-edit frames were 0.20, 0.16 and 0.21 levels out of 255. The 480×270 review checks were within the same range. Motion remained 0.0063, beat 1.04× and kick correlation 0.04. Loudness correlation moved from 0.06 to 0.07.
-
-Local release build and shader validation passed. 372 tests passed, three were ignored and the seven socket tests blocked by the sandbox were left to the automatic run.
+All five edited scenes retained their audio mappings. Motion, beat ratio and kick correlation matched the original real-track measurements to the reported precision. The only change in loudness correlation was Highlands, from 0.06 to 0.07.
