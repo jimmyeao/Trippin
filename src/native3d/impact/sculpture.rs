@@ -65,6 +65,64 @@ pub(super) fn scale() -> MeshData {
     m.orient()
 }
 
+const JOINTS: usize = 69;
+const STEP: f32 = 0.098;
+const PERIOD: usize = 46;
+
+fn heading(phase: f32, bend: f32) -> f32 {
+    bend * phase.sin() + 0.056 * (3. * phase).sin()
+}
+
+// Integrate the tangent over distance, never audio over time. A bend
+// covers one joint per phase step. The two halves of the wave have
+// opposite lateral displacement. Centre the sweep using the flat wave
+// so a kick can lift the neck without pulling the head sideways.
+fn slither(phase: f32, bend: f32, lift: f32) -> [V3; JOINTS] {
+    let step_angle = TAU / PERIOD as f32;
+    let mut p = [ZERO; JOINTS];
+    p[0][1] = lift;
+    let mut lateral = 0.;
+    for j in 1..JOINTS {
+        let distance = j as f32 * STEP;
+        let yaw = heading(phase - (j as f32 - 0.5) * step_angle, bend);
+        let (s, c) = yaw.sin_cos();
+        if j <= PERIOD / 2 {
+            lateral += STEP * s;
+        }
+        let height = lift * (-(distance / 0.96).powi(2)).exp();
+        let dy = height - p[j - 1][1];
+        let run = (STEP * STEP - dy * dy).max(0.).sqrt();
+        p[j] = [p[j - 1][0] - s * run, height, p[j - 1][2] + c * run];
+    }
+    for q in &mut p {
+        q[0] += 0.5 * lateral;
+        q[2] -= 1.68;
+    }
+    p
+}
+
+#[test]
+fn bends_travel_from_head_to_tail_without_stretching() {
+    let step = TAU / PERIOD as f32;
+    let horizontal = |v: V3| norm([v[0], 0., v[2]]);
+    for (bend, lift) in [(1.125, 0.41), (1.315, 0.72)] {
+        for i in 0..PERIOD {
+            let phase = i as f32 * step;
+            let now = slither(phase, bend, lift);
+            let next = slither(phase + step, bend, lift);
+            for j in 1..JOINTS {
+                let link = sub(now[j], now[j - 1]);
+                assert!((len(link) - STEP).abs() < 1e-5);
+                assert!(link[2] > 0.);
+                if j + 1 < JOINTS {
+                    let following = sub(next[j + 1], next[j]);
+                    assert!(len(sub(horizontal(link), horizontal(following))) < 1e-4);
+                }
+            }
+        }
+    }
+}
+
 impl Stage<'_> {
     pub(super) fn liquid(&mut self) {
         orbit(
@@ -120,36 +178,29 @@ impl Stage<'_> {
         }
     }
 
-    fn spine(&self, u: f32) -> V3 {
-        let a = TAU * u;
-        let t = self.t;
-        // Upper neck sweeps sideways while the heavier tail coils below.
-        let w = (u * 2.).min(1.);
-        let bend = self.m.sin() * 0.16 + 0.24 * self.k;
-        let x = (0.79 + bend) * (a * 1.16 + 1.27 + 0.46 * t.sin()).cos()
-            + 0.43 * w * (a * 1.61 + self.b).sin();
-        [
-            x,
-            0.92 - 2.29 * u + 0.11 * (a * 2. + self.b).sin(),
-            0.34 * (a * 1.8 + self.m).cos() + 0.36 * u,
-        ]
-    }
-
     pub(super) fn serpent(&mut self) {
-        orbit(
-            self.o,
-            ZERO,
-            5.68,
-            0.31 * self.t.sin(),
-            0.18 + 0.073 * self.m.cos(),
-        );
-        for j in 0..67 {
-            let u = j as f32 / 66.;
-            let p = self.spine(u);
-            let axis = sub(self.spine(u + 0.002), self.spine(u - 0.002));
-            let frame = Xf::tr(p, look_rotation(axis, [0., 0., -1.]));
+        // Track the animal from above and ahead. The bend travels down
+        // the chain instead of a camera swing creating the motion.
+        // Turn across widescreen so the full sweep of the tongue fits.
+        let wide = ((self.o.aspect - 1.) / 0.75).clamp(0., 1.);
+        let (s, c) = (1.12 * wide).sin_cos();
+        let tilt = 0.78 + 0.055 * self.t.cos();
+        let d = (8.1 - 1.65 * wide) / self.o.aspect.clamp(0.25, 1.).sqrt();
+        self.o.cam = Cam {
+            pos: mul([s * tilt.cos(), tilt.sin(), -c * tilt.cos()], d),
+            look: ZERO,
+            fov: 36.,
+        };
+        let phase = 8. * self.t + 0.33 * self.b.sin();
+        let bend = 1.22 + 0.095 * self.m.sin();
+        let lift = 0.41 + 0.22 * self.k + 0.09 * self.rx.bass_fast;
+        let spine = slither(phase, bend, lift);
+        for (j, &p) in spine.iter().enumerate() {
+            let u = j as f32 / (JOINTS - 1) as f32;
+            let axis = sub(spine[(j + 1).min(JOINTS - 1)], spine[j.saturating_sub(1)]);
+            let frame = Xf::tr(p, look_rotation(axis, [0., 1., 0.]));
             let note = self.rx.spec_at(u);
-            let r = (0.176 + 0.054 * note + 0.028 * self.k) * (1. - 0.82 * u.powi(4));
+            let r = (0.203 + 0.035 * note + 0.036 * self.k) * (1. - 0.89 * u.powi(3));
             self.solid(BEAD, frame.then(&Xf::trs(ZERO, I3, [r, r, 0.146])), DARK);
             for k in 0..9 {
                 let a = k as f32 * 40. + (j % 2) as f32 * 20.;
@@ -159,7 +210,7 @@ impl Stage<'_> {
                     joint.then(&Xf::trs(
                         [0., r * 0.83, 0.],
                         euler(-9. - 18. * note, 0., 0.),
-                        [r * 0.44, r * 0.74, 0.183],
+                        [r * 0.46, r * 0.74, 0.178],
                     )),
                     SCALE,
                     mix(self.c, self.a, u),
@@ -167,13 +218,14 @@ impl Stage<'_> {
                 );
             }
         }
-        let p = self.spine(0.);
+        // Lead the neck into the next bend. Local forward is -Z.
+        let yaw = heading(phase + 0.24, bend);
         let head = Xf::tr(
-            p,
+            spine[0],
             euler(
-                -18. + 6. * self.m.sin(),
-                -29. + 12. * self.t.sin(),
-                -11. * self.b.cos(),
+                8. + 5. * self.m.sin() - 5. * self.k,
+                -0.76 * yaw.to_degrees(),
+                -8. * yaw.sin(),
             ),
         );
         self.solid(
@@ -196,7 +248,12 @@ impl Stage<'_> {
             STEEL,
         );
         let tongue = jaw.point([0., 0.03, -0.57]);
-        let fork = jaw.point([0., 0.028, -0.71 - 0.14 * self.rx.mid_fast]);
+        let flick = (0.5 + 0.5 * (3. * phase).cos()).powi(4);
+        let fork = jaw.point([
+            0.033 * flick * (9. * phase).sin(),
+            0.028,
+            -0.691 - 0.21 * flick - 0.083 * self.rx.mid_fast,
+        ]);
         self.rod(tongue, fork, 0.012, LIGHT, self.a);
         for side in [-1., 1.] {
             // Swept brow, cheek vents and a recessed hinge below the eye.

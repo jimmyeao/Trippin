@@ -13,7 +13,7 @@ recent kick ages reset on a cut. Auto energy values are hand-set.
 | The Reactor | A build pinches the plasma and draws the coils together. The arc endpoints follow the innermost coils. | 0.38 | 0.52 |
 | Shard Storm | The 2,400 glass fragments contract during a break and fan out on the drop. | 0.60 | 0.57 |
 | Infinity Cathedral | Four beam formations cross a mirrored nave. The kick widens the sweep and extends the light strips. | 0.45 | 0.28 |
-| Chrome Serpent | The neck bends with the kick and each row of overlapping plates tilts to its own frequency. | 0.29 | 0.57 |
+| Chrome Serpent | The head leads each S-curve down the body. Bass drives the pace, kicks lift the neck and each row of scales tilts to its own frequency. | 0.22 | 0.21 |
 | The Singularity | Each of 13 layers twists to its band. The 2,197 blocks scatter on drops and on a 32-beat cycle during steady drums. | 0.36 | 0.25 |
 | Neon Downpour | A kick launches a splash crown and widens the lamp reflections. Ripples and airborne droplets share the same impact times. | 0.29 | 0.38 |
 | Gravity Well | Five streams of molten droplets spiral inward while kick waves travel outward across the disk. | 0.64 | 0.40 |
