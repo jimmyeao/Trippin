@@ -49,7 +49,7 @@ fn bend(u:f32, w:f32, lift:f32) -> vec3f {
     }
     let h = f32(vi>>1u)/d.p.z;
     if d.p.x==2. {
-        let shaft = 0.015+0.089*(1.-h);
+        let shaft = (0.008+0.096*(1.-h))*sqrt(smoothstep(0.,0.012,h));
         let p = bend(h,shaft*side,-shaft-0.018);
         return V(f.vp*vec4f(p,1.),vec3f(h,0.,side),p,vec3f(0.));
     }
@@ -82,7 +82,10 @@ fn bend(u:f32, w:f32, lift:f32) -> vec3f {
     let bow = -0.28*s*(1.-h)+flutter;
     let p = bend(u,s*signY,bow);
     let dir = bend(u+0.01*sweep,(s+0.01*len)*signY,bow+0.01*(0.28*len*(2.*h-1.)+2.*flutter))-p;
-    return V(f.vp*vec4f(p,1.),vec3f(root,h*signY,side),p,normalize(dir));
+    // The two collapsed end barbs have no tangent. Supply the direction
+    // of a neighbouring barb to keep their interpolated highlights finite.
+    let tangent = select(dir,vec3f(0.7,signY,0.),dot(dir,dir)<1e-10);
+    return V(f.vp*vec4f(p,1.),vec3f(root,h*signY,side),p,normalize(tangent));
 }
 
 @fragment fn fs_main(i:V) -> @location(0) vec4f {
@@ -118,7 +121,9 @@ fn bend(u:f32, w:f32, lift:f32) -> vec3f {
     let phase = u*1426.+0.85*sin(h*3.+u*160.)+1.9*sin(211.*u)+0.54*cos(734.*u);
     let fine = exp(-0.13*pow(fwidth(phase),2.));
     let fibres = 0.68+0.31*cos(phase)*fine+0.12*cos(u*643.)+0.1*cos(u*175.);
-    let barbs = fibres*(0.84+0.16*cos(phase*0.19));
+    let hooks = 278.*h+phase*0.68+1.2*sin(57.*h+31.*u);
+    let sheen = cos(hooks)*exp(-0.18*pow(fwidth(hooks),2.));
+    let barbs = fibres*(0.84+0.16*cos(phase*0.19)+0.112*sheen);
     let spec = bell(14.*(fan-0.28))*0.36+0.3*bell(11.*(fan+0.42));
     let body = dye*(0.06+0.69*lobe+0.32*fringe)+mix(dye,vec3f(1.),0.38)*spec;
     let edge = 0.26*bell((h-0.89)*18.)*fringe;

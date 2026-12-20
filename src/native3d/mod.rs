@@ -71,6 +71,7 @@ mod hot_shop;
 mod escapement;
 mod lyra_cascade;
 mod vesper_quill;
+mod cinder_vault;
 mod pin_atlas;
 mod switchyard;
 pub mod ribbon;

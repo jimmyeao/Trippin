@@ -18,7 +18,12 @@ fn iw_stroma(a:f32, u:f32, pupil:f32, t:f32) -> vec3f {
     let bundle = tnoise(vec3f(24.*v,0.89*u,arc.b*0.32));
     let branch = v+0.006*(bundle.b-0.5)+0.0014*sin(14.*u+8.*pits.g);
     let thread = tnoise(vec3f(71.*branch,1.67*u,0.31*bundle.a));
-    let hair = tnoise(vec3f(134.*branch+0.23*thread.b,3.21*u,0.31));
+    // Filter unresolved strands in tissue space. Remove the integer turn
+    // from the derivatives so the left seam gets the same filter width.
+    let phase = 134.*branch+0.23*thread.b;
+    let slope = vec2f(dpdx(phase),dpdy(phase));
+    let blur = length(slope-134.*round(slope/134.));
+    let hair = mix(vec4f(0.48),tnoise(vec3f(phase,3.21*u,0.31)),1.-smoothstep(0.076,0.34,blur));
     let rough = tnoise(vec3f(22.*a,9.5*u,0.87));
     let shade = 0.38*bundle.g+0.27*thread.a+0.22*hair.g+0.13*rough.b;
     let relief = smoothstep(0.24,0.75,shade+0.07*arc.r);
@@ -45,7 +50,7 @@ fn iw_stroma(a:f32, u:f32, pupil:f32, t:f32) -> vec3f {
     let drift = TAU*u.clock4.z/32.;
     let k = rx_kick();
     let gaze = vec2f(0.23*sin(t)+0.046*sin(3.*t),0.078*cos(drift));
-    let p = centred(in.uv)/min(0.94,0.82*aspect());
+    let p = centred(in.uv)/min(0.909,0.79*aspect());
     let q = rot(0.094*sin(drift)+0.074*rx_bass())*(p-gaze);
     let iris = q+0.39*dot(q,gaze)*gaze;
     let r = length(iris);
@@ -76,6 +81,8 @@ fn iw_stroma(a:f32, u:f32, pupil:f32, t:f32) -> vec3f {
     let strip = iw_peak((ray.y+ray.x*0.42+0.39)*19.)*smoothstep(0.35,0.77,ray.x);
     let glint = ggx(clamp(dot(n,normalize(vec3f(-0.36,-0.31,0.86))),0.,1.),z,0.21);
     let fill = vec3f(0.025,0.18,0.43)*iw_peak((ray.y+0.6)*2.6);
+    let bounce = iw_peak((ray.y+0.42*ray.x+0.13)*10.)*smoothstep(0.54,0.95,-ray.x);
+    col += vec3f(0.18,0.43,0.71)*bounce*cover*fres;
     let pin = iw_peak(61.*length(card-vec2f(0.175,-0.018)));
     col += vec3f(1.22,0.97,0.78)*pin*smoothstep(0.62,0.8,z);
     col += cover*(fill*(fres+0.055)+vec3f(0.46,0.72,1.)*(0.14*strip+key*panes*0.83+0.052*glint)*smoothstep(0.62,0.8,z));

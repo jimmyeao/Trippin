@@ -612,6 +612,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   formations that don't divide 4096 beats.
   `Frame::mirror_floor(y, fog, gain)` reflects only draws,
   beams and glows submitted **before** the call. Submit haze afterwards.
+  Stop opaque walls at the floor plane. A wall extending below it can
+  overlap its reflected copy and flicker in horizontal bands.
   The reflected camera reuses the geometry and instance buffers. The
   renderer embeds `effects.wgsl`, so rebuild after editing that shader.
   Use `rx.kick_onset` to launch an event and `rx.kick` for eased shape.

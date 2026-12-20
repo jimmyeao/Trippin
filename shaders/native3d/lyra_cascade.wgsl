@@ -43,20 +43,22 @@ fn sample_at(x:f32) -> vec4f {
     let a = 0.47*x+2.*t;
     let twist = 0.72*x-m;
     let spec = sample_at(abs(2.*u-1.)).w;
-    let depth = 5.75*row+0.68*cos(a);
+    let depth = 5.75*row;
+    let drift = 0.68*cos(a)+0.67*sin(twist);
     // The motor changes the payout. The fixed suspension rail never sways.
     let pleat = row*(2.6*sin(twist)+1.05*cos(2.*a));
     let payout = -0.6+1.38*sin(a)+0.43*sin(twist*2.+row)
                + pleat+0.21*(rand.y-0.5)+0.85*(spec-0.5)
                + kick*(1.05*cos(a+2.3*row)+0.43)+0.36*f.g[0].w*sin(twist);
     // Ease the ends of the stroke so near rows don't fall out of shot.
-    let height = 0.16+payout*inverseSqrt(1.+0.022*payout*payout);
+    let near = smoothstep(0.2,3.8,-depth-drift);
+    let height = 0.16+payout*inverseSqrt(1.+(0.022+0.039*near)*payout*payout);
     let sway = 1.05*cos(a+0.7*row)+0.72*kick*sin(twist);
     let strand = d.p.x==1.;
     let h = select(0.,f32(vi/2u)/20.,strand);
     let weight = 1.-h;
-    let p = vec3f(x+weight*weight*sway,mix(height,9.,h),depth+0.67*weight*sin(twist));
-    let tangent = vec3f(-2.*weight*sway,9.-height,-0.67*sin(twist));
+    let p = vec3f(x+weight*weight*sway,mix(height,9.,h),depth+weight*drift);
+    let tangent = vec3f(-2.*weight*sway,9.-height,-drift);
     let eye = normalize(f.cam.xyz-p);
     let across = normalize(cross(eye,tangent));
     let up = cross(across,eye);

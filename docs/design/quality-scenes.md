@@ -93,3 +93,33 @@ Kick bends the shaft and rolls the vanes. Eased bass adds spread and the spectru
 - **Laser Tunnel** is the runner’s comparison row. Its smoke leaves a deliberate dark centre around a visible source. It stays unchanged at 0.26 ms and kick r 0.35 in the supplied report.
 
 Local Sunset checks used the same track and offset as round 1, with frames at 9, 20 and 31 seconds, 12 seconds of reactivity at 320×180 and separate 360-frame timings at 1080p on the 5070 Ti. Both new scenes also got portrait and first-frame checks. Energy is hand-set. None requires the heavy flag. All names are original. Release build and shader validation passed. The sandbox passed 370 tests with three ignored. Seven loopback tests need the unrestricted runner. Check the fine iris fibres and feather edges under stream compression. M2 performance remains unmeasured.
+
+## Round 4
+
+Start with **Cinder Vault** over a drop. Follow a single bronze lip while the light travels down the ceiling and the fan opens. The stone should stay still. Then try **Roche Choir** in portrait on a slower passage. Watch the dark gaps in the rings and their shadows on the cloud deck.
+
+| Scene | Status | 1080p ms/frame | Kick r | Beat × | Auto energy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `cinder_vault_3d` | New native stage, rendered and measured | 0.31 | 0.56 | 1.10 | 0.74 |
+| `roche_choir` | New procedural planet, rendered and measured | 0.18 | 0.58 | 1.29 | 0.46 |
+| `inner_weather` | Filtered fine fibres and refined corneal reflection | 0.17 | 0.67 | 1.40 | 0.61 |
+| `lyra_cascade_3d` | Anchored the rail and kept nearer glass in frame | 0.37 | 0.66 | 1.21 | 0.55 |
+| `vesper_quill_3d` | Tapered the shaft and refined the sheen on barbs | 0.15 | 0.64 | 1.21 | 0.39 |
+
+### Cinder Vault
+
+[HeavyM’s Olga kit](https://www.heavym.net/olga/) suggested fitting projections precisely to rigid relief. In `src/native3d/cinder_vault.rs` and `shaders/native3d/cinder_vault.wgsl`, 21 bevelled basalt tiers hang over a six-step plinth. Grazing highlights pick out the bronze trim, stone pores and fluted piers. Two depths of haze separate the central lamp from the rear wall. The wall stops at the waterline to eliminate bands from overlapping mirror geometry found in the first render.
+
+Kick sweeps the projected masks and opens the 25 shafts. Bass extends their reach. Eased spectrum bins set the lengths of lit strips and the falloff along the shafts. Four formations change every four bars with a one-beat blend. The mid/high clock moves the masks and dust while the whole-mix clock carries the camera on a shallow arc. A regression test compares quiet and full kick at 32 positions along the path, including beam clearance.
+
+### Roche Choir
+
+The planetary footage in FixPix’s [Planets](https://resolume.com/footage/Planets) suggested a wide shot where the shadow defines the scale. In `shaders/scenes/roche_choir.wgsl` a side-lit gas giant casts a shadow through ice and dust. The same ring density casts stripes back onto the clouds. Analytic sphere and plane intersections handle the crossing rings and the orbiting moon. A cool atmospheric rim separates the night side from the stars. Portrait framing banks the orbit and fits the entire globe.
+
+Kick compresses the belts into travelling waves and shears the atmospheric jets. Eased spectrum bends individual ring bands. The whole-mix clock tilts the view and advances the waves. The bass clock rotates the weather systems and moves the moon at twice their base rate.
+
+### Review and checks
+
+The round 3 sheet had no broken frames or threshold misses. Inner Weather now softens subpixel fibres across the angular seam and has a second cool catchlight. Lyra Cascade keeps its sway in the suspended tips. Vesper Quill has a softer root and stable tangents at the tips. Black Current’s drop reflections, Ember Meridian’s filaments and Escapement’s smaller wheels held up at full size. Those scenes and the Laser Tunnel comparison row are unchanged. No names needed changing.
+
+Local Sunset checks used the round 1 track and offset, frames at 9, 20 and 31 seconds, 12 seconds of reactivity at 320×180 and separate 360-frame timings on the RTX 5070 Ti. Both additions also passed visual checks at cut-in and in portrait. Energy is hand-set. Neither needs the heavy flag. Release build and shader validation passed. 371 tests passed and three were ignored. Seven loopback tests failed under sandbox socket restrictions and need the unrestricted runner. Owner playback, stream compression and M2 timings remain open.
