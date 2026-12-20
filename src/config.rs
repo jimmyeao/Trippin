@@ -1180,6 +1180,7 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("ribbons", "sonic_loom"),
     ("scope", "waveform"),
     ("tide_lines", "sonic_loom"),
+    ("breakwater", "ocean_3d"),
 ];
 
 /// Settings saved before scenes were replaced, moved onto the scenes that

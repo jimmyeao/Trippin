@@ -142,7 +142,8 @@ overlays.
   the owner also removed data_fall, glitch_grid, firefly_forest,
   gimbal_rings_3d, beam_sweep, comets (the scene; the accent stays),
   dot_wave, ink_3d, light_trails, metaballs, sun_rays, synthwave
-  (synthwave_3d stays), ribbons, scope and tide_lines; saved shows move
+  (synthwave_3d stays), ribbons, scope and tide_lines, then breakwater ("the
+  lighthouse"); saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the

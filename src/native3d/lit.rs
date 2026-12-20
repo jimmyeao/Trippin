@@ -14,6 +14,7 @@ use crate::showparams::ParamDef;
 /// Surfaces (`lit.wgsl`, HqLit's `_Mode`).
 pub const PANEL: f32 = 0.0;
 pub const STEEL: f32 = 1.0;
+#[allow(dead_code)] // lit.wgsl mode 2; no show uses it since gimbal_rings went
 pub const CHROME: f32 = 2.0;
 pub const BLACK: f32 = 3.0;
 pub const NEON: f32 = 4.0;

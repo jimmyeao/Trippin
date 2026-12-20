@@ -781,6 +781,9 @@ fn render_loop(
     // live now-playing source still reports whatever played before.
     let mut show_song: Option<std::path::PathBuf> = None;
     let mut show_track: Option<nowplaying::Track> = None;
+    // The now-playing card's view of a timeline show's song: the overlay
+    // replays the card when `serial` changes, so a new song bumps it.
+    let mut show_np = nowplaying::NowPlayingState::default();
     // `palette = "auto"` mood matcher (palettes::Auto).
     let mut auto_pal = palettes::Auto::default();
     // A LUT fade in progress: the `art` palette's cover changes, and Look
@@ -2329,14 +2332,20 @@ fn render_loop(
                     .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
                     .max_by(|a, b| a.born.total_cmp(&b.born));
                 let (words, words_pos) = match newest.filter(|_| neon_words && scene != NEON_SIGN_SCENE) {
-                    Some(t) => (
-                        text::wrap_lines(&t.spec.text),
-                        match t.spec.pos {
+                    Some(t) => {
+                        let w = text::wrap_lines(&t.spec.text);
+                        // The engine centres a top/bottom block 30% of the
+                        // frame off the middle; three lines are half the
+                        // frame tall, so the last line fell off the edge
+                        // (owner's screenshot). Three lines go in the middle.
+                        let pos = match t.spec.pos {
+                            _ if w.lines().count() >= 3 => 0.0,
                             text::TextPos::Top => -1.0,
                             text::TextPos::Center => 0.0,
                             text::TextPos::Bottom => 1.0,
-                        },
-                    ),
+                        };
+                        (w, pos)
+                    }
                     None => (String::new(), l.words_pos),
                 };
                 if !words.is_empty() {
@@ -2515,11 +2524,22 @@ fn render_loop(
         if shared.np_replay.swap(false, Ordering::Relaxed) {
             overlays.replay_card(now_t);
         }
+        // A song playing in the timeline (or matched by follow-live) is what
+        // the room hears: the card and N show it, not the outside players
+        // (which may be idle, or still report what played before).
+        if show_track != show_np.track {
+            show_np.track = show_track.clone();
+            show_np.serial = (1u64 << 62) + show_np.serial.wrapping_add(1) % (1u64 << 61);
+            show_np.since = Some(Instant::now());
+        }
         let mut ov_u = {
-            let np = lock(&shared.np);
+            let live = lock(&shared.np);
+            let in_show = show_np.track.is_some();
+            let np = if in_show { &show_np } else { &*live };
             let art = lock(&shared.art);
-            let cover = art.art.as_ref().map(|a| (art.serial, &*a.thumb));
-            overlays.update(&s, &np, cover, now_t, w as f32 / h.max(1) as f32, &mut |i, img| {
+            // The resolved cover belongs to the live track.
+            let cover = art.art.as_ref().filter(|_| !in_show).map(|a| (art.serial, &*a.thumb));
+            overlays.update(&s, np, cover, now_t, w as f32 / h.max(1) as f32, &mut |i, img| {
                 r.set_overlay_image(i, img)
             })
         };

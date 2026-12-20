@@ -9,7 +9,6 @@
   "aurora_veil": {"see": "aurora overhead, light curtains, starfield, looking up", "mood": "dreamy, spiritual, awe", "colour": "palette curtains fading to violet, stars"},
   "aurora_wave": {"see": "aurora, shimmering light curtains, sky", "mood": "calm, dreamy, gentle", "colour": "palette on dark sky"},
   "barcode": {"see": "barcode, data strips, vertical stripes", "mood": "techy, cold, minimal", "colour": "palette stripes on black"},
-  "breakwater": {"see": "a striped lighthouse on a rocky point, sweeping its beam over moonlit breakers and drifting sea mist", "mood": "wistful, steadfast, dramatic", "colour": "midnight blue sea, silver moon and a warm palette beam"},
   "bass_blocks": {"see": "neon city streets, tower blocks, lit windows, sunset, flying through a city", "mood": "futuristic, energetic, urban night", "colour": "palette neon in a dusk city"},
   "basscore_3d": {"see": "a giant plate where kicks send rings, bass figure", "mood": "heavy, bass, hypnotic", "colour": "palette", "energy": 4},
   "block_tunnel": {"see": "tunnel of boxes, light at the end of the tunnel, flying", "mood": "intense, industrial, driving", "colour": "fixed: red monochrome or dark metal with neon edges"},

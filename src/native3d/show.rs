@@ -32,6 +32,8 @@ pub enum Screen {
     Cutout,
     Sprites,
     Add,
+    /// Alpha-blended pass (`fs_alpha`); no show uses it since ink went.
+    #[allow(dead_code)]
     Alpha,
 }
 
