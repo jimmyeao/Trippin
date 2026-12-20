@@ -1,6 +1,7 @@
 {
   "arc_sweep": ["geometric", "neon", "analyser"],
   "arch_run": ["urban", "flight", "driving", "dark"],
+  "after_hours": ["urban", "dark", "slow"],
   "aurora": ["cold", "organic", "slow", "analyser"],
   "aurora_veil": ["cold", "abstract", "slow"],
   "aurora_wave": ["cold", "organic", "slow"],
@@ -70,6 +71,7 @@
   "gyro_core": ["geometric", "abstract", "dark", "slow"],
   "gyroid_drift": ["abstract", "geometric", "driving"],
   "halloween": ["seasonal", "dark", "slow"],
+  "harbour_lights": ["stage", "neon", "analyser"],
   "helix": ["geometric", "analyser", "neon"],
   "highlands": ["organic", "flight", "warm"],
   "hypno": ["geometric", "retro", "driving"],
@@ -167,6 +169,7 @@
   "sunburst": ["warm", "bright", "driving"],
   "sunset_waves": ["warm", "retro", "organic"],
   "surface_tension": ["organic", "abstract", "slow"],
+  "switchyard_3d": ["urban", "neon", "geometric", "driving"],
   "synthwave": ["retro", "neon", "flight"],
   "tentacle_bloom": ["abstract", "organic", "dark"],
   "tesseract_3d": ["geometric", "neon", "abstract"],

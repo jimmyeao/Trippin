@@ -845,7 +845,7 @@ pub struct Settings {
     pub brand_name: String,
     pub brand_handles: String,
     pub brand_logo: String,
-    /// The Logo Trip scene's image (PNG/JPEG); empty uses `brand_logo`,
+    /// Logo Trip and Harbour Lights share this image (PNG/JPEG). Empty uses `brand_logo`,
     /// and with neither it shows the Trippin logo.
     pub logo_scene_image: String,
     /// 0 top-left · 1 top-right · 2 bottom-left · 3 bottom-right.

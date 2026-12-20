@@ -106,7 +106,10 @@ impl Mask {
             for row in top + 1..y {
                 let t = (row - top) as f32 / gap;
                 let c = cx + (centre - cx) * t;
-                let radius = (0.5 * (span + (width - span) * t) + 0.24 * gap * t * (1. - t))
+                // The runs at the cut can be as narrow as a neck. Ease
+                // out to shoulder width early, taper back into the hips.
+                let shoulder = (t * (1. - t)).sqrt() * (1.35 - 0.7 * t);
+                let radius = (0.5 * (span + (width - span) * t) + 0.39 * gap * shoulder)
                     .min(0.18 * w as f32);
                 for x in (c - radius) as usize..w.min((c + radius) as usize + 1) {
                     let i = row * w + x;
@@ -466,6 +469,7 @@ mod tests {
         rgb[4043 * 3..4044 * 3].fill(220);
         mask.bridge_shirt(&rgb);
         assert_eq!(mask.v[4046], 1.);
+        assert_eq!(mask.v[4055], 1.);
         assert_eq!(mask.v[4043], 0.);
         assert_eq!(mask.v[4022], 0.);
         assert_eq!(mask.v[8046], 0.);

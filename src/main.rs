@@ -2051,7 +2051,8 @@ fn render_loop(
             Ordering::Relaxed,
         );
         camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);
-        camera::WANT_WAKE.store(r.scene_name(dir.scene) == "camera_wake", Ordering::Relaxed);
+        let wake = r.scene_name(dir.scene) == "camera_wake";
+        camera::WANT_WAKE.store(wake, Ordering::Relaxed);
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,
@@ -2064,7 +2065,11 @@ fn render_loop(
         if cam_live && (camera_scene || cam_layer || dancer_cam) {
             if let Some((n, px)) = cam.newer(cam_seen) {
                 cam_seen = n;
-                r.upload_cam(&px);
+                if wake {
+                    r.upload_cam_base(&px);
+                } else {
+                    r.upload_cam(&px);
+                }
             }
         }
 
@@ -2124,7 +2129,7 @@ fn render_loop(
                 title_frac = r.upload_title_text(&title_line);
             }
         }
-        // The Logo Trip scene's image: its own pick, else the branding logo,
+        // Logo Trip and Harbour Lights share a pick, else the branding logo,
         // else the Trippin logo; loaded only when the choice changes.
         {
             let want = [s.logo_scene_image.trim(), s.brand_logo.trim()]

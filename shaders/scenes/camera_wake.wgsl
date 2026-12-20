@@ -4,11 +4,11 @@
 // The live DJ cuts a stack of enamel portraits into a moving colour print.
 // Only the copies fan out. The top portrait stays sharp and still.
 
-fn wake_mask(uv: vec2f, lod: f32) -> f32 {
+fn wake_mask(uv: vec2f) -> f32 {
     // The shared sampler mirrors at the edges. Don't give the paper
     // copies another half a face when they leave the frame.
     let inside = all(uv>=vec2f(0.0)) && all(uv<=vec2f(1.0));
-    return select(0.0,textureSampleLevel(cam_tex,samp,uv,lod).a,inside);
+    return select(0.0,textureSampleLevel(cam_tex,samp,uv,0.0).a,inside);
 }
 
 @fragment
@@ -49,7 +49,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
             let shift = vec2f(side*k*reach,0.0);
             let local = rot(-side*tilt-lean*0.31)*(p-pivot-shift)/scale+pivot;
             let uv = vec2f(0.5)+local*vec2f(-0.5/aspect(),0.5);
-            let m = wake_mask(uv,1.0);
+            let m = wake_mask(uv);
             let a = smoothstep(0.20,0.62,m);
             let slope = clamp((dpdy(m)-dpdx(m))*u.res_y*0.006,-1.0,1.0);
             let shine = exp(-16.0*abs(local.y+0.38*local.x+0.29*cos(2.0*t+1.2*k)));
@@ -63,7 +63,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let uv = vec2f(1.0-in.uv.x,in.uv.y);
     let live = textureSampleLevel(cam_tex,samp,uv,0.0);
     let mask = smoothstep(0.16,0.62,live.a);
-    let edge = max(0.0,mask-wake_mask(uv+bevel,2.0));
+    let edge = max(0.0,mask-wake_mask(uv+bevel));
     let subject = untonemap(live.rgb)+(glaze+0.19)*edge*0.77;
     return vec4f(finite(mix(col,subject,mask)),1.0);
 }

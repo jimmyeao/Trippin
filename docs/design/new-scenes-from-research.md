@@ -13,11 +13,12 @@ Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built
 | 5 | Wake Print · `camera_wake` | A live performer leaves trails like a stack of cut enamel portraits. | 2D WGSL | 0.25–0.60 | fixed |
 | 6 | Night Press · `night_press` | Two rollers emboss the track title into a foil strip. | 2D WGSL | 0.25–0.50 | fixed |
 | 7 | Pearl Diver · `pearl_diver_3d` | A great nacre shell opens over a field of swaying fans. | native 3D | 0.60–1.10 | fixed |
-| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | built |
-| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | built |
-| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | built |
-| 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | designed |
-| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | designed |
+| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | fixed |
+| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | fixed |
+| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | fixed |
+| 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | built |
+| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | built |
+| 13 | Harbour Lights · `harbour_lights` | The DJ’s sign stands between two fans of light on a dark waterfront. | 2D WGSL | 0.30–0.65 | built |
 
 ## Direction and score
 
@@ -71,6 +72,10 @@ A locked overhead miniature of black rails, copper points and pooled work lights
 
 A fixed late-night interior seen through blind shadows. Only reflections, airborne dust and the projected pattern move. Eased mids change the width of light stripes, kick spreads reflected ripples on the ceiling and the slow bass clock carries passing colour across the wall. A calm scene inspired by the layered video approach of Serato and the light masks of HeavyM.
 
+### 13 · Harbour Lights
+
+Keep a square of the stage for the DJ’s artwork, with its own colours and aspect intact. Use the Logo Trip image setting and its fallbacks. The spectrum fills paired banks of curved lights, kick stretches the lit lengths and opens ripples in the reflection. Mid and high clocks carry a chase along the glass and move wind across the water. Serato’s branding and HeavyM’s mapped stage lights inspired the combination. It ranks last because it earns its place most readily with a personal logo.
+
 ## Overnight round 1
 
 Built Pressure Lock, Faultline and Surface Tension with hand-set energy 0.76, 0.67 and 0.39. Added shader assertions for shutter clearance, maximum fracture height and the oil contact threshold. Laser Tunnel stays head-on throughout, including the former side and low cues.
@@ -90,3 +95,11 @@ Reviewed all eight rows at 9, 20 and 31 seconds. All cleared 0.25 kick correlati
 Wake Print’s 34.60 ms included synchronous camera work. Reduced matte fetches, cached raw predictions on clip loops and limited segmentation to scenes that need it. Check the torso at 20 and 31 seconds. Compare the new camera prep and remaining wall times on stdout. The latter includes upload. The inclusive benchmark can still run high on first-pass MODNet inference, which runs on a worker live.
 
 Built Reed Engine, Weather Map and Silk Screen with hand-set energy 0.76, 0.57 and 0.66. Check that the brass tips stay distinct through the stroke, the storm has a deep clear eye with shadows on the cloud tiers, and the poster reads at phone size without the halftone shimmering. Check 1080p timings and kick response on the real track.
+
+## Overnight round 4
+
+Reviewed all eleven rows. All passed 0.25 kick correlation. Widened Wake Print’s shoulder repair, narrowed Reed Engine’s blown highlights and gave Weather Map rounder cloud tops with smoother shadows. Disabled the default colour split on the reeds, clouds and Silk Screen’s print edges. The other seven rows held up across all three frames.
+
+Wake Print spent 31.24 of 32.57 ms preparing the camera clip. It now skips three unused mip levels in capture and upload. Check shoulder continuity and compare the remaining 1.33 ms including upload. The inclusive snap still runs MODNet synchronously.
+
+Built the last two planned scenes and added Harbour Lights at rank 13. Check Switchyard’s bridge clearance and forked tails, After Hours’ reflected light against the fixed blinds, and Harbour Lights with both a wide transparent logo and the default logo. Hand-set energy is 0.78, 0.28 and 0.63 respectively. Confirm timings and reactivity on the next real-track run.

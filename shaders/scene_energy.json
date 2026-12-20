@@ -1,6 +1,7 @@
 {
   "arc_sweep": 0.46,
   "arch_run": 0.88,
+  "after_hours": 0.28,
   "aurora": 0.22,
   "aurora_veil": 0.31,
   "aurora_wave": 0.55,
@@ -58,6 +59,7 @@
   "gyro_core": 0.27,
   "gyroid_drift": 0.79,
   "halloween": 0.48,
+  "harbour_lights": 0.63,
   "helix": 0.29,
   "highlands": 0.38,
   "hypno": 0.58,
@@ -145,6 +147,7 @@
   "sunburst": 0.89,
   "sunset_waves": 0.66,
   "surface_tension": 0.39,
+  "switchyard_3d": 0.78,
   "synthwave": 0.7,
   "tentacle_bloom": 0.03,
   "tide_lines": 0.69,

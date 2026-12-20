@@ -952,8 +952,11 @@ pub fn run(args: &[String]) -> Result<()> {
         };
         let masks = std::cell::RefCell::new((0..slots).map(|_| None).collect::<Vec<Option<crate::segment::Mask>>>());
         let prep = std::cell::Cell::new(std::time::Duration::ZERO);
+        let base_only = name == "camera_wake" && snap_cam_layer == 0.0 && !snap_dancer_cam;
         let upload_cam = |px: &[u8], dt: f32| {
-            if want_flow && px.len() == (crate::gfx::VID_W * crate::gfx::VID_H * 4) as usize {
+            if base_only {
+                statics.upload_cam_base(&queue, px);
+            } else if want_flow && px.len() == (crate::gfx::VID_W * crate::gfx::VID_H * 4) as usize {
                 let mut chain = crate::gfx::cam_mips(px);
                 flow.borrow_mut().apply(&mut chain, dt);
                 statics.upload_cam(&queue, &chain);
@@ -1037,14 +1040,18 @@ pub fn run(args: &[String]) -> Result<()> {
                         let mut cache = masks.borrow_mut();
                         let mut scratch = None;
                         cut(&mut px, cache.get_mut(f).unwrap_or(&mut scratch));
-                        let mut chain = crate::gfx::cam_mips(&px);
+                        let mut chain = if base_only { px } else { crate::gfx::cam_mips(&px) };
                         if want_flow {
                             flow.borrow_mut().apply(&mut chain, if first { 0.0 } else { 1.0 / c.fps.max(1.0) });
                         }
                         // Live, these steps run on the capture and cut-out
                         // workers. Keep the inclusive result for comparison.
                         prep.set(prep.get() + started.elapsed());
-                        statics.upload_cam(&queue, &chain);
+                        if base_only {
+                            statics.upload_cam_base(&queue, &chain);
+                        } else {
+                            statics.upload_cam(&queue, &chain);
+                        }
                     }
                 }
             }

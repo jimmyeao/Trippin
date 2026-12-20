@@ -907,6 +907,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Camera scenes that draw only the person (`camera::needs_cutout`:
   camera_particles, camera_flame, camera_wake) also switch it on while on air.
   Wake Print alone bridges gaps in dark shirts before temporal smoothing.
+  Its shader only samples level 0, so the worker and upload skip smaller
+  mips for this scene. If you change that, update both live and snap paths.
   A camera clip in `--snap-bench` includes synchronous decode, cut-out and
   mip generation in `bench.tsv`. Live playback does that on workers.
   Check the separate camera prep and remaining wall times in stdout before

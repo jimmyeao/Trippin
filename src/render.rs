@@ -326,7 +326,8 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
 /// The default radial RGB split can swamp a raised arm's rim or a fine
 /// letter stroke near the edge. Keep explicit lens choices intact.
 pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
-    if matches!(name, "robot_club_3d" | "night_press") && lens[3] == 0.0 {
+    if matches!(name, "robot_club_3d" | "night_press" | "reed_engine_3d" | "silk_screen"
+        | "weather_map" | "switchyard_3d" | "harbour_lights") && lens[3] == 0.0 {
         lens[3] = -1.0;
     }
     lens
@@ -1683,6 +1684,10 @@ impl Renderer {
     /// Put a webcam frame into the camera texture (gfx::Statics::upload_cam).
     pub fn upload_cam(&self, rgba: &[u8]) {
         self.statics.upload_cam(&self.queue, rgba);
+    }
+
+    pub fn upload_cam_base(&self, rgba: &[u8]) {
+        self.statics.upload_cam_base(&self.queue, rgba);
     }
 
     /// Put an image into the logo scene's texture (gfx::Statics::upload_logo).
@@ -3256,6 +3261,8 @@ mod tests {
         let lens = [0.3, 0.1, 0.4, 0.0];
         assert_eq!(scene_lens("robot_club_3d", lens), [0.3, 0.1, 0.4, -1.0]);
         assert_eq!(scene_lens("night_press", lens), [0.3, 0.1, 0.4, -1.0]);
+        assert_eq!(scene_lens("reed_engine_3d", lens)[3], -1.0);
+        assert_eq!(scene_lens("weather_map", [0.2; 4]), [0.2; 4]);
         assert_eq!(scene_lens("djbot_3d", lens), lens);
         assert_eq!(scene_lens("robot_club_3d", [0.2; 4]), [0.2; 4]);
     }

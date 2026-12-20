@@ -41,8 +41,8 @@ pub static WANT_WAKE: AtomicBool = AtomicBool::new(false);
 static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LISTING: AtomicBool = AtomicBool::new(false);
 
-/// The newest frame: a serial (bumped per frame) and its RGBA mip chain
-/// (`gfx::cam_mips`).
+/// The newest frame and its serial. Wake Print can send just level 0.
+/// A scene change in flight is safe because upload_cam can rebuild mips.
 pub type Frame = Option<(u64, Arc<Vec<u8>>)>;
 
 pub struct Capture {
@@ -393,8 +393,13 @@ fn run(want: Arc<Mutex<String>>, frame: Arc<Mutex<Frame>>) {
                             VID_H as usize,
                         );
                     }
-                    let mut chain = crate::gfx::cam_mips(&level0);
-                    if WANT_FLOW.load(Ordering::Relaxed) {
+                    let wants_flow = WANT_FLOW.load(Ordering::Relaxed);
+                    let mut chain = if !wants_flow && WANT_WAKE.load(Ordering::Relaxed) {
+                        level0
+                    } else {
+                        crate::gfx::cam_mips(&level0)
+                    };
+                    if wants_flow {
                         let now = Instant::now();
                         let dt = last_frame.map_or(0.0, |t: Instant| (now - t).as_secs_f32());
                         last_frame = Some(now);

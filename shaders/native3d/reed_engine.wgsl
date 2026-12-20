@@ -50,7 +50,7 @@ fn fs_main(i: V) -> @location(0) vec4f {
     let brass = vec3f(1.0,0.54,0.18);
     let cold = vec3f(0.29,0.48,0.93);
     let rim = pow(1.0-clamp(dot(n,view),0.0,1.0),3.0);
-    let key = reed_strip((ray.y+0.57-0.022*p.x)*5.5);
+    let key = reed_strip((ray.y+0.57-0.022*p.x)*10.0);
     let glint = reed_strip((ray.y-0.38)*14.0);
     var col = vec3f(0.0);
     if draw.p.x == 0.0 {
@@ -59,8 +59,10 @@ fn fs_main(i: V) -> @location(0) vec4f {
         let dye = draw.e.rgb;
         let tip = smoothstep(0.955,0.972,y);
         let grain = 0.96 + 0.04*sin(319.0*i.xy.x+sin(17.0*p.x));
-        col = brass*grain*(0.36+1.65*key+glint+0.3*abs(n.x))
-            + cold*(0.13+1.6*rim+0.65*reed_strip((ray.x+0.7)*10.0));
+        // Keep the reflected softbox narrow. A broad highlight made
+        // adjacent tines read as one pale fluorescent panel.
+        col = brass*grain*(0.16+0.91*key+glint+0.29*abs(n.x))
+            + cold*(0.055+0.79*rim+0.44*reed_strip((ray.x+0.7)*10.0));
         // The enamel tips carry the moving reflection of the pick.
         // A recessed light pipe fills from the anchor to the reading.
         let groove = 1.0-smoothstep(0.036,0.062,x);
@@ -69,7 +71,7 @@ fn fs_main(i: V) -> @location(0) vec4f {
         let ticks = smoothstep(0.80,0.99,cos(y*100.53))*reed_strip((x-0.106)*32.0);
         col *= 1.0-0.74*ticks;
         col = mix(col, dye*(0.07+ink*2.6)+0.045*cold,groove*(1.0-tip));
-        col += (dye+0.16*brass)*(tip*3.1 + 0.65*ink + 1.9*draw.e.a);
+        col += (dye+0.16*brass)*(tip*2.2 + 0.12*ink + 0.93*draw.e.a);
         col *= smoothstep(0.0,0.14,y);
     } else if draw.p.x == 1.0 {
         col = vec3f(0.023,0.031,0.058) + cold*(0.17*glint+0.21*rim)
