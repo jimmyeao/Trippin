@@ -618,6 +618,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   formations that don't divide 4096 beats.
   `Frame::mirror_floor(y, fog, gain)` reflects only draws,
   beams and glows submitted **before** the call. Submit haze afterwards.
+  `fog` is a distance in scene units. Reflections fade completely at
+  that distance (`fs_ground` in effects.wgsl). A density like 0.03
+  blacked out Infinity Cathedral's entire floor. It uses 130.
+  `BeamStyle::core` controls the falloff across the beam. A low value
+  leaves hard edges on the billboard. Try 52 for shafts in haze or 86
+  for short lightning segments (`native3d/impact`).
   Stop opaque walls at the floor plane. A wall extending below it can
   overlap its reflected copy and flicker in horizontal bands.
   The reflected camera reuses the geometry and instance buffers. The

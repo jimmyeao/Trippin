@@ -335,6 +335,10 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "lyra_cascade_3d" | "ember_meridian"
         | "vesper_quill_3d" | "inner_weather"
         | "cinder_vault_3d"
+        | "leviathan_engine_3d" | "liquid_god_3d" | "reactor_3d"
+        | "shard_storm_3d" | "infinity_cathedral_3d" | "chrome_serpent_3d"
+        | "singularity_3d" | "neon_downpour_3d" | "titans_hand_3d"
+        | "gravity_well_3d"
         | "flux_drive_3d" | "opal_drift"
         | "pelagic_lace_3d" | "cathode_orchard"
         | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
@@ -3319,6 +3323,10 @@ mod tests {
             "lyra_cascade_3d", "ember_meridian",
             "vesper_quill_3d", "inner_weather",
             "cinder_vault_3d",
+            "leviathan_engine_3d", "liquid_god_3d", "reactor_3d",
+            "shard_storm_3d", "infinity_cathedral_3d", "chrome_serpent_3d",
+            "singularity_3d", "neon_downpour_3d", "titans_hand_3d",
+            "gravity_well_3d",
             "flux_drive_3d", "opal_drift",
             "pelagic_lace_3d", "cathode_orchard",
             "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",
