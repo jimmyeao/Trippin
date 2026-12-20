@@ -71,7 +71,7 @@ fn height(i: u32, g: vec2<f32>) -> f32 {
     // The kick punches every column up, the centre most.
     // Reserve travel for the strike even when the analyser is saturated.
     let crest = 1.0 - smoothstep(0.0, 4.25, length(g));
-    return 0.14 + 0.93 * clamp(h, 0.0, 1.0) + rx_kick() * (0.12 + 0.71 * crest);
+    return 0.14 + 0.88 * clamp(h, 0.0, 1.0) + rx_kick() * (0.17 + 0.88 * crest);
 }
 
 // Particle i's home: (point, height share for colour), and how much of an
@@ -106,7 +106,9 @@ fn home(i: u32) -> Home {
             let q = vec2<f32>(r0, fract(r1 * 37.0) * 2.0 - 1.0) * HALF_W;
             let y = select(0.0, h, r2 < 0.9);
             p = vec3<f32>(q.x, y, q.y);
-            edge = smoothstep(0.9, 0.98, max(abs(q.x), abs(q.y)) / HALF_W) * select(0.4, 1.0, y > 0.0);
+            // Make the top edge survive the additive fill from the back
+            // faces. A narrow lid of cool light separates adjacent columns.
+            edge = mix(0.14, 1.0, smoothstep(0.73, 0.94, max(abs(q.x), abs(q.y)) / HALF_W)) * select(0.12, 1.0, y > 0.0);
         }
     } else {
         p = vec3<f32>(r0 * HALF_W, r1 * h, (r2 * 2.0 - 1.0) * HALF_W) * vec3<f32>(0.92, 1.0, 0.92);
@@ -165,10 +167,11 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     // Colour by ring out from the centre and by height.
     let col = min(ii / PER, N * N - 1u);
     let ring = length(vec2<f32>(f32(col % N), f32(col / N)) - 3.0) / 4.25;
-    let c = palette(0.10 + 0.28 * ring + 0.48 * share);
+    let c = palette(0.09 + 0.21 * ring + 0.59 * share);
     // Faces glow faintly, edges brightest, so the solid blocks keep their lines.
     let b = (0.042 + 0.072 * skin + 0.57 * edge + 0.18 * share) * clamp(10.0 - a.z, 0.68, 1.45);
-    o.col = (c * c + vec3<f32>(0.12, 0.18, 0.28) * edge + 0.18 * c) * b * s.dim;
+    let tip = vec3<f32>(0.38, 0.65, 1.0) * edge * (0.32 + 0.9 * share);
+    o.col = (c * c + tip + 0.25 * c) * b * s.dim;
     return o;
 }
 

@@ -344,6 +344,7 @@ fn robot_stages_keep_their_geometry_and_clearance_on_cut_and_wrap() {
             rx.impact = rx.kick;
             show.frame(&rx, &pal, 1. / 60., &mut f);
             assert_eq!(f.beams.len(), beams);
+            assert_eq!(f.g[1][3] > 0.5, id == "robot_band", "band lighting in {id}");
             assert_eq!(f.draws.len(), *count.get_or_insert(f.draws.len()));
             assert!(f.draws.len() < show::MAX_INSTANCES);
             assert!(f.floor.is_some());

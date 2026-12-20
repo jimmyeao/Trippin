@@ -115,7 +115,23 @@ fn shade(i: V, n: vec3<f32>, tangent: vec3<f32>, base: vec3<f32>, metal: f32, ro
     }
     let refl = mix(env(reflect(-v,n)),f.g[20].rgb*0.3+0.012,saturate(rough*1.3));
     let fres = f0+(1.0-f0)*pow(1.0-nv,5.0)*(1.0-rough);
-    return col+refl*fres+diff*0.02;
+    // Two club lights sweep across the booth through a split shutter.
+    // The kick separates the reflections, the mids turn the shutter.
+    // Use world coordinates so the same stripe crosses the record, its
+    // rim and the mixer without rotating with the vinyl or the camera.
+    let clock = f.g[0].x;
+    let audio = f.g[1];
+    let angle = 0.52 + 0.23*sin(TAU*clock/32.0) + 0.12*audio.y;
+    let ray = dot(i.wp.xz, vec2<f32>(cos(angle),sin(angle))) - 0.34*i.wp.y;
+    let pitch = 2.9;
+    let path = ray + 1.55*sin(TAU*clock/16.0);
+    let gap = 0.23 + 0.52*audio.w + 0.15*audio.x;
+    let pair = fract((path+vec2<f32>(gap,-gap))/pitch+0.5)-0.5;
+    let stripes = exp(-pair*pair*(240.0-100.0*rough));
+    let tint = vec3<f32>(0.35,0.62,1.0)*stripes.x + vec3<f32>(1.0,0.34,0.16)*stripes.y;
+    let spill = tint*f.g[0].z*saturate(0.35+0.65*n.y)
+        * (diff*0.29+fres*(0.55+0.78*aniso));
+    return col+refl*fres+diff*0.02+spill;
 }
 
 fn hash1(x: f32) -> f32 {
@@ -146,13 +162,13 @@ fn waveform(uv: vec2<f32>, pos: f32, looping: f32, playing: f32) -> vec3<f32> {
         let hat = exp(-fract(b*2.0+0.5)*9.0)*0.25;
         let nz = hash1(floor(b*48.0))*0.22;
         let audio = f.g[1];
-        let live = playing*exp(-abs(b-pos)*0.18);
-        let shape = 0.22+0.55*k+hat+nz;
+        let live = playing*exp(-abs(b-pos)*0.13);
+        let shape = 0.14+0.42*k+hat+nz;
         // Bass fills the body, transients pull out the lobes at the
         // beat marks. Paused players retain a stationary overview.
         let body = 0.26*audio.x+0.21*audio.y+hat*audio.z;
-        let lobes = exp(-fract(b)*2.6)*audio.w;
-        let amp = saturate(mix(shape,0.12+nz*0.6,quiet)+live*(body+0.59*lobes-0.11))*step(0.0,b);
+        let lobes = exp(-fract(b)*1.45)*audio.w;
+        let amp = saturate(mix(shape,0.12+nz*0.6,quiet)+live*(body+0.75*lobes-0.16))*step(0.0,b);
         let y = abs(uv.y-0.62)/0.26;
         let wc = mix(vec3<f32>(0.04,0.35,1.45),vec3<f32>(0.69,1.26,1.75),saturate(k*0.8+(amp-y)*0.75));
         c += wc*step(y,amp)*select(0.75,1.0,uv.x>=0.5);

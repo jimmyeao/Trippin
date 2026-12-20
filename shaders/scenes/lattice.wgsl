@@ -1,11 +1,11 @@
 // @heavy — infinite cube lattice flythrough: the camera rides the corridors
-// of a repeating lattice of glowing cube frames, turning 90 degrees on every
-// bar line (left, right, up or down) into the crossing corridor (direction).
+// of a repeating lattice of glowing cube frames, turning 90 degrees every
+// two bars into the crossing corridor.
 // The spectrum and kick extend luminous strips along the fixed frames.
 
-const PATH_D: f32 = 4.8;  // a bar's travel: three cells
+const PATH_D: f32 = 4.8;  // three cells per leg
 const PATH_START: vec3<f32> = vec3<f32>(0.8, 0.8, 0.8); // a corridor crossing
-const TURN_W: f32 = 0.92;  // beats either side of the bar line to round a corner
+const TURN_W: f32 = 1.7;  // beats either side of the bar line to round a corner
 const HEAD_A: vec3<f32> = vec3<f32>(1.0, 0.0, 0.0);
 const HEAD_B: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
 
@@ -18,19 +18,13 @@ fn up_of(h: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.0, 1.0, 0.0);
 }
 
-// ---- The flight: a 90-degree turn on every bar line -----------------------
-// The camera runs the lattice's corridors and turns into a crossing one on
-// each bar line (eased round the corner over the last and first part of a
-// beat, the view swinging with the path). A bar covers a whole number of
-// cells, so every bar line falls on a crossing. The turns follow a fixed
-// eight-bar pattern (forward, aside, forward, aside...) whose side turns
-// cancel, so the position is a closed-form sum and needs no state; each
-// eight bars mirrors the pattern its own way so it doesn't repeat.
+// Eight legs alternate forwards and sideways. Side trips cancel and each
+// leg covers a whole number of cells, so a cut always lands in a corridor.
 fn fsgn(b: bool) -> f32 {
     return select(-1.0, 1.0, b);
 }
 
-// Bar n's heading.
+// Leg n's heading.
 fn head(n: u32) -> vec3<f32> {
     let k = n % 8u;
     if k % 2u == 0u {
@@ -50,7 +44,7 @@ fn head(n: u32) -> vec3<f32> {
     }
 }
 
-// Where the camera is at the start of bar n.
+// Where the camera is at the start of leg n.
 fn bar_pos(n: u32) -> vec3<f32> {
     var p = PATH_START + vec3<f32>(0.0, 0.0, f32(n / 8u) * 4.0 * PATH_D);
     let k = n % 8u;
@@ -67,9 +61,9 @@ struct Cam {
 };
 
 fn flight() -> Cam {
-    let n = u32(floor(rx_beat() * 0.25)) % 1024u;
-    let fb = rx_beat() % 4.0;
-    let v = PATH_D / 4.0;
+    let n = u32(floor(rx_beat() / 8.0)) % 512u;
+    let fb = rx_beat() % 8.0;
+    let v = PATH_D / 8.0;
     let w = TURN_W;
     let h = head(n);
     var o: Cam;
@@ -81,13 +75,13 @@ fn flight() -> Cam {
     var c = vec3<f32>(0.0);
     var s = -1.0;
     if fb < w {
-        a = head((n + 1023u) % 1024u);
+        a = head((n + 511u) % 512u);
         c = bar_pos(n);
         s = (fb + w) / (2.0 * w);
-    } else if fb > 4.0 - w {
-        b = head((n + 1u) % 1024u);
+    } else if fb > 8.0 - w {
+        b = head((n + 1u) % 512u);
         c = bar_pos(n) + h * PATH_D;
-        s = (fb - (4.0 - w)) / (2.0 * w);
+        s = (fb - (8.0 - w)) / (2.0 * w);
     }
     if s >= 0.0 {
         // Round the corner on a quadratic curve; the view follows it.
@@ -109,15 +103,16 @@ fn map3(p: vec3<f32>) -> vec3<f32> {
     // visibly lurch. Bass lives in the glow instead.
     let s = 1.6;
     let id = floor(p / s + 0.5);
-    let h = hash21(vec2<f32>(id.x, id.z - 1536.0 * floor(id.z / 1536.0)) + id.y * 3.0);
+    // The 4096 beat wrap advances exactly 256 forward legs.
+    let h = hash21(vec2<f32>(id.x, id.z - 768.0 * floor(id.z / 768.0)) + id.y * 3.0);
     let c = p - id * s;
     // Cube frame as 12 edge struts: distance to the nearest edge line of a
     // cube of half-size k (the old box-minus-box left the faces solid, so
     // cells read as flat colour tiles).
     // IQ's box-frame SDF: a cube of half-size k made of struts of radius r.
-    let k = 0.42;
+    let k = 0.35;
     // All displacement is in the runs of light.
-    let r = 0.047; // rigid struts: the lattice is a structure
+    let r = 0.032;
     let pp = abs(c) - vec3<f32>(k);
     let qq = abs(pp + vec3<f32>(r)) - vec3<f32>(r);
     let f1 = length(max(vec3<f32>(pp.x, qq.y, qq.z), vec3<f32>(0.0))) + min(max(pp.x, max(qq.y, qq.z)), 0.0);
@@ -134,13 +129,13 @@ fn map(p: vec3<f32>) -> vec2<f32> {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    // Fly the gaps between cube columns, turning on the bar (flight()).
+    // Look a little farther down the corridor to keep corners out of the lens.
     let cam = flight();
     let right = cross(cam.up, cam.fwd);
     let z = u.flow;
     let ro = cam.pos + (right * sin(z * 0.37) + cam.up * sin(z * 0.29)) * 0.035;
     // A gentle roll that swings one way, then the other, on the phrase.
-    let rl = rot(0.05 * sin(TAU * u.flow / 32.0)) * vec2<f32>(p.x * 0.8, -p.y * 0.7);
+    let rl = rot(0.03 * sin(TAU * u.flow / 32.0)) * vec2<f32>(p.x, -p.y) * 0.56;
     var rd = normalize(right * rl.x + cam.up * rl.y + cam.fwd);
 
     var t = 0.0;
@@ -152,10 +147,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         pos = ro + rd * t;
         let m = map(pos);
         // Neon: struts glow through the haze as the ray passes near them.
-        glow += palette(m.y * 1.3 + u.hue) * exp(-m.x * 32.0 - t * 0.24) * 0.006 * smoothstep(0.45, 1.35, t);
+        glow += palette(0.15 + 0.55 * m.y) * exp(-m.x * 24.0 - t * 0.46) * 0.007 * smoothstep(0.7, 1.65, t);
         if m.x < 0.002 * (1.0 + t) { hit = m.y; found = true; break; }
         t += m.x * 0.8;
-        if t > 30.0 { break; }
+        if t > 10.0 { break; }
     }
 
     var col = vec3<f32>(0.004, 0.005, 0.014);
@@ -164,16 +159,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let e = 0.003;
         let kk = vec2<f32>(1.0, -1.0);
         let n = normalize(kk.xyy * map(pos + kk.xyy * e).x + kk.yyx * map(pos + kk.yyx * e).x + kk.yxy * map(pos + kk.yxy * e).x + kk.xxx * map(pos + kk.xxx * e).x);
-        let fade = exp(-t * 0.22) * smoothstep(0.45, 1.35, t);
-        // Each cell's band lights its struts (no beat flashes: a flight).
+        let fade = smoothstep(0.65, 1.55, t) * (1.0 - smoothstep(2.1, 6.4, t));
+        // The shortest component runs along a bar. The middle component
+        // runs across its face. Inlay a luminous strip in the dark metal
+        // and let it reach farther on the hit, leaving the corners intact.
         let local = abs(fract(pos / 1.6 + 0.5) - 0.5) * 1.6;
         let along = min(local.x, min(local.y, local.z));
-        let reach = 0.03 + 0.23 * spec_eased(hit) + 0.12 * rx_kick();
-        let strip = 1.0 - smoothstep(reach, reach + 0.025, along);
-        let lvl = 0.13 + 1.45 * strip;
-        let fres = pow(1.0 - max(dot(n, -rd), 0.0), 2.0);
-        let c = palette(hit * 1.3 + u.hue);
-        col = mix(col, c * (0.48 + 0.52 * fres) * lvl * drive + vec3<f32>(1.0) * pow(fres, 6.0) * 0.3, fade);
+        let across = local.x + local.y + local.z - along - max(local.x, max(local.y, local.z));
+        let reach = 0.045 + 0.14 * spec_eased(hit) + 0.092 * rx_kick();
+        let strip = (1.0 - smoothstep(reach, reach + 0.035, along))
+            * (1.0 - smoothstep(0.009, 0.023, abs(across - 0.318)));
+        let fres = 1.0 - clamp(dot(n, -rd), 0.0, 1.0);
+        let tint = palette(0.15 + 0.55 * hit);
+        let metal = vec3<f32>(0.012, 0.019, 0.04) + (0.023 + 0.07 * fres * fres) * tint;
+        col = mix(col, metal + tint * tint * strip * 1.65 * drive, fade);
     }
     col += glow * drive;
     // Distance fog toward the vanishing point.

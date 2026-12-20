@@ -76,8 +76,38 @@ fn spectrum(u:f32) -> f32 {
     return mix(bin(k),bin(k+1),x-f32(k));
 }
 
+// The band has its own cyclorama. Leave a quiet field at head height,
+// with the spectrum climbing above the act and down the outside wings.
+fn band_screen(i:V) -> vec3f {
+    let x = abs(i.wp.x);
+    let h = i.p.y;
+    let t = f.g[0].z;
+    let kick = f.g[1].z;
+    let cool = vec3f(0.17,0.32,0.95);
+    if i.p.x == 15.0 {
+        let q = i.wp.xz-vec2f(0.0,8.0);
+        let d = length(q*vec2f(0.78,1.0));
+        let pool = exp(-0.018*d*d);
+        let ripple = pow(0.5+0.5*cos(d*1.3-t*0.47-1.7*kick),4.0);
+        return mix(cool,colour(h+0.12),0.55)*pool*(0.046+0.09*ripple)*i.p.z;
+    }
+    let y = i.wp.y;
+    let grid = i.uv*i.e.xy;
+    let lvl = spectrum(abs((floor(grid.x)+0.5)*2.0/i.e.x-1.0));
+    let top = 8.0+7.4*lvl+2.2*kick;
+    let crests = exp(-1.3*abs(y-top));
+    let lit = 1.0-smoothstep(top-0.35,top+0.35,y);
+    let wing = max(smoothstep(14.0,22.0,x),smoothstep(8.5,13.5,y));
+    let px = 1.0-smoothstep(0.26,0.43,length(fract(grid)-0.5));
+    let leds = colour(h+0.22*lvl+0.012*x)*px*(0.22*lit+0.55*crests)*wing;
+    let glow = (y-6.0)*0.15;
+    let sweep = 0.6+0.4*cos(i.wp.x*0.36+sin(t*0.085)*2.0);
+    return (cool*exp(-glow*glow)*(0.035+0.065*sweep)+leds)*i.p.z;
+}
+
 // Evaluate the pattern at the centre of a cell, even at grazing angles.
 fn screen(i:V) -> vec3<f32> {
+    if f.g[1].w > 0.5 { return band_screen(i); }
     let grid = i.uv*i.e.xy;
     let c = (floor(grid)+0.5)/i.e.xy;
     let mask = 1.0-smoothstep(0.30,0.46,length(fract(grid)-0.5));
@@ -192,6 +222,10 @@ fn armour(i:V,n:vec3<f32>,v:vec3<f32>) -> vec3<f32> {
     let spec = env*(f0+(1.0-f0)*pow(edge,4.0));
     let diff = base*(1.0-metal)*(0.05+0.6*saturate(dot(n,key))
         +0.7*a*saturate(dot(n,side))+0.6*b*saturate(dot(n,back)));
+    // Black risers should not pick up the same bright gold as the instruments.
+    if f.g[1].w > 0.5 && mode == 12.0 && n.y > 0.99 && i.wp.y < 0.3 {
+        return vec3f(0.012,0.015,0.026)+0.16*spec;
+    }
     return (diff+spec+colour(h+0.1)*pow(edge,3.0)*0.55)*f.g[0].y+emit;
 }
 

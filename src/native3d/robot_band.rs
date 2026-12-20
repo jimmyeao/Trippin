@@ -45,7 +45,9 @@ impl Show for Band {
         let [base, lasers, spread, wall, floor, sway] = self.knobs.unwrap_or([0.5, 1., 1., 1., 1., 1.]);
         let mut r = self.kit.frame(rx, pal, out, base, 0.08);
         let sw = (r.phrase * 0.5).sin() * sway;
-        r.camera([sw * 6., 5.4 + 0.8 * sway * r.phrase.sin(), -13. + 3. * rx.tension], [0., 5., 9.], 48.);
+        // Look over the singer's shoulder to the kit. Keep both wings in shot.
+        r.out.g[1][3] = 1.; // Band lighting only. Kit::frame clears this for other acts.
+        r.camera([1. + sw * 2.5, 6.8 + 0.5 * sway * r.phrase.sin(), -13.5 + 1.5 * rx.tension], [0., 4.6, 9.], 48.);
         let play = (1. - rx.calm * 1.6).max(0.);
         drums(&mut r, play);
         bass(&mut r, play);
@@ -57,13 +59,13 @@ impl Show for Band {
             r.block([x, 0.12, z], [w, 0.24, d], Dark);
             r.block([x, 0.28, z - d * 0.5 - 0.05], [w, 0.06, 0.06], Glow(r.hue + h, 0.4 + 1.4 * rx.lum));
         }
-        r.out.mirror_floor(0., 100., 0.33);
-        r.screen([0., 12., 22.], [64., 24.], [96., 36.], false, r.hue + 0.05, r.gain * 0.9 * wall);
+        r.out.mirror_floor(0., 100., 0.14);
+        r.screen([0., 12., 22.], [64., 24.], [64., 24.], false, r.hue + 0.05, r.gain * 0.9 * wall);
         r.screen([0., 0.04, 9.], [40., 24.], [80., 48.], true, r.hue, r.gain * floor);
         r.fan(
             robot::Fan::Band,
             spread * (1. - 0.12 * rx.tension),
-            lasers * (0.25 + 0.6 * rx.mid_fast + 0.4 * rx.impact) * (0.4 + 0.6 * play),
+            lasers * (0.10 + 0.28 * rx.mid_fast + 0.2 * rx.impact) * (0.4 + 0.6 * play),
         );
         r.air();
     }
