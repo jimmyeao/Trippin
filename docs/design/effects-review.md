@@ -2,34 +2,97 @@
 
 ## Fix run
 
-**Round 5** follows up on priorities 9 and 10. All ten are implemented for owner review. “Done” records implementation. Round 4 passed the automatic checks. Round 5 validation, renders and timings are pending. The review and measurements below this section are the original baseline. All removal candidates, including Highlands, are out of scope.
+**Round 6 · Owner review** — All ten priorities are implemented across 33 scenes. Wake Print is the unchanged camera reference. All 31 removal candidates, including Highlands, were left alone. The [original review](#summary) below still describes the baseline.
 
-| # | Scenes | Status | Changes |
+**Start here in the app**
+
+1. **Warehouse Haze → Robot Band → Stage Rig** at phone size. Follow the spectrum through the shafts, the drummer behind the singer and the crowd beneath the main screen. The foreground used to compete with all three.
+2. **Fluid 3D → Chladni → Particle Fountain** on a strong downbeat. Watch the dye feeds, plate centre and spray bases. All three reached kick r 0.40–0.41 while the existing curls, rings and airborne particles keep moving.
+3. **Laser Cavern → Laser Show → Drone Christmas** across two changes of formation. Look for dark gaps in the smoke and a clean transition from lettering to sleigh to tree.
+4. **CDJ → Decks → Groovebox** for the closest judgement call. Let the first two play through a 32-bar handover. Check whether the waveform, meter peaks and reflections carry enough rhythm in the wide shots. Follow the last white step through the Groovebox side view.
+
+### Results by priority
+
+“Done” means implemented for review. Arrows compare the original review with the last measured version of each scene (round 6 for Groovebox, round 5 for the rest). Times are ms/frame at 1080p on the RTX 5070 Ti. Kick r measures how closely frame changes follow the kick. Lower motion is desirable on the fast flights.
+
+| # | Status | What changed | Before → after |
 |---:|---|---|---|
-| 1 | Camera Flame, Particles, Outline | done | Flame and Particles share Wake Print’s dark-shirt repair. Outline uses continuous hues and limits trail buildup. Round 2 spreads flames sideways on hits and anchors a layer of grains to the current mask so optical flow cannot pull all the points off the torso. Round 3 widens the two moving banks of grains while keeping the core intact. |
-| 2 | LED Wall, VU | done | Both fill from the bottom. Domed LEDs follow the eased spectrum with a moving kick crest. VU has recessed banks, falling peaks and a single dark corner texel for peak memory. Removed the edge flash. |
-| 3 | Clouds, Dunes | done | Both keep heavy gating and a level sunset. Clouds samples the baked volume and skips empty space. Dunes intersects coarse ridges first and adds cross-light and sand at the hit. Round 2 widens the wind ripples and pushes spray down the slope on kicks. |
-| 4 | Chrome Helix, Chains, Gallery Cube, Bass Core | done | Added broad reflections from actual strip lights on these metal props. Reframed the helix above the rail, increased torsion, enlarged links and spaced the spheres on an expanding shell. Raised the plate view and widened the highlights on travelling crests. Round 3 bows adjacent chains apart on the eased kick and adds a twist before the swing settles. Removed the unused Gallery Cube import. |
-| 5 | Laser Cavern, Fan, Show, Lasers 3D | done | Four-bar cues and one-beat morphs for the 2D rigs, including Cavern colour. Darker rock, eased spreads, inset Fan projector and finer wisps. Kept Show’s smoke gaps. Pulled back the low 3D shot, faded close edges and lowered the supporting fans in beams, sheets and smoke. |
-| 6 | Fluid 3D, Chladni, Particle Fountain | done | Fluid kicks drive two compact opposing jets at the dye feeds. A brief surface shear leaves the fine folds out of feedback. Chladni lifts the centre before the ring peaks. Fountain opens the spray already at each nozzle while airborne sparks follow their arcs. Round 3 extends the lift through the bright part of the spray and brakes Fluid’s outward flow near the top and bottom. |
-| 7 | Neon Portals, Prism Field, Lattice, Neon Coaster | done | Portals fades the floor separately from the tubes. Prism looks down on individually shaded caps and sides. Coaster uses 15 projected samples, grouped windows, shorter city traces and fixed ties. Round 4 halves Lattice travel to 0.375 cells per beat, rounds each turn over 3.4 beats and inlays short reactive lights in slimmer dark frames. |
-| 8 | Drone trio, Particle Iso, Morph | done | Ordered one-beat flights, safe colour packing and a tracker correction test. Title holds four bars per line. Christmas clears snow behind the figures and ripples the garland. Morph keeps its endpoints through breakdowns. Round 4 adds cool highlights to Iso’s upper edges and more lift on hits to separate its dark red columns. |
-| 9 | Decks, CDJ, Groovebox | done | Higher wide shots, tighter meter views, falling peaks and moving booth lights. Groovebox frames the playing step. Round 5 gives the meter strips more travel and local spill. Reflections separate on the vinyl and brushed jog wheels. The playing CDJ layers 32 eased bands over its scrolling track. Added a test for the six meter levels and spectrum upload. |
-| 10 | Robot Band, Warehouse Haze, Stage Rig | done | Robot Band moves LEDs away from heads, softens the floor and raises the view of the drummer. Warehouse moves into the aisle and concentrates haze in shafts. Stage Rig enlarges the main wall and dims distant rims. Round 5 brings back the audience silhouettes, masks Warehouse reflections behind pillars and gives the singer, bassist and beam fan more movement on hits. |
+| 1 | done | Flame and Particles use Wake Print’s shirt repair. Flames spread on hits and the moving grains keep a solid torso. Outline blends hues and limits trails. | Kick r for Flame 0.10 → 0.22, Particles −0.07 → 0.33, Outline 0.19 → 0.27. |
+| 2 | done | Both meters rise from fixed bases. LED Wall has domed lenses and a moving crest. VU has recessed banks and falling peaks without the bright storage patch. | LED Wall kick r 0.57 → 0.73. VU 0.28 → 0.27, with motion 0.0194 → 0.0099 after removing the edge flash. |
+| 3 | done | Clouds uses a baked volume to skip empty space. Dunes finds ridges before adding fine sand, wind ripples and kick-driven spray. Both keep level horizons and heavy GPU gating. | Clouds 6.57 → 0.27 ms, Dunes 5.01 → 0.14 ms. Clouds kick r −0.01 → 0.60. |
+| 4 | done | Broader strip reflections separate metal from black. Raised the helix above its rail, enlarged and bowed the chains, spaced the spheres and raised the view of the plate crests. | Kick r for Chrome Helix 0.04 → 0.31, Chains 0.36 → 0.55, Gallery Cube 0.15 → 0.41, Bass Core 0.25 → 0.39. |
+| 5 | done | Four-bar cues blend over one beat. Cavern changes colour with the pose, Fan stays in frame and Show keeps gaps in the smoke. Lasers 3D pulls back and fades close crossings. | Kick r for Cavern −0.01 → 0.29, Fan 0.20 → 0.63, Show 0.08 → 0.37, Lasers 3D 0.27 → 0.69. |
+| 6 | done | Opposing jets and a brief surface shear preserve Fluid’s marbling. Chladni lifts at the centre. Fountain opens the spray at the nozzles before the arcs travel. | Kick r for Fluid −0.07 → 0.40, Chladni 0.01 → 0.40, Fountain −0.24 → 0.41. |
+| 7 | done | Portals fades its floor independently. Prism separates tile caps from sides. Lattice slows into turns with light inlays. Coaster groups windows and shortens city traces while keeping rails fixed. | Coaster 2.11 → 1.00 ms, Prism 0.36 → 0.12 ms. Motion for Portals 0.0638 → 0.0346, Lattice 0.0718 → 0.0399. |
+| 8 | done | Ordered drone paths and longer holds leave a sphere, readable title and tree at 31 s. Added a tracker correction test. Iso separates the column tops and Morph holds its shapes through breakdowns. | Kick r for Show 0.04 → 0.27, Title 0.16 → 0.68, Christmas 0.03 → 0.46, Iso −0.04 → 0.34, Morph 0.23 → 0.26. |
+| 9 | done | Kept the models. Higher wide shots, longer meter travel, moving reflections and a 32-band CDJ waveform put motion on the gear. Round 6 reframes all five Groovebox angles to keep the sequencer visible. | Motion for Decks 0.0032 → 0.0064, CDJ 0.0040 → 0.0084, Groovebox 0.0037 → 0.0039. Groovebox kick r 0.12 → 0.41. |
+| 10 | done | Cleared LEDs behind the band, raised the drummer sightline and gave the players more movement. Warehouse concentrates haze in shafts and masks reflections at pillars. Stage Rig enlarges the screen and restores audience silhouettes. | Kick r for Robot Band 0.30 → 0.49, Warehouse Haze 0.29 → 0.58, Stage Rig 0.42 → 0.54. |
 
-**Round 1 evidence.** Build and shaders passed, 361 tests passed. At 1080p Clouds fell from 6.57 to 0.27 ms and Dunes from 5.01 to 0.18 ms. Both meters fill upward and the VU patch is gone. Flame has a continuous torso and Outline lost its colour seam. Particles still bunched at the hips. Kick r was −0.18 for Particles, 0.06 for Flame and 0.19 for Dunes. Camera rendering including upload took 0.62–0.72 ms for the three edited scenes. Stand-in preparation added 1.93–31.37 ms.
+### Final checks
 
-**Round 2 evidence.** The build, 362 tests and shader checks passed with one unused import. Compared with the original frames, Flame and Particles have continuous torsos, the four chrome and plate subjects separate from black, and Laser Show retains patches of dark air. Dunes reached 0.15 ms and kick r 0.36. Fluid kept its fine marbling and reached 0.40, as did Chladni. Chains fell to 0.09. Camera Particles and Fountain reached only 0.14 and 0.05. Camera rendering including upload took 0.48–0.71 ms, with another 1.83–29.63 ms for stand-in preparation.
+- **Round 6 found one missed crop.** Beyond the three standard frames, I checked eight more views per booth and stage scene from 5 to 75 s. At 35 s the Groovebox side view cut off the last steps. After reframing, all 16 keys and indicators fit in 12 real-track renders at 1080p. A new test checks 640 camera positions at 16:9, default distance, normal and maximum drift. Cost was 0.27 ms and kick r held at 0.41.
+- **Onset check.** Stepping through a synthetic kick at 60 fps showed the dye bending, the plate centre rising and the spray lifting as the hit arrived. Exact onset latency on live audio remains unmeasured.
+- **Validation.** Round 5 passed the build, 365 tests and shader checks. The local round 6 release build reused the previous run’s native Whisper libraries. All shaders validated and both Groovebox tests passed. The full local run had 359 passes, three ignored and seven socket failures in remote, lighting and OSC tests. Full verification needs the automatic run outside the sandbox.
 
-**Round 3 evidence.** Build, 364 tests and shaders passed. At 1080p Coaster fell from 2.10 to 0.99 ms. All non-camera rows were at or below 1.08 ms. Camera rendering and upload took 0.50–1.30 ms plus 1.81–29.35 ms of stand-in preparation. Kick r reached 0.33 for Camera Particles, 0.55 for Chains and 0.41 for Fountain. Fluid kept its marbling and cleared the top edge at 31 s.
+### What still needs a look
 
-Compared with the originals, Portals lost the hard diagonal join, Prism shows distinct caps and Coaster’s windows read in groups. At 31 s the drones hold a sphere, a legible title and a tree. Lattice got busier (motion 0.0718 → 0.0801). Iso’s red blocks still merged. The CDJ screen and step row read better, but kick r remained near zero on Decks and −0.07 on CDJ, with Groovebox at 0.17. Those are the round 3 readings before the follow-ups above.
+- **Booth.** Decks and CDJ still have weak kick correlation (0.17 and −0.01). Their beat ratios measured 1.39× and 1.26×. Meter peaks and waveform detail are clearest in close-up. The cameras stay steady on hits. All six booth and stage scenes suppress the default colour split while respecting explicit dispersion.
+- **Live inputs.** The stand-in shows a connected torso in Flame and Particles. Live backlighting, a black shirt, crossed hands and two people remain untested. No camera was opened.
+- **Playback.** Check the VU peak return on a rising tone, chrome silhouettes on a dim phone and two laser transitions in another palette. Watch the Portals floor through a bank and check peak flight speed. Portals, Lattice and Coaster still score near zero on kick r. Their priority was smooth travel with rigid architecture and no flashes.
+- **Hardware.** Clouds and Dunes still need M2 checks for horizon detail and fine motion. All 30 non-camera rows cleared 1.30 ms on the 5070 Ti in round 5. Camera Particles was borderline even after subtracting prep.
 
-**Round 4 evidence.** Build, 364 tests and shaders passed. All non-camera scenes measured 0.11–0.96 ms at 1080p. Clouds, Dunes and Neon Coaster took 0.26, 0.15 and 0.96 ms. Camera rendering including upload took 0.64–1.33 ms, plus 1.91–28.50 ms for stand-in preparation.
+<details>
+<summary>All 34 measurements · original review → latest result</summary>
 
-At 9, 20 and 31 s, Lattice has clear corridors and half the previous motion (0.0801 → 0.0399). Iso’s tops separate and kick r rose to 0.34. Groovebox keeps its step row in view and reached 0.46. Decks and CDJ show the mixer and playing waveform more clearly, but kick r was still 0.13 and −0.03. The band separates from the LED wall, though the singer’s hand can overlap the drummer (0.23 ms, kick r 0.22). Warehouse lost the brown veil (0.77 ms, 0.58). Stage Rig’s main wall reads clearly, but the crowd nearly disappeared below it (0.65 ms, 0.56).
+At 1080p the review timed 60 frames and the fix run timed 120. The Groovebox row uses the local round 6 rerun. All other rows use the round 5 report. Motion, beat ratio and kick r use a separate 12-second run at 320×180. Still comparisons use Sunset at 9, 20 and 31 s. See [measurement notes](#how-to-read-the-evidence) for definitions.
 
-**Check next.** Compare the playing CDJ at 9 s with the wide mixer at 31 s. Check that the moving highlights leave the labels legible. Round 5 suppresses the default colour split on all six booth and stage scenes while retaining explicit dispersion settings. Check Stage Rig’s heads and hands at phone size, Warehouse’s reflected wall at the pillars and the sightline to the drummer. Live camera and M2 checks remain outstanding.
+| Scene | ms/frame | Motion | Beat × | Kick r |
+|---|---:|---:|---:|---:|
+| `camera_flame` | 32.53 → 29.30 | 0.0054 → 0.0188 | 1.16 → 1.22 | 0.10 → 0.22 |
+| `camera_particles` | 26.86 → 31.33 | 0.0080 → 0.0101 | 1.01 → 1.19 | -0.07 → 0.33 |
+| `camera_outline` | 2.67 → 2.34 | 0.0130 → 0.0078 | 1.04 → 1.09 | 0.19 → 0.27 |
+| `camera_wake` | 24.89 → 28.00 | 0.0202 → 0.0202 | 1.25 → 1.25 | 0.38 → 0.38 |
+| `led_wall` | 0.07 → 0.17 | 0.0111 → 0.0160 | 2.44 → 1.39 | 0.57 → 0.73 |
+| `vu` | 0.07 → 0.14 | 0.0194 → 0.0099 | 1.75 → 1.38 | 0.28 → 0.27 |
+| `clouds` | 6.57 → 0.27 | 0.0083 → 0.0078 | 0.97 → 1.27 | -0.01 → 0.60 |
+| `dunes` | 5.01 → 0.14 | 0.0073 → 0.0071 | 1.14 → 1.07 | 0.35 → 0.36 |
+| `chrome_helix_3d` | 0.34 → 0.34 | 0.0165 → 0.0221 | 0.92 → 1.18 | 0.04 → 0.31 |
+| `chains_3d` | 0.43 → 0.42 | 0.0075 → 0.0193 | 1.07 → 1.30 | 0.36 → 0.55 |
+| `gallery_cube_3d` | 0.33 → 0.33 | 0.0093 → 0.0152 | 1.06 → 1.08 | 0.15 → 0.41 |
+| `basscore_3d` | 0.37 → 0.35 | 0.0034 → 0.0044 | 1.14 → 1.12 | 0.25 → 0.39 |
+| `laser_cavern` | 0.98 → 0.67 | 0.0165 → 0.0197 | 1.00 → 1.17 | -0.01 → 0.29 |
+| `laser_fan` | 0.65 → 0.59 | 0.0115 → 0.0139 | 1.12 → 1.31 | 0.20 → 0.63 |
+| `laser_show` | 0.53 → 0.50 | 0.0099 → 0.0197 | 1.41 → 1.23 | 0.08 → 0.37 |
+| `lasers_3d` | 0.69 → 0.64 | 0.0383 → 0.0204 | 1.08 → 1.16 | 0.27 → 0.69 |
+| `fluid_3d` | 0.25 → 0.25 | 0.0151 → 0.0218 | 0.99 → 1.12 | -0.07 → 0.40 |
+| `chladni_3d` | 0.21 → 0.19 | 0.0265 → 0.0140 | 0.79 → 1.04 | 0.01 → 0.40 |
+| `particle_fountain` | 0.27 → 0.25 | 0.0153 → 0.0127 | 0.99 → 1.08 | -0.24 → 0.41 |
+| `neon_portals` | 0.49 → 0.48 | 0.0638 → 0.0346 | 0.92 → 0.97 | 0.03 → 0.00 |
+| `prism_field` | 0.36 → 0.12 | 0.0445 → 0.0410 | 1.56 → 1.14 | 0.36 → 0.45 |
+| `lattice` | 0.60 → 0.57 | 0.0718 → 0.0399 | 1.19 → 0.96 | 0.10 → 0.05 |
+| `neon_coaster` | 2.11 → 1.00 | 0.0520 → 0.0297 | 0.99 → 1.02 | 0.14 → -0.06 |
+| `drone_show` | 0.20 → 0.18 | 0.0133 → 0.0118 | 1.20 → 0.94 | 0.04 → 0.27 |
+| `drone_title` | 0.22 → 0.18 | 0.0127 → 0.0123 | 1.45 → 1.26 | 0.16 → 0.68 |
+| `drone_xmas` | 0.25 → 0.19 | 0.0191 → 0.0147 | 1.15 → 1.12 | 0.03 → 0.46 |
+| `particle_iso` | 0.24 → 0.21 | 0.0096 → 0.0162 | 1.04 → 1.23 | -0.04 → 0.34 |
+| `particle_morph` | 0.28 → 0.28 | 0.0088 → 0.0091 | 1.46 → 1.30 | 0.23 → 0.26 |
+| `decks_3d` | 0.27 → 0.21 | 0.0032 → 0.0064 | 1.18 → 1.39 | -0.03 → 0.17 |
+| `cdj_3d` | 0.28 → 0.23 | 0.0040 → 0.0084 | 1.27 → 1.26 | -0.05 → -0.01 |
+| `groovebox_3d` | 0.29 → 0.27 | 0.0037 → 0.0039 | 1.06 → 1.20 | 0.12 → 0.41 |
+| `robot_band_3d` | 0.26 → 0.23 | 0.0194 → 0.0158 | 1.02 → 1.12 | 0.30 → 0.49 |
+| `warehouse_haze` | 1.01 → 0.76 | 0.0061 → 0.0156 | 1.18 → 1.45 | 0.29 → 0.58 |
+| `stage_rig` | 1.08 → 0.66 | 0.0088 → 0.0093 | 1.40 → 1.14 | 0.42 → 0.54 |
+
+Camera totals above include stand-in preparation. The remainder includes upload. Timings are rounded independently.
+
+| Camera scene | Prep ms | Remainder ms |
+|---|---:|---:|
+| Flame | 31.82 → 28.07 | 0.71 → 1.23 |
+| Particles | 26.17 → 30.01 | 0.69 → 1.32 |
+| Outline | 2.01 → 1.82 | 0.66 → 0.52 |
+| Wake Print (reference) | 24.37 → 27.00 | 0.52 → 1.00 |
+
+</details>
 
 ## Summary
 

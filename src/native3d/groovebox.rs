@@ -155,13 +155,45 @@ impl Show for Groovebox {
             m.led.button(out, Xf::t(dm(x, 66., 0.)), [0.12, 0.02, 0.02], 0.3, lamp, (on + trail) * leds);
         }
         let sw = -(b.rem_euclid(32.) * PI / 32.).cos() * drift;
+        // The step row is centred at 274 mm. Aim towards the near end
+        // on oblique shots so perspective leaves room for the last key.
         let (look, offset) = match (b / 32.).floor().rem_euclid(5.) as usize {
-            1 => (dm(272. + 32. * sw, 64., 0.), [-0.72, 1.34, -2.63]),
-            2 => (dm(265., 100., 0.), [0.34 * sw, 2.56, -1.48]),
-            3 => (dm(222. + 36. * sw, 81., 0.), [0.86, 1.82, -2.47]),
-            4 => (dm(270., 120., 0.), [0.45 * sw, 3.1, -1.04]),
-            _ => (dm(250., 129., 0.), [sw * 0.57, 3.16, -2.68]),
+            1 => (dm(249. + 14. * sw, 62., 0.), [-0.72, 1.45, -2.81]),
+            2 => (dm(274., 92., 0.), [0.225 * sw, 2.66, -1.55]),
+            3 => (dm(302. + 16. * sw, 70., 0.), [0.86, 1.82, -2.59]),
+            4 => (dm(274., 88., 0.), [0.21 * sw, 3.15, -1.12]),
+            _ => (dm(260., 123., 0.), [sw * 0.52, 3.16, -2.68]),
         };
         self.booth.camera(out, look, offset, 1.15);
+    }
+}
+
+#[test]
+fn step_row_stays_in_frame_through_all_five_shots() {
+    let mut show = Groovebox::default();
+    show.build();
+    let mut f = Frame::default();
+    f.aspect = 16. / 9.;
+    let mut rx = Rx::default();
+    let pal = Pal(vec![[1.; 3]; 8]);
+    for drift in [1., 2.] {
+        show.booth.drift = drift;
+        show.cut_in();
+        for i in 0..5 * 64 {
+            rx.beat_s = i as f32 * 0.5;
+            f.begin();
+            show.frame(&rx, &pal, 1. / 60., &mut f);
+            let m = crate::native3d::pass::view_proj(f.cam.pos, f.cam.look, f.cam.fov, f.aspect);
+            // Bounds in panel millimetres, including key travel and the LED row.
+            for x_mm in [71., 477.] {
+                for z_mm in [22., 69.] {
+                    for y_mm in [-5., 8.] {
+                        let [x, y, z] = dm(x_mm, z_mm, y_mm);
+                        let clip = |k: usize| x * m[0][k] + y * m[1][k] + z * m[2][k] + m[3][k];
+                        assert!(clip(0).abs().max(clip(1).abs()) < 0.94 * clip(3), "beat {}, drift {drift}", rx.beat_s);
+                    }
+                }
+            }
+        }
     }
 }
