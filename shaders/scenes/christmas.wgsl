@@ -37,6 +37,48 @@ fn snow_layer(uv: vec2<f32>, scale: f32, speed: f32, size: f32, t: f32) -> f32 {
     return smoothstep(size, size * 0.3, d) * step(0.6, hash21(cell + 7.0));
 }
 
+// Same interpolation as spec(), with constant reads on Metal.
+// Each call has a fixed bulb number, so the selects fold away.
+fn tree_bin(i: u32) -> f32 {
+    let a = select(u.spectrum[0], u.spectrum[1], i >= 4u);
+    let b = select(u.spectrum[2], u.spectrum[3], i >= 12u);
+    let c = select(u.spectrum[4], u.spectrum[5], i >= 20u);
+    let d = select(u.spectrum[6], u.spectrum[7], i >= 28u);
+    let v = select(select(a, b, i >= 8u), select(c, d, i >= 24u), i >= 16u);
+    return select(select(v.x, v.y, (i & 1u) != 0u), select(v.z, v.w, (i & 1u) != 0u), (i & 2u) != 0u);
+}
+
+fn tree_band(x: f32) -> f32 {
+    let f = x * 32.0;
+    return mix(tree_bin(u32(f)), tree_bin(u32(f) + 1u), fract(f));
+}
+
+const top = -0.72;
+const bottom = 0.55;
+const rb = 0.5;
+
+fn bulb(p: vec2<f32>, t: f32, fi: f32) -> vec3<f32> {
+    let spin = t * 0.25;
+    let s = (fi + 0.5) / 110.0;
+    let a = s * 7.0 * TAU + spin;
+    let r = rb * s * 0.92;
+    let bp = vec2<f32>(r * cos(a), top + s * (bottom - top) * 0.97);
+    let depth = sin(a);                       // -1 back .. 1 front
+    let d2 = dot(p - bp, p - bp);
+    let twinkle = 0.55 + 0.45 * sin(t * (2.0 + hash21(vec2<f32>(fi, 1.0)) * 3.0) + fi * 1.7);
+    // Each bulb sits on a spectrum band by height — the spiral lights in
+    // the shape of the music, bass at the base, highs at the tip.
+    let band = tree_band(s * 0.8 + 0.05);
+    let bright = twinkle * mix(0.25, 1.0, depth * 0.5 + 0.5) * (0.3 + band * 1.4);
+    return bulb_colour(fi) * bright * 0.00022 / (d2 + 0.00006);
+}
+
+fn strand(p: vec2<f32>, t: f32, i: f32) -> vec3<f32> {
+    return bulb(p, t, i) + bulb(p, t, i + 1.0) + bulb(p, t, i + 2.0)
+         + bulb(p, t, i + 3.0) + bulb(p, t, i + 4.0) + bulb(p, t, i + 5.0)
+         + bulb(p, t, i + 6.0) + bulb(p, t, i + 7.0) + bulb(p, t, i + 8.0) + bulb(p, t, i + 9.0);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);            // y grows downward
@@ -53,9 +95,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     col = mix(col, vec3<f32>(0.22, 0.26, 0.36) + sparkle * 0.8, ground);
 
     // The tree: a dark cone with tiered edges behind the lights.
-    let top = -0.72;
-    let bottom = 0.55;
-    let rb = 0.5;
     let s_h = clamp((p.y - top) / (bottom - top), 0.0, 1.0);
     // Five tiers that flare out at their base, with a ragged needle edge.
     let tiers = 0.72 + 0.28 * fract(s_h * 5.0);
@@ -68,21 +107,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Coloured bulbs on a spiral round the cone; the whole spiral slowly turns.
     let spin = t * 0.25;
     let glow_amt = 0.55 + 0.45 * u.intensity;
-    for (var i = 0; i < 110; i++) {
-        let fi = f32(i);
-        let s = (fi + 0.5) / 110.0;
-        let a = s * 7.0 * TAU + spin;
-        let r = rb * s * 0.92;
-        let bp = vec2<f32>(r * cos(a), top + s * (bottom - top) * 0.97);
-        let depth = sin(a);                       // -1 back .. 1 front
-        let d2 = dot(p - bp, p - bp);
-        let twinkle = 0.55 + 0.45 * sin(t * (2.0 + hash21(vec2<f32>(fi, 1.0)) * 3.0) + fi * 1.7);
-        // Each bulb sits on a spectrum band by height — the spiral lights in
-        // the shape of the music, bass at the base, highs at the tip.
-        let band = spec(s * 0.8 + 0.05);
-        let bright = twinkle * mix(0.25, 1.0, depth * 0.5 + 0.5) * glow_amt * (0.3 + band * 1.4);
-        col += bulb_colour(fi) * bright * 0.00022 / (d2 + 0.00006);
-    }
+    let lights = strand(p, t, 0.0) + strand(p, t, 10.0) + strand(p, t, 20.0)
+               + strand(p, t, 30.0) + strand(p, t, 40.0) + strand(p, t, 50.0)
+               + strand(p, t, 60.0) + strand(p, t, 70.0) + strand(p, t, 80.0)
+               + strand(p, t, 90.0) + strand(p, t, 100.0);
+    col += lights * glow_amt;
     // White garland lights on a counter-spiral, chasing on the beat.
     for (var i = 0; i < 60; i++) {
         let fi = f32(i);

@@ -4,19 +4,99 @@
 // The tempo clock drives the flight; the music warms the light and stirs the
 // mist. No flashes.
 
+// common.noise with integer lattice offsets. Adjacent corners in a
+// row share their seed, including on the negative side of the valley.
+fn hill_noise(p: vec2<f32>) -> f32 {
+    let cell = vec2<u32>(vec2<i32>(floor(p)));
+    let a = cell.x + pcg(cell.y);
+    let b = cell.x + pcg(cell.y + 1u);
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(f32(pcg(a)), f32(pcg(a + 1u)), w.x),
+               mix(f32(pcg(b)), f32(pcg(b + 1u)), w.x), w.y) / 4294967295.0;
+}
+
+// Evaluate the same five octaves as common.fbm. Allow the march to
+// stop after one or two and reuse those samples if it needs the rest.
+fn finish_broad(a: vec2<f32>, first_two: f32) -> f32 {
+    let b = rot(0.5) * a * 2.02 + 17.0;
+    let c = rot(0.5) * b * 2.02 + 17.0;
+    let d = rot(0.5) * c * 2.02 + 17.0;
+    return first_two + 0.125 * hill_noise(b) + 0.0625 * hill_noise(c) + 0.03125 * hill_noise(d);
+}
+
+fn finish_detail(start: vec2<f32>, first: f32) -> f32 {
+    let a = rot(0.5) * start * 2.02 + 17.0;
+    return finish_broad(a, first + 0.25 * hill_noise(a));
+}
+
+fn hill_fbm(start: vec2<f32>) -> f32 {
+    return finish_detail(start, 0.5 * hill_noise(start));
+}
+
+const FBM_MAX = 0.96875; // 1/2 + 1/4 + 1/8 + 1/16 + 1/32
+const EPS = 0.00001;     // guard against rounding at the bounds
+
+fn ridge_gain() -> f32 {
+    return 1.6 + 1.4 * u.pres4.x;
+}
+
+fn ceiling_at(wall: f32) -> f32 {
+    return ((5.5 + 0.6) * FBM_MAX + ridge_gain()) * wall + 0.35 * FBM_MAX - 0.2 + EPS;
+}
+
+fn valley_wall(p: vec2<f32>) -> f32 {
+    return smoothstep(0.8, 6.0, abs(p.x) + 1.2 * sin(p.y * 0.05));
+}
+
 // Terrain height at world (x, z). A carved corridor along x~0 is the valley.
 fn terrain_h(x: f32, z: f32) -> f32 {
-    let broad = fbm(vec2<f32>(x * 0.09, z * 0.09));
-    let ridged = 1.0 - abs(2.0 * noise(vec2<f32>(x * 0.22, z * 0.22)) - 1.0);
+    let wall = valley_wall(vec2<f32>(x, z));
+    let floor_h = 0.35 * hill_fbm(vec2<f32>(x * 0.4, z * 0.18));
+    if wall == 0.0 { return floor_h - 0.2; }
+    let broad = hill_fbm(vec2<f32>(x * 0.09, z * 0.09));
+    let ridged = 1.0 - abs(2.0 * hill_noise(vec2<f32>(x * 0.22, z * 0.22)) - 1.0);
     // Shape: ridges sharpen and rise as the bass builds.
-    var h = broad * 5.5 + ridged * ridged * (1.6 + 1.4 * u.pres4.x) + fbm(vec2<f32>(x * 0.5, z * 0.5)) * 0.6;
-    // Valley floor: low and flat near the flight line, climbing with distance.
-    let wall = smoothstep(0.8, 6.0, abs(x) + 1.2 * sin(z * 0.05));
-    return h * wall + 0.35 * fbm(vec2<f32>(x * 0.4, z * 0.18)) - 0.2;
+    let h = broad * 5.5 + ridged * ridged * ridge_gain() + hill_fbm(vec2<f32>(x * 0.5, z * 0.5)) * 0.6;
+    return h * wall + floor_h - 0.2;
 }
 
 fn field(p: vec3<f32>) -> f32 {
     return p.y - terrain_h(p.x, p.z);
+}
+
+// Test the same height in stages. Five noise octaves are nonnegative
+// and sum to at most 31/32, so the cheap bounds can reject samples
+// above the valley floor and sky without losing thin peaks.
+fn below_terrain(p: vec3<f32>) -> bool {
+    let wall = valley_wall(p.xz);
+    if p.y > ceiling_at(wall) {
+        return false;
+    }
+    if wall == 0.0 {
+        return p.y < 0.35 * hill_fbm(p.xz * vec2<f32>(0.4, 0.18)) - 0.2;
+    }
+    let ridge = 1.0 - abs(2.0 * hill_noise(p.xz * 0.22) - 1.0);
+    let ridges = ridge * ridge * ridge_gain();
+    var q = p.xz * 0.09;
+    var broad = 0.5 * hill_noise(q);
+    q = rot(0.5) * q * 2.02 + 17.0;
+    broad += 0.25 * hill_noise(q);
+    let lower = (5.5 * broad + ridges) * wall - 0.2;
+    if p.y < lower - EPS { return true; }
+    if p.y > lower + (5.5 * 0.21875 + 0.6 * FBM_MAX) * wall + 0.35 * FBM_MAX + EPS {
+        return false;
+    }
+    broad = finish_broad(q, broad);
+    let fine = p.xz * 0.5;
+    let floor_uv = p.xz * vec2<f32>(0.4, 0.18);
+    let f0 = 0.5 * hill_noise(fine);
+    let v0 = 0.5 * hill_noise(floor_uv);
+    let h = broad * 5.5 + ridges;
+    let base = (h + f0 * 0.6) * wall + 0.35 * v0 - 0.2;
+    if p.y < base - EPS { return true; }
+    if p.y > base + 0.46875 * (0.6 * wall + 0.35) + EPS { return false; }
+    return p.y < (h + finish_detail(fine, f0) * 0.6) * wall + 0.35 * finish_detail(floor_uv, v0) - 0.2;
 }
 
 fn sky(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
@@ -50,18 +130,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     {
         // March the heightfield: growing steps out, then bisect the hit.
         var t = 0.0;
-        var prev_h = field(ro);
         var hit_t = -1.0;
         for (var i = 0; i < 56; i++) {
             t += 0.12 + t * 0.06;
-            let h = field(ro + rd * t);
-            if h < 0.0 {
+            if below_terrain(ro + rd * t) {
                 hit_t = t;
                 break;
             }
-            prev_h = h;
             // Above every peak and still climbing: this ray only sees sky.
-            if t > 160.0 || (rd.y > 0.0 && ro.y + rd.y * t > 12.0) {
+            if rd.y > 0.0 && ro.y + rd.y * t > ceiling_at(1.0) {
                 break;
             }
         }
@@ -86,7 +163,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
             // Rock and scree, greener low down, snow on the high steep tops.
             let rock = mix(vec3<f32>(0.05, 0.045, 0.05), vec3<f32>(0.14, 0.12, 0.11),
-                           fbm(hp.xz * 0.8));
+                           hill_fbm(hp.xz * 0.8));
             let snow = smoothstep(2.6, 4.2, hp.y) * smoothstep(0.55, 0.8, n.y);
             var alb = mix(rock, vec3<f32>(0.5, 0.55, 0.6), snow);
             alb = mix(alb, vec3<f32>(0.06, 0.09, 0.05), smoothstep(1.2, 0.2, hp.y) * smoothstep(0.5, 0.85, n.y) * 0.7);

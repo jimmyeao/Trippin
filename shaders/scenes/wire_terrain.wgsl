@@ -118,7 +118,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var t = 0.0;
     var hit = false;
     var pos = ro;
-    for (var i = 0; i < 64; i++) {
+    // At the highest possible crest (fbm == .45) the distance minus
+    // the hit tolerance is linear in t and positive at the eye. If it
+    // is still positive at the far plane, no sample can ever hit.
+    let crest = 1.4 + lift * 1.2 - 1.1;
+    let can_hit = (ro.y + 60.0 * rd.y - crest) * 0.7 <= 0.01 * (1.0 + 60.0 * 0.4);
+    for (var i = 0; can_hit && i < 64; i++) {
         pos = ro + rd * t;
         let d = ground(pos, lift) * 0.7;
         if d < 0.01 * (1.0 + t * 0.4) {
