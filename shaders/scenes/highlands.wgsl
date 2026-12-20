@@ -49,20 +49,31 @@ fn valley_wall(p: vec2<f32>) -> f32 {
     return smoothstep(0.8, 6.0, abs(p.x) + 1.2 * sin(p.y * 0.05));
 }
 
+// Normals use a wide central difference. Filter the smallest detail
+// octaves to their mean there, keeping all five for the large ridges,
+// intersections, rock colour and camera path.
+fn detail_height(p: vec2<f32>, for_normal: bool) -> f32 {
+    if !for_normal { return hill_fbm(p); }
+    let a = rot(0.5) * p * 2.02 + 17.0;
+    let b = rot(0.5) * a * 2.02 + 17.0;
+    let mean_tail = 0.5 * (0.0625 + 0.03125);
+    return 0.5 * hill_noise(p) + 0.25 * hill_noise(a) + 0.125 * hill_noise(b) + mean_tail;
+}
+
 // Terrain height at world (x, z). A carved corridor along x~0 is the valley.
-fn terrain_h(x: f32, z: f32) -> f32 {
+fn terrain_h(x: f32, z: f32, for_normal: bool) -> f32 {
     let wall = valley_wall(vec2<f32>(x, z));
-    let floor_h = 0.35 * hill_fbm(vec2<f32>(x * 0.4, z * 0.18));
+    let floor_h = 0.35 * detail_height(vec2<f32>(x * 0.4, z * 0.18), for_normal);
     if wall == 0.0 { return floor_h - 0.2; }
     let broad = hill_fbm(vec2<f32>(x * 0.09, z * 0.09));
     let ridged = 1.0 - abs(2.0 * hill_noise(vec2<f32>(x * 0.22, z * 0.22)) - 1.0);
     // Shape: ridges sharpen and rise as the bass builds.
-    let h = broad * 5.5 + ridged * ridged * ridge_gain() + hill_fbm(vec2<f32>(x * 0.5, z * 0.5)) * 0.6;
+    let h = broad * 5.5 + ridged * ridged * ridge_gain() + detail_height(vec2<f32>(x * 0.5, z * 0.5), for_normal) * 0.6;
     return h * wall + floor_h - 0.2;
 }
 
-fn field(p: vec3<f32>) -> f32 {
-    return p.y - terrain_h(p.x, p.z);
+fn field(p: vec3<f32>, for_normal: bool) -> f32 {
+    return p.y - terrain_h(p.x, p.z, for_normal);
 }
 
 // Test the same height in stages. Five noise octaves are nonnegative
@@ -115,7 +126,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Fly down the valley on the tempo clock, riding a little above the floor.
     let cz = u.clock4.x * 2.0;
     let cx = sin(cz * 0.06) * 0.8;
-    let floor_h = terrain_h(cx, cz);
+    let floor_h = terrain_h(cx, cz, false);
     let ro = vec3<f32>(cx, floor_h + 1.5 + sin(u.time * 0.1) * 0.15, cz);
     // Direction: banking one way down the valley, then the other.
     let yaw = sin(u.clock4.x * 0.025) * 0.25 + cos(cz * 0.06) * 0.1;
@@ -128,7 +139,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // camera, so rays looking up at them must hit too (tracing only
     // rd.y < 0 left just sky and haze — the mountains never appeared).
     {
-        // March the heightfield: growing steps out, then bisect the hit.
+        // Keep the march positions and hit test unchanged for the skyline.
         var t = 0.0;
         var hit_t = -1.0;
         for (var i = 0; i < 56; i++) {
@@ -143,23 +154,29 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             }
         }
         if hit_t > 0.0 {
-            // Refine the crossing.
-            var lo = hit_t - (0.12 + hit_t * 0.06);
-            var hi = hit_t;
-            for (var i = 0; i < 5; i++) {
-                let mid = (lo + hi) * 0.5;
-                if field(ro + rd * mid) < 0.0 {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
+            // Take the first two bisection samples at full detail. Use
+            // their slope to estimate the crossing in the chosen half.
+            let span = 0.12 + hit_t * 0.06;
+            let lo = hit_t - span;
+            let mid = lo + 0.5 * span;
+            let d = field(ro + rd * mid, false);
+            let side = select(1.0, -1.0, d < 0.0);
+            let q = field(ro + rd * (mid + side * 0.25 * span), false);
+            let drop = (d - q) * side;
+            // If the slope flattens or reverses, the crossing is in
+            // the outer quarter. Fall back to its centre.
+            var f = 0.5 + side * 0.375;
+            if drop > EPS {
+                f = 0.5 + clamp(0.25 * d / drop, -0.5, 0.5);
             }
+            // Match the old five bisections' upper-end depth grid.
+            let hi = lo + span * (clamp(ceil(f * 32.0), 1.0, 32.0) / 32.0);
             let hp = ro + rd * hi;
             let e = 0.02 * hi + 0.02;
             let n = normalize(vec3<f32>(
-                field(hp + vec3<f32>(e, 0.0, 0.0)) - field(hp - vec3<f32>(e, 0.0, 0.0)),
+                field(hp + vec3<f32>(e, 0.0, 0.0), true) - field(hp - vec3<f32>(e, 0.0, 0.0), true),
                 2.0 * e,
-                field(hp + vec3<f32>(0.0, 0.0, e)) - field(hp - vec3<f32>(0.0, 0.0, e))));
+                field(hp + vec3<f32>(0.0, 0.0, e), true) - field(hp - vec3<f32>(0.0, 0.0, e), true)));
 
             // Rock and scree, greener low down, snow on the high steep tops.
             let rock = mix(vec3<f32>(0.05, 0.045, 0.05), vec3<f32>(0.14, 0.12, 0.11),
