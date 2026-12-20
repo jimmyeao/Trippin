@@ -29,6 +29,13 @@ fn ad_wax(p:vec2f,t:f32) -> vec3f {
     let light = 0.11+0.79*seed.x+0.46*wax.r;
     var col = vec3f(0.98,0.203,0.008)*light*light*(0.08+0.62*slope)*(1.-0.72*inside);
     col += vec3f(1.,0.46,0.055)*ad_glow(18.*(wall-0.106))*slope*light;
+    // A curved meniscus clings to the walls of partially filled cells.
+    // Catch the travelling softbox on the near lip of each pool.
+    let pool = q.y + 0.72*q.x*q.x + 0.5*seed.y-0.44 + 0.024*(wax.b-0.5);
+    let fill = smoothstep(0.22,0.57,seed.x)*smoothstep(0.062,0.142,edge);
+    let spot = ad_glow(8.*(q.x+0.16+0.09*sin(t+seed.x*5.)));
+    col += fill*(vec3f(0.39,0.081,0.002)*smoothstep(-0.02,0.07,pool)
+        +vec3f(1.,0.65,0.17)*ad_glow(43.*pool)*(0.18+1.7*spot));
     let resin = vec3f(1.,0.50,0.106)*(0.31+0.84*wax.g+0.62*grit.g);
     col = mix(resin,col,smoothstep(0.009,0.068,edge));
     let glint = ad_glow(6.*(q.x+0.17+0.22*sin(t+seed.y*TAU)));

@@ -44,15 +44,21 @@ fn ow_meter(p:vec2f,t:f32,v:f32,aa:f32) -> vec3f {
     let scale = abs(a)*1.42;
     let face = vec3f(1.,0.53,0.162)*(0.79-1.1*p.y)*(0.36+0.64*smoothstep(0.,0.047,-d));
     let red = smoothstep(0.43,0.46,a);
-    let arc = ow_inside(abs(r-0.221)-0.003,aa);
-    let tooth = min(ow_inside(abs(cos(a*49.))*0.018-0.006,aa),ow_inside(abs(r-0.244)-0.018,aa));
+    let arc = ow_inside(abs(r-0.221)-0.003-0.006*red,aa);
+    let major = ow_inside(abs(sin(a*PI/0.21))*0.016-0.0016,aa);
+    let minor = ow_inside(abs(sin(a*PI/0.07))*0.0054-0.0016,aa);
+    let tooth = max(major*ow_inside(abs(r-0.248)-0.026,aa),
+                    minor*ow_inside(abs(r-0.237)-0.012,aa));
     let print = max(arc,tooth)*ow_inside(scale-0.98,aa);
     var col = mix(face,vec3f(0.018+0.59*red,0.009,0.004),print);
+    col *= 1.-0.55*ow_inside(abs(r-0.198)-0.002,aa)*ow_inside(scale-0.98,aa);
     let angle = -0.71+1.42*clamp(v,0.,1.);
     let hand = rot(-angle)*q;
     col *= 1.-0.48*ow_bell((hand.x-0.013)*91.);
     col = mix(col,OW_BLACK,ow_inside(abs(hand.x)-0.0046,aa));
-    let glass = ow_bell((p.x-0.47*p.y+0.19*sin(t))*33.);
+    let stripe = p.x-0.47*p.y+0.19*sin(t);
+    let glass = ow_bell(stripe*33.)+0.8*ow_bell((stripe-0.048)*151.)
+        +1.8*ow_bell((p.y+0.098)*145.);
     return mix(OW_STEEL*(0.029+0.21*ow_bell((d-0.014)*146.)),col+glass*0.095,ow_inside(d,aa));
 }
 

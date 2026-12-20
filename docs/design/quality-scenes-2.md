@@ -56,3 +56,26 @@ Six of ten scenes are ready for review. Try **Amber Draw** first in portrait to 
 - **Oxide Waltz** separates the faceplate, winding, flange and hub in depth. Fixed the cutout mask, followed the tape tangent from each reel to its roller and blended the two lights behind the deck to remove a centre seam in portrait. The winding radii stay fixed for a seamless loop.
 - Both additions use procedural shading and constant spectrum indices. The built-in energy pass rated Amber Draw 0.63 and Oxide Waltz 0.49. Both have catalogue entries and tags.
 - Local RTX 5070 Ti timings use 120 frames at 1080p. Reactivity uses the same 12-second track excerpt as Round 1. Checked both orientations and the 9, 20 and 31 second track frames. Release build and shader validation passed. 374 tests passed with three ignored and seven localhost tests left for the automatic run. M2 timings remain unmeasured.
+
+## Round 4
+
+Eight of ten scenes are ready for review. Try **Vermilion Lock** in portrait on a driving section. Watch how the two rows of teeth meet behind the slider. Cut to **Borrowed Noon** as the drums ease off and follow the stream down to the moving crest.
+
+| Scene | Work and response | 1080p ms/frame | Kick r | Status |
+| --- | --- | ---: | ---: | --- |
+| `vermilion_lock` | A copper zip parts midnight twill to reveal luminous silk. Eased kick and bass move the slider. Kick and mids widen the opening. The mid-high clock swings the pull tab and carries folds through the lining, with two spectrum bands varying their depth. | 0.24 | 0.57 | Built, previewed |
+| `borrowed_noon` | An hourglass with turned brass collars and layers of coloured sand. Eased kick and bass deepen the funnel and raise the heap. The bass clock drives ripples through both beds. Mids bend the falling stream as the mid-high clock swings it across the crest. | 0.23 | 0.52 | Built, previewed |
+| `amber_draw` | Partly filled comb cells now show a curved liquid surface catching a moving highlight. Preserved the drop profiles and sway. | 0.32 | 0.64 | Refined, previewed |
+| `oxide_waltz` | Separated long and short meter ticks, widened the red zone and added a second glass reflection. Kept the reel and tension-arm motion. | 0.33 | 0.42 | Refined, previewed |
+| `gloaming_gill_3d` | The rim and shadows between pleats hold through the change of viewing angle. | 0.19 | 0.54 | Reviewed, unchanged |
+| `malachite_coil_3d` | Scale highlights follow the bend without obscuring the darker roots. | 0.19 | 0.48 | Reviewed, unchanged |
+| `mercury_cadence` | Paired wires and weights remain distinct from the softened floor reflections. | 0.34 | 0.41 | Reviewed, unchanged |
+| `opal_narrows` | The polished face, gold edge and recessed crystals remain distinct at all three angles. | 0.21 | 0.64 | Reviewed, unchanged |
+
+### Review notes
+
+- Round 3 passed the build, shader checks and 381 tests with three ignored. The four unchanged rows use those measurements. The existing `laser_tunnel_3d` comparison still shows a darker blue square at 20 seconds with visible smoke. It stays outside this set. All eight names are original.
+- **Vermilion Lock** has staggered teeth, recessed stitches and a bevel around the opening in the pull tab. The zip turns lengthwise for portrait. **Borrowed Noon** uses a shorter refraction path for grains against the glass than for distant dust. This fixed a streak across the widest part of the bowl. The sand levels cycle for continuous playback.
+- Both procedural shaders use fixed spectrum indices and preserve explicit lens choices. Both have tags and catalogue entries. The isolated built-in energy pass rated Vermilion Lock 0.78 and Borrowed Noon 0.24.
+- Checked the four changed scenes at portrait cut-in and at 9, 20 and 31 seconds on the sunset track run. Local timings use 120 frames at 1920×1080 on the RTX 5070 Ti and the Round 1 reactivity setup. M2 performance remains unmeasured.
+- Release build and shader validation passed. The local test run passed 374 tests with three ignored. Seven localhost tests were filtered out for the sandbox and remain for the automatic run.
