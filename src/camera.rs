@@ -34,13 +34,17 @@ pub fn refused() -> bool {
 /// you): the camera thread runs the segmentation model and puts the mask in
 /// each frame's alpha (segment.rs). Set by the render loop each frame.
 pub static WANT_CUTOUT: AtomicBool = AtomicBool::new(false);
+/// Silhouette scenes share matte repair. A keyed layer still uses the original mask.
+pub static WANT_REPAIR: AtomicBool = AtomicBool::new(false);
+/// Only Wake Print can skip the mip chain. Particles carries flow in mip 3.
+pub static WANT_WAKE: AtomicBool = AtomicBool::new(false);
 
 /// The cameras found by the last `refresh_names` (human names).
 static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LISTING: AtomicBool = AtomicBool::new(false);
 
-/// The newest frame: a serial (bumped per frame) and its RGBA mip chain
-/// (`gfx::cam_mips`).
+/// The newest frame and its serial. Wake Print can send just level 0.
+/// A scene change in flight is safe because upload_cam can rebuild mips.
 pub type Frame = Option<(u64, Arc<Vec<u8>>)>;
 
 pub struct Capture {
@@ -202,7 +206,7 @@ const FLAME: [SceneParam; 5] = [
 /// Camera scenes that draw only the person: they need the cut-out (MODNet)
 /// running while they're on air.
 pub fn needs_cutout(scene: &str) -> bool {
-    matches!(scene, "camera_particles" | "camera_flame")
+    matches!(scene, "camera_particles" | "camera_flame" | "camera_wake")
 }
 
 /// Camera scenes that read the camera's motion (`camflow`, in the last mip's
@@ -218,22 +222,8 @@ pub static WANT_FLOW: AtomicBool = AtomicBool::new(false);
 /// same per-scene slots: the camera layer's rotoscope stands down while a
 /// scene with its own controls is on air). `np_text` also picks the line
 /// main.rs rasterises into the title texture.
-const NOW_PLAYING: [SceneParam; 8] = [
-    SceneParam { whole: true, ..p("np_text", "Text", "0: artist - title. 1: title only. 2: artist only. 3: the DJ name (Stream > Branding)", 0.0, 3.0, 0.0) },
-    p("np_size", "Size", "How big the text is", 0.4, 1.6, 1.0),
-    p("np_height", "Height", "Where the text sits: down (-) or up (+) from the middle", -0.7, 0.7, 0.0),
-    p("np_scatter", "Scatter", "How hard each kick blows the letters apart", 0.0, 2.0, 1.0),
-    p("np_dissolve", "Dissolve", "How far the text melts into a swirl at the end of each phrase (0: always readable)", 0.0, 1.0, 0.5),
-    p("np_colour", "Colour", "0: white. 1: the show's palette", 0.0, 1.0, 0.7),
-    p("np_wave", "Wave", "How much the letters ripple with the bass", 0.0, 2.0, 1.0),
-    p("np_backdrop", "Backdrop", "How many points drift behind the text as a starfield", 0.0, 1.0, 0.5),
-];
-
-/// The id of the Now Playing scene.
-pub const NOW_PLAYING_SCENE: &str = "now_playing";
-
-/// The controls of a scene that has its own: the camera scenes and Now
-/// Playing (none for others; camera_roto has the rotoscope look,
+/// The controls of a scene that has its own: the camera scenes (none for
+/// others; camera_roto has the rotoscope look,
 /// `Settings::roto_*`).
 pub fn scene_params(scene: &str) -> &'static [SceneParam] {
     match scene {
@@ -242,7 +232,6 @@ pub fn scene_params(scene: &str) -> &'static [SceneParam] {
         "camera_slitscan" => &SLITSCAN,
         "camera_particles" => &PARTICLES,
         "camera_flame" => &FLAME,
-        NOW_PLAYING_SCENE => &NOW_PLAYING,
         _ => &[],
     }
 }
@@ -391,8 +380,13 @@ fn run(want: Arc<Mutex<String>>, frame: Arc<Mutex<Frame>>) {
                             VID_H as usize,
                         );
                     }
-                    let mut chain = crate::gfx::cam_mips(&level0);
-                    if WANT_FLOW.load(Ordering::Relaxed) {
+                    let wants_flow = WANT_FLOW.load(Ordering::Relaxed);
+                    let mut chain = if !wants_flow && WANT_WAKE.load(Ordering::Relaxed) {
+                        level0
+                    } else {
+                        crate::gfx::cam_mips(&level0)
+                    };
+                    if wants_flow {
                         let now = Instant::now();
                         let dt = last_frame.map_or(0.0, |t: Instant| (now - t).as_secs_f32());
                         last_frame = Some(now);
@@ -428,6 +422,15 @@ fn run(_want: Arc<Mutex<String>>, _frame: Arc<Mutex<Frame>>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silhouette_scenes_share_a_cutout_but_only_particles_needs_flow() {
+        for scene in ["camera_wake", "camera_flame", "camera_particles"] {
+            assert!(needs_cutout(scene));
+            assert_eq!(needs_flow(scene), scene == "camera_particles");
+        }
+        assert!(!needs_cutout("camera_outline"));
+    }
 
     /// Any camera size fills the video texture exactly (cropped, not
     /// stretched or letterboxed).

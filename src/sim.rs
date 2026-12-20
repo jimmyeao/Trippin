@@ -138,18 +138,26 @@ pub struct SimBuf {
     last_hits: [f32; 4],
 }
 
-impl SimBuf {
-    pub fn new(device: &wgpu::Device, kit: &SimKit, count: u32) -> Self {
-        let count = count.clamp(1, MAX);
+/// Native bursts share these read/write bindings with larger records
+/// and a burst table in the control uniform.
+pub(crate) struct Storage {
+    pub buf: wgpu::Buffer,
+    pub ctl: wgpu::Buffer,
+    pub rw: wgpu::BindGroup,
+    pub ro: wgpu::BindGroup,
+}
+
+impl Storage {
+    pub fn new(device: &wgpu::Device, kit: &SimKit, bytes: u64, control: u64) -> Self {
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sim particles"),
-            size: count as u64 * STRIDE,
-            usage: wgpu::BufferUsages::STORAGE,
+            size: bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let ctl = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sim ctl"),
-            size: std::mem::size_of::<SimCtl>() as u64,
+            size: control,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -166,6 +174,14 @@ impl SimBuf {
             layout: &kit.ro_layout,
             entries: &[entry(1, &ctl), entry(2, &buf)],
         });
+        Self { buf, ctl, rw, ro }
+    }
+}
+
+impl SimBuf {
+    pub fn new(device: &wgpu::Device, kit: &SimKit, count: u32) -> Self {
+        let count = count.clamp(1, MAX);
+        let Storage { ctl, rw, ro, .. } = Storage::new(device, kit, count as u64 * STRIDE, std::mem::size_of::<SimCtl>() as u64);
         SimBuf { count, ctl, rw, ro, frame: 0, last_hits: [0.0; 4] }
     }
 

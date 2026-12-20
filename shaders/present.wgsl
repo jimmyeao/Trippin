@@ -298,7 +298,7 @@ fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
         col = dispersed(uv, disp);
     } else {
         let split = vec2<f32>(gl.y, 0.0);
-        let ca = 0.004 + 0.012 * u.kick * u.intensity;
+        let ca = select(0.004 + 0.012 * u.kick * u.intensity, 0.0, u.lens4.w < 0.0);
         col = finite(vec3<f32>(
             textureSampleLevel(prev_tex, samp, uv + dir * ca + split, 0.0).r,
             textureSampleLevel(prev_tex, samp, uv, 0.0).g,

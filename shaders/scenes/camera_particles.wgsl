@@ -1,4 +1,4 @@
-// @sim 120000 @bloom 0.6 @tonemap agx
+// @sim 120000 @bloom 0.34 @tonemap agx
 // @title Camera Particles
 // @no-dancer
 // Camera Particles: the DJ on the webcam (Settings > Camera) as a living
@@ -95,7 +95,7 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
 
     // The flow, aspect-true; the mids speed it.
     let fl = sim_curl2(vec2<f32>(tgt.x * asp, tgt.y) * 3.0, u.clock4.z * 0.04 + f32(i & 1u) * 0.5);
-    let flow = vec2<f32>(fl.x / asp, fl.y) * u.roto4.z * (0.04 + 0.1 * u.lvl4.y + 0.03 * u.pres4.x);
+    let flow = vec2<f32>(fl.x / asp, fl.y) * u.roto4.z * (0.04 + 0.12 * rx_mids() + 0.03 * rx_bass());
 
     if dust <= 0.0 {
         // The target moves with the person: the camera's motion where it is.
@@ -116,7 +116,9 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         }
         // A few re-appear somewhere else on the body (a lost particle, or
         // the global balance: a newly raised arm gets its share at once).
-        if sim_rand_f(i, 9u) < 0.15 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
+        // Optical flow can converge on a bright trouser seam. Redistribute
+        // often enough that it cannot monopolise the whole point budget.
+        if sim_rand_f(i, 9u) < 1.1 * dt || (body(pos, 3.0) < 0.01 && body(tgt, 0.0) < 0.2) {
             let s = spot_near(i, vec2<f32>(-9.0));
             if s.z > 0.0 {
                 p.pos = vec4<f32>(s.xy, s.xy);
@@ -148,10 +150,10 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         // Chasing its point on a well-damped spring, each particle at its
         // own pace (from ~0.08 s to ~0.3 s behind), so a moving limb pulls a
         // trail that strings out behind it and catches up.
-        let slow = pow(sim_rand(i, 11u), 1.6);
-        let k = mix(300.0, 30.0, slow);
+        let slow = pow(sim_rand(i, 11u), 3.0);
+        let k = mix(390.0, 48.0, slow);
         // The flow swirls it round its point (no drift: see above).
-        let goal = tgt + flow * 0.3;
+        let goal = tgt + flow * (0.045 + 0.31 * slow);
         // The quick ones also take on the person's own velocity, so the
         // figure sits on the person while moving (a spring alone lags in
         // proportion to speed); the slow ones don't, and string out into the
@@ -162,9 +164,11 @@ fn sim_step(i: u32, p_in: Particle, dt: f32) -> Particle {
         // edge, plus a scatter) and the spring brings it back: an impulse,
         // so the push lands on the beat.
         let a = sim_rand(i, 7u) * 6.2831853;
-        let kick = simc.onset.x * u.roto4.y * (0.08 + 0.22 * sim_rand(i, 8u));
-        let outv = -inward(pos) * 0.7 + vec2<f32>(cos(a) / asp, sin(a)) * 0.6;
-        v += outv * kick;
+        // Most points trace the body. A looser layer peels off in a
+        // coherent wave before the springs pull it back to the same pose.
+        let burst = simc.onset.x * u.roto4.y * (0.12 + 1.15 * slow);
+        let outv = -inward(tgt) * vec2<f32>(1.0 / asp, 1.0) + vec2<f32>(cos(a) / asp, sin(a)) * 0.38;
+        v += outv * burst;
     }
     pos += v * dt;
 
@@ -192,7 +196,7 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     let sa = vec2<f32>((pp.pos.x * 2.0 - 1.0) * asp, 1.0 - pp.pos.y * 2.0);
     let vv = vec2<f32>(pp.vel.x * 2.0 * asp, -pp.vel.y * 2.0);
     // A streak along its motion: speed reads as shape.
-    let d = vv * 0.04;
+    let d = vv * (0.021 + 0.043 * rx_kick() * u.roto4.y);
     let dl = length(d);
     let tang = select(vec2<f32>(1.0, 0.0), d / max(dl, 1e-6), dl > 1e-5);
     let nrm = vec2<f32>(-tang.y, tang.x);
@@ -204,16 +208,20 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     let p = sa - 0.5 * d + tang * q.x * len + nrm * q.y * size;
     o.pos = vec4<f32>(p.x / asp, p.y, 0.0, 1.0);
     o.q = q;
-    // Its colour: icy white light toward the show's palette (Colour), each
-    // particle its own place on the gradient, drifting slowly; dust cools
-    // fully into the palette. Fast particles run hotter.
+    // Colour runs from icy white to the palette. Dust takes more colour.
     let key = f32(pcg(ii * 747796405u + 1u) & 0xFFFFu) / 65536.0;
-    let pc = palette(fract(key * 0.6 + pp.pos.y * 0.4 + u.clock4.x * 0.02));
-    let ice = vec3<f32>(0.75, 0.88, 1.0);
+    // Neighbours share a colour instead of averaging the whole palette
+    // to white. Use the chased point so each strand keeps its colour.
+    let band = 4.6 * pp.pos.w + 1.7 * pp.pos.z + u.clock4.x * 0.12;
+    let pc = palette(0.5 + 0.46 * sin(band + 0.52 * key));
+    let ice = vec3<f32>(0.65, 0.83, 1.0);
     let pal = clamp(u.roto5.x + select(0.0, 0.5, dust), 0.0, 1.0);
-    let speed = length(vv);
-    let c = mix(ice, pc * pc * 1.3 + vec3<f32>(0.03), pal) + vec3<f32>(0.25) * smoothstep(0.3, 1.2, speed);
-    o.col = c * (0.32 + 0.1 * u.pres4.y) * select(1.0, 0.6, dust) * (size / len) * pp.vel.w;
+    let c = mix(ice, pc * pc * 1.55 + vec3<f32>(0.04), sqrt(pal));
+    // The minimum screen footprint can cover several times the intended
+    // area in the preview. Pay for that here, before additive blending.
+    let footprint = min(1.0, 0.0021 / size);
+    let power = select(0.055, 0.29, dust) * footprint * footprint * (size / len);
+    o.col = c * power * pp.vel.w;
     return o;
 }
 
@@ -231,7 +239,26 @@ fn fs_particles(in: POut) -> @location(0) vec4<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Trails: last frame fading (the Trails control), over a near-black room.
     let trails = clamp(u.roto5.y, 0.0, 0.95);
-    var col = prev(in.uv) * trails;
+    let last = prev(in.uv);
+    var col = last * (trails / (1.0 + 0.48 * max(last.r, max(last.g, last.b))));
+    // A layer of grains pinned to the current matte guarantees coverage
+    // even on a newly raised arm. Two looser banks peel away on the hit.
+    let uv = in.uv;
+    let cell = uv * vec2<f32>(aspect(), 1.0) * min(285.0, u.res_y * 0.46);
+    let seed = hash21(floor(cell));
+    let delta = fract(cell) - 0.5;
+    let grain = (0.32 + seed) * (1.0 - smoothstep(0.11, 0.52, length(delta)));
+    let band = 0.51 + 0.4 * sin(uv.y * 6.0 + u.clock4.x * 0.12);
+    let pc = palette(band);
+    let ink = mix(vec3<f32>(0.66, 0.84, 1.0), pc * pc + 0.08, clamp(u.roto5.x, 0.0, 1.0));
+    let kick = rx_kick() * u.roto4.y;
+    let warp = sin(uv.y * 14.0 - u.clock4.z * 0.26);
+    let dx = vec2<f32>((0.012 + kick * 0.29) * (0.91 + 0.13 * warp + seed * 0.15) / aspect(), 0.0);
+    let flank = max(body(uv + dx, 1.5), body(uv - dx, 1.5));
+    let me = smoothstep(0.32, 0.67, body(uv, 0.0));
+    let rim = me * (1.0 - smoothstep(0.45, 0.94, body(uv, 2.8)));
+    let core = me * (0.19 + 0.97 * grain) + 0.9 * rim;
+    col += ink * (core + (1.0 - me) * flank * grain * (0.42 + 1.08 * u.roto4.x));
     col += vec3<f32>(0.002, 0.002, 0.005);
     return vec4<f32>(finite(col), 1.0);
 }

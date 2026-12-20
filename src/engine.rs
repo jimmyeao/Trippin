@@ -193,11 +193,6 @@ pub fn scene_supported(name: &str) -> bool {
     };
     needs <= ENGINE_VERSION || std::env::var_os("TRIPPIN_ENGINE").is_some()
 }
-/// Does the engine draw the timeline's words in neon tube over every scene
-/// (`NeonTextLayer`, engine v24)? Older engines leave them to the overlay.
-pub fn words_layer() -> bool {
-    24 <= ENGINE_VERSION || std::env::var_os("TRIPPIN_ENGINE").is_some()
-}
 
 const HEADER: usize = 64;
 

@@ -19,9 +19,9 @@ use super::xf::{Xf, euler, from_to, m3_apply, m3_mul};
 use crate::showparams::ParamDef;
 
 const N: usize = 9;
-const LINKS: usize = 34;
+const LINKS: usize = 23;
 const TOP: f32 = 7.6;
-const PITCH: f32 = 0.205;
+const PITCH: f32 = 0.30;
 const SPACING: f32 = 0.95;
 const WIRE: f32 = 7.2;
 const SEG: f32 = WIRE / 12.0;
@@ -49,7 +49,6 @@ pub struct Chains {
     zw: [f32; N],
     zv: [f32; N],
     kick: f32,
-    last_kick: f32,
     twist: f32,
     last_travel: Option<f32>,
     meter_share: f32,
@@ -66,7 +65,6 @@ impl Default for Chains {
             zw: [0.0; N],
             zv: [0.0; N],
             kick: 0.0,
-            last_kick: 0.0,
             twist: 0.0,
             last_travel: None,
             meter_share: 1.0,
@@ -85,8 +83,8 @@ impl Show for Chains {
 
     fn build(&mut self) -> Vec<MeshData> {
         // A link: a stadium loop of round bar.
-        const L: f32 = 0.13;
-        const R: f32 = 0.065;
+        const L: f32 = 0.19;
+        const R: f32 = 0.096;
         let pts: Vec<V3> = (0..=40)
             .map(|i| {
                 let a = i as f32 / 40.0 * PI * 2.0;
@@ -94,7 +92,7 @@ impl Show for Chains {
                 [a.cos() * R, y, 0.0]
             })
             .collect();
-        let link = mesh::lit_tube(&pts, 0.018, 64, 8);
+        let link = mesh::lit_tube(&pts, 0.035, 64, 10);
         // Barbed wire: two strands twisted round each other.
         let strand = |sgn: f32| -> Vec<V3> {
             (0..=60)
@@ -154,9 +152,8 @@ impl Show for Chains {
         self.last_travel = Some(travel);
         let phrase = (b / 32.0 * PI).sin();
         self.twist += dtr * 25.0 * phrase;
-        // A kick (the eased level crossing up) pushes each strand.
-        let hit = self.kick > 0.55 && self.last_kick <= 0.55 && calm < 0.5;
-        self.last_kick = self.kick;
+        // Trigger once on the rising edge, even before the envelope peaks.
+        let hit = rx.kick_onset && calm < 0.5;
         let bi = b.floor() as i32;
         for i in 0..N {
             let ii = i as i32;
@@ -203,14 +200,18 @@ impl Show for Chains {
         // A cold top light for the steel.
         self.lit.light([-4.0, 8.0, -2.0], [4.0, 8.0, -2.0], [0.3, 0.32, 0.36], 0.8);
         // A white key from in front, high: the chrome's highlights.
-        self.lit.light([-5.0, 6.5, -4.5], [5.0, 6.5, -4.5], scale3(col_b, 2.4 * cast), 0.5);
-        self.lit.light([-6.0, 2.0, -3.5], [-6.0, 6.0, -3.5], scale3(col_b, 1.2 * cast), 0.4);
+        self.lit.light([-5.0, 6.5, -4.5], [5.0, 6.5, -4.5], scale3([0.76, 0.87, 1.0], 2.1 * cast), 1.22);
+        self.lit.light([-6.0, 2.0, -3.5], [-6.0, 6.0, -3.5], scale3(col_b, 1.65 * cast), 1.25);
+        self.lit.light([4.8, 0.7, -2.0], [4.8, 7.8, -2.0], scale3([0.44, 0.68, 1.0], 2.3 * cast), 1.15);
 
         let down = [0.0, -1.0, 0.0];
         for i in 0..N {
-            let tw = self.twist * if i % 2 == 0 { 1.0 } else { -0.7 } + i as f32 * 40.0;
+            // The pendulum carries the follow-through. Show the tension wave now,
+            // with both ends pinned and neighbouring chains bowing apart.
+            let bow = rx.kick * if i % 4 < 2 { 0.19 } else { -0.19 };
+            let tw = bow * 106.0 + self.twist * if i % 2 == 0 { 1.0 } else { -0.7 } + i as f32 * 40.0;
             let top = [self.x[i], TOP, 0.0];
-            let at = |s: f32, depth: f32| add(top, [self.sw[i] * bend(s), -depth, self.zw[i] * bend(s)]);
+            let at = |s: f32, depth: f32| add(top, [self.sw[i] * bend(s) + bow * (PI * s).sin(), -depth, self.zw[i] * bend(s)]);
             if is_wire(i) {
                 // Barbs along it, then the strand in 12 segments following the bend.
                 for k in 0..24 {
@@ -234,7 +235,7 @@ impl Show for Chains {
                     let ds = 0.02;
                     let p2 = at(sk + ds, (sk + ds) * total);
                     let q = m3_mul(&from_to(down, norm(sub(p2, p))), &euler(0.0, tw + (k % 2) as f32 * 90.0, 0.0));
-                    Lit::draw(out, M_LINK, Xf::tr(p, q), lit::CHROME);
+                    Lit::draw(out, M_LINK, Xf::tr(p, q), lit::STRIP_CHROME);
                 }
             }
         }
@@ -243,10 +244,11 @@ impl Show for Chains {
         let sb = self.lit.shot(b);
         let drift = (travel / 64.0 * PI * 2.0).sin();
         let (pos, look): (V3, V3) = match wrap(sb, 3) {
-            1 => ([1.6 + drift * 0.6, 4.6, -2.6], [0.6, 4.2, 0.0]),
-            2 => ([drift * 0.6, 0.8, -4.5], [0.0, 4.4, 0.0]),
-            _ => ([drift * 0.8, 3.6, -6.5], [drift * 0.3, 3.6, 0.0]),
+            1 => ([1.6 + drift * 0.6, 4.6, -3.9], [0.6, 4.2, 0.0]),
+            2 => ([drift * 0.6, 2.1, -4.3], [0.0, 4.4, 0.0]),
+            _ => ([drift * 0.8, 3.6, -5.1], [drift * 0.3, 3.6, 0.0]),
         };
-        self.lit.camera(out, pos, look, dt, 2.0, 50.0);
+        self.lit.camera(out, pos, look, dt, 2.0, 38.0);
+        out.cam.pos[2] = out.cam.pos[2].min(-3.6);
     }
 }

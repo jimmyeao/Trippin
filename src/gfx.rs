@@ -16,6 +16,7 @@ pub const BLUE_SIZE: u32 = 64;
 const BLOOM_LEVELS: usize = 6;
 
 pub struct Statics {
+    pub native_maps: crate::native3d::maps::Cache,
     _noise3: wgpu::Texture,
     pub noise3_view: wgpu::TextureView,
     _blue: wgpu::Texture,
@@ -289,6 +290,7 @@ impl Statics {
             view_formats: &[],
         });
         let me = Self {
+            native_maps: Default::default(),
             noise3_view: noise3.create_view(&Default::default()),
             _noise3: noise3,
             blue_view: blue.create_view(&Default::default()),
@@ -331,8 +333,20 @@ impl Statics {
         } else {
             return;
         };
+        self.write_cam_levels(queue, chain, CAM_MIPS);
+    }
+
+    /// Wake Print uses the full-size colour and matte together. Don't
+    /// stage three extra textures that its shader never reads.
+    pub fn upload_cam_base(&self, queue: &wgpu::Queue, rgba: &[u8]) {
+        if rgba.len() >= (VID_W * VID_H * 4) as usize {
+            self.write_cam_levels(queue, rgba, 1);
+        }
+    }
+
+    fn write_cam_levels(&self, queue: &wgpu::Queue, chain: &[u8], levels: u32) {
         let mut start = 0usize;
-        for i in 0..CAM_MIPS {
+        for i in 0..levels {
             let (w, h) = (VID_W >> i, VID_H >> i);
             let n = (w * h * 4) as usize;
             queue.write_texture(

@@ -489,42 +489,40 @@ fn fire_cue(
             if spec.text.trim().is_empty() {
                 return;
             }
-            let shown = spec.text.clone();
-            let lines = shown.lines().count().max(1) as f32;
-            match text::rasterize_sdf(&shown) {
-                Some(bmp) => {
-                    let aspect = bmp.width as f32 / bmp.height.max(1) as f32;
-                    // The field's wider margin would shrink the letters:
-                    // size the quad as the old 12%-padded mask was.
-                    let glyph_h = bmp.height as f32 - 2.0 * bmp.pad;
-                    let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
-                    // The share of the width that is letters, not margin.
-                    let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
-                    r.set_text_bitmap(lane, &bmp);
-                    // A word in the same place replaces the one before:
-                    // sung words come a quarter second apart, and the 0.5 s
-                    // fade left "DON'T" and "YOU" on top of each other.
-                    for (k, other) in text_slots.iter_mut().enumerate() {
-                        if let Some(o) = other.as_mut().filter(|o| k != lane && o.spec.pos == spec.pos) {
-                            let gone = now_t - 0.35;
-                            o.out_at = Some(o.out_at.map_or(gone, |t| t.min(gone)));
-                        }
-                    }
-                    text_slots[lane] = Some(text::TextState {
-                        spec: spec.clone(),
-                        aspect,
-                        grow,
-                        fill_w,
-                        lines,
-                        born: now_t,
-                        out_at: None,
-                    });
-                }
-                None => {
-                    lock(&shared.timeline).message =
-                        "text: no usable font found — drop a .ttf in fonts/".into();
+            let neon = r.prepare_words(spec);
+            let (aspect, grow, fill_w) = if neon {
+                // No system font or distance-field upload needed for tube cues.
+                (0., 1., 1.)
+            } else {
+                let Some(bmp) = text::rasterize_sdf(&spec.text) else {
+                    lock(&shared.timeline).message = "text: no usable font found — drop a .ttf in fonts/".into();
+                    return;
+                };
+                let aspect = bmp.width as f32 / bmp.height.max(1) as f32;
+                // Keep the old 12%-padded size despite the wider SDF margin.
+                let glyph_h = bmp.height as f32 - 2.0 * bmp.pad;
+                let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
+                let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
+                r.set_text_bitmap(lane, &bmp);
+                (aspect, grow, fill_w)
+            };
+            // A word in the same place replaces the one before it.
+            for (k, other) in text_slots.iter_mut().enumerate() {
+                if let Some(o) = other.as_mut().filter(|o| k != lane && o.spec.pos == spec.pos) {
+                    let gone = now_t - 0.35;
+                    o.out_at = Some(o.out_at.map_or(gone, |t| t.min(gone)));
                 }
             }
+            text_slots[lane] = Some(text::TextState {
+                spec: spec.clone(),
+                neon,
+                aspect,
+                grow,
+                fill_w,
+                lines: spec.text.lines().count().max(1) as f32,
+                born: now_t,
+                out_at: None,
+            });
         }
         CueKind::TextOff(lane) => {
             let lane = *lane as usize % text::TEXT_SLOTS;
@@ -641,7 +639,7 @@ fn apply_playhead(
 /// in a hot section a hot one. Random order only — an ordered playlist is
 /// a curated sequence, and a queued "play next" is the operator's call.
 fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio::Features, s: &Settings) {
-    if s.mode != Mode::Auto || !s.random_order || usable.len() < 2 || dir.next_queued {
+    if s.mode != Mode::Auto || usable.len() < 2 || dir.next_queued {
         return;
     }
     // Mid-moods get no opinion — any pick is honest.
@@ -670,6 +668,19 @@ fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio
     // Keep the queued pick only if it already fits: near the target energy
     // AND in the pool (a low-energy main-pool scene isn't a Style's calm pick).
     if dir.next.is_some_and(|n| close(n) && pool.contains(&n)) {
+        return;
+    }
+    // In order (Random off): the next scene down the list that fits, so
+    // the order stays but a breakdown still gets a calm scene (it used to
+    // ignore the mood entirely; owner: "just cycles through in order").
+    if !s.random_order {
+        let at = usable.iter().position(|&n| n == dir.scene).map_or(0, |i| i + 1);
+        if let Some(n) = (0..usable.len())
+            .map(|k| usable[(at + k) % usable.len()])
+            .find(|&n| n != dir.scene && pool.contains(&n) && close(n))
+        {
+            dir.next = Some(n);
+        }
         return;
     }
     // Pick among every scene that fits the mood and hasn't played lately;
@@ -781,6 +792,9 @@ fn render_loop(
     // live now-playing source still reports whatever played before.
     let mut show_song: Option<std::path::PathBuf> = None;
     let mut show_track: Option<nowplaying::Track> = None;
+    // The now-playing card's view of a timeline show's song: the overlay
+    // replays the card when `serial` changes, so a new song bumps it.
+    let mut show_np = nowplaying::NowPlayingState::default();
     // `palette = "auto"` mood matcher (palettes::Auto).
     let mut auto_pal = palettes::Auto::default();
     // A LUT fade in progress: the `art` palette's cover changes, and Look
@@ -829,9 +843,6 @@ fn render_loop(
     // those, not even fading out after the cut away from the sign (owner:
     // the neon words came back as plain text for a moment).
     let mut sign_born = [f32::NAN; text::TEXT_SLOTS];
-    // The engine's neon text layer (engine v24): when it last had words, so
-    // its fade-out still gets added over a wgpu scene.
-    let mut words_seen = f32::NEG_INFINITY;
     let mut title_frac = 0.0f32;
     // The image in the logo scene's texture (gfx::Statics::logo starts as
     // the Trippin logo, which is "").
@@ -2043,14 +2054,16 @@ fn render_loop(
         // The dancer as you (Dancer page): slot 0 dances the camera's
         // person cut-out instead of a routine; no canon companions.
         let dancer_cam = cam_live && s.dancer_camera && !camera_scene;
+        let repair = camera::needs_cutout(r.scene_name(dir.scene));
+        camera::WANT_REPAIR.store(repair, Ordering::Relaxed);
         camera::WANT_CUTOUT.store(
             !s.camera.is_empty()
-                && ((cam_layer && s.camera_key == config::CamKey::Person)
-                    || dancer_cam
-                    || (camera_scene && camera::needs_cutout(r.scene_name(dir.scene)))),
+                && ((cam_layer && s.camera_key == config::CamKey::Person) || dancer_cam || repair),
             Ordering::Relaxed,
         );
         camera::WANT_FLOW.store(camera_scene && camera::needs_flow(r.scene_name(dir.scene)), Ordering::Relaxed);
+        let wake = r.scene_name(dir.scene) == "camera_wake";
+        camera::WANT_WAKE.store(wake, Ordering::Relaxed);
         if let (true, Some(d)) = (dancer_cam, dancer_u.as_mut()) {
             d.slots[0] = dancer::SlotUniforms {
                 frame: 0.0,
@@ -2063,7 +2076,11 @@ fn render_loop(
         if cam_live && (camera_scene || cam_layer || dancer_cam) {
             if let Some((n, px)) = cam.newer(cam_seen) {
                 cam_seen = n;
-                r.upload_cam(&px);
+                if wake {
+                    r.upload_cam_base(&px);
+                } else {
+                    r.upload_cam(&px);
+                }
             }
         }
 
@@ -2075,7 +2092,7 @@ fn render_loop(
             waveform[i / 4][i % 4] = v;
         }
         let beat_in_bar = f.beat_in_bar(pos);
-        // Type scenes (type_field): the track playing now, else the DJ name,
+        // Title scenes (night_press, drone_title): the track playing now, else the DJ name,
         // else TRIPPIN, rasterised into title_tex when it changes.
         {
             let np_track = show_track.clone().or_else(|| lock(&shared.np).track.clone());
@@ -2084,21 +2101,8 @@ fn render_loop(
                 let n = s.brand_name.trim();
                 if n.is_empty() { "TRIPPIN".to_string() } else { n.to_string() }
             };
-            // The Now Playing scene can ask for part of the line, or the DJ.
             let on_air = r.scene_name(dir.scene);
-            let line = if on_air == camera::NOW_PLAYING_SCENE {
-                let mode = camera::scene_params(on_air)
-                    .first()
-                    .map_or(0.0, |p| camera::param_value(&s.show_params, on_air, p)) as u32;
-                let track = np_track.clone();
-                let part = track.and_then(|t| match mode {
-                    1 if !t.title.trim().is_empty() => Some(t.title.trim().to_string()),
-                    2 if !t.artist.trim().is_empty() => Some(t.artist.trim().to_string()),
-                    3 => None,
-                    _ => Some(t.line()).filter(|l| !l.trim().is_empty()),
-                });
-                part.unwrap_or_else(dj)
-            } else if on_air == "drone_title" {
+            let line = if on_air == "drone_title" {
                 // Two lines: the title, then the artist (the drones spell
                 // one, fly about, then spell the other).
                 let track = np_track.clone();
@@ -2123,7 +2127,7 @@ fn render_loop(
                 title_frac = r.upload_title_text(&title_line);
             }
         }
-        // The Logo Trip scene's image: its own pick, else the branding logo,
+        // Logo Trip and Harbour Lights share a pick, else the branding logo,
         // else the Trippin logo; loaded only when the choice changes.
         {
             let want = [s.logo_scene_image.trim(), s.brand_logo.trim()]
@@ -2259,14 +2263,49 @@ fn render_loop(
                 &s,
             );
         }
-        // External engine link: Trippin runs the Unity engine itself (see
-        // engine.rs) — show state out over UDP, frames back through shared
-        // memory. Cross-platform; nothing for the user to start.
-        // The timeline's words go to the engine's neon text layer, drawn in
-        // real tube over whatever is on air, while the engine is live and new
-        // enough; the flat overlay is the fallback (owner: the shader's
-        // imitation of the sign wasn't wanted).
-        let neon_words = s.unity_link && EXT_LIVE.load(Ordering::Relaxed) && engine::words_layer();
+        // Live lyrics (no timeline show playing): the now-playing track's
+        // lines as they're sung, on the second text lane (livelyrics.rs).
+        {
+            let (np_serial, pos, dur, since) = {
+                let np = lock(&shared.np);
+                let t = np.track.as_ref();
+                (np.serial, t.and_then(|t| t.pos), t.map_or(0.0, |t| t.duration), np.since)
+            };
+            if np_serial != live_np.0 {
+                let t = lock(&shared.np).track.clone();
+                live_np = (np_serial, t);
+            }
+            if let Some(t) = live_np.1.as_mut() {
+                t.pos = pos;
+                t.duration = dur;
+            }
+            let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
+            let now_t = (now - started).as_secs_f32();
+            whisper::set_enabled(s.lyrics_by_ear);
+            if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
+                let words = show.text.split_whitespace().count();
+                let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
+                let spec = text::TextSpec {
+                    text: show.text.clone(),
+                    style: text::TextStyle::Neon,
+                    pos: text::TextPos::Bottom,
+                    lane: 1,
+                    anim: text::TextAnim::Rise,
+                    fx: text::TextFx::None,
+                    size: Some(size),
+                };
+                fire_cue(&CueKind::Text(spec), &mut r, &mut dir, &mut dancer, &mut text_slots, now_t, &mut blackout, &shared, &[], false);
+                live_text = Some((now_t + show.secs as f32, show.text));
+            }
+            if let Some((end, txt)) = &live_text {
+                if now_t >= *end || !mode.on() {
+                    if let Some(ts) = text_slots[1].as_mut().filter(|ts| ts.spec.text == *txt) {
+                        ts.out_at.get_or_insert(now_t);
+                    }
+                    live_text = None;
+                }
+            }
+        }
         // The neon sign (neon_wall_3d, src/native3d/neon_wall.rs) spells
         // the timeline's text instead of the overlay drawing it (no clash:
         // the overlay is held off below while it's on air). The words
@@ -2310,34 +2349,13 @@ fn render_loop(
         }
         let sign_want = sign_text.clone().unwrap_or_else(|| title_line.clone());
         r.set_native_text(&sign_want);
+        // The legacy link can still receive the sign line independently.
         if s.unity_link {
             if link_out.is_none() {
                 link_out = link::Link::new(s.link_port).ok();
             }
             if let Some(l) = link_out.as_mut() {
                 let scene = r.scene_name(dir.scene);
-                // The newest words on screen, wrapped to at most 3 lines.
-                let newest = text_slots
-                    .iter()
-                    .flatten()
-                    .filter(|t| t.out_at.is_none() && !t.spec.text.trim().is_empty())
-                    .max_by(|a, b| a.born.total_cmp(&b.born));
-                let (words, words_pos) = match newest.filter(|_| neon_words && scene != NEON_SIGN_SCENE) {
-                    Some(t) => (
-                        text::wrap_lines(&t.spec.text),
-                        match t.spec.pos {
-                            text::TextPos::Top => -1.0,
-                            text::TextPos::Center => 0.0,
-                            text::TextPos::Bottom => 1.0,
-                        },
-                    ),
-                    None => (String::new(), l.words_pos),
-                };
-                if !words.is_empty() {
-                    words_seen = u.time;
-                }
-                l.words = words;
-                l.words_pos = words_pos;
                 if l.text != sign_want {
                     l.text = sign_want.clone();
                 }
@@ -2402,49 +2420,6 @@ fn render_loop(
                 check = Some(chk);
             }
         }
-        // Live lyrics (no timeline show playing): the now-playing track's
-        // lines as they're sung, on the second text lane (livelyrics.rs).
-        {
-            let (np_serial, pos, dur, since) = {
-                let np = lock(&shared.np);
-                let t = np.track.as_ref();
-                (np.serial, t.and_then(|t| t.pos), t.map_or(0.0, |t| t.duration), np.since)
-            };
-            if np_serial != live_np.0 {
-                let t = lock(&shared.np).track.clone();
-                live_np = (np_serial, t);
-            }
-            if let Some(t) = live_np.1.as_mut() {
-                t.pos = pos;
-                t.duration = dur;
-            }
-            let mode = if player.is_none() { s.live_lyrics } else { livelyrics::LiveLyricsMode::Off };
-            let now_t = (now - started).as_secs_f32();
-            whisper::set_enabled(s.lyrics_by_ear);
-            if let Some(show) = live_ly.tick(live_np.1.as_ref(), since, &f, mode, s.lyrics_online) {
-                let words = show.text.split_whitespace().count();
-                let size = if words <= 3 { 1.2 } else if words <= 6 { 0.9 } else { 0.7 };
-                let spec = text::TextSpec {
-                    text: show.text.clone(),
-                    style: text::TextStyle::Neon,
-                    pos: text::TextPos::Bottom,
-                    lane: 1,
-                    anim: text::TextAnim::Rise,
-                    fx: text::TextFx::None,
-                    size: Some(size),
-                };
-                fire_cue(&CueKind::Text(spec), &mut r, &mut dir, &mut dancer, &mut text_slots, now_t, &mut blackout, &shared, &[], false);
-                live_text = Some((now_t + show.secs as f32, show.text));
-            }
-            if let Some((end, txt)) = &live_text {
-                if now_t >= *end || !mode.on() {
-                    if let Some(ts) = text_slots[1].as_mut().filter(|ts| ts.spec.text == *txt) {
-                        ts.out_at.get_or_insert(now_t);
-                    }
-                    live_text = None;
-                }
-            }
-        }
         // Text overlays: fade in over 0.35 s, out over 0.5 s; a faded-out
         // slot drops off (its texture stays bound but the shader skips it).
         let now_t = u.time;
@@ -2466,6 +2441,7 @@ fn render_loop(
                     continue;
                 }
             }
+            if ts.neon { continue; }
             // 11% of screen height; squeeze wider text to fit the screen.
             let screen_asp = w as f32 / h.max(1) as f32;
             // Each line of a wrapped card a little smaller than a one-liner.
@@ -2493,27 +2469,33 @@ fn render_loop(
             };
             any_text = true;
         }
-        // The neon layer has the words: no flat overlay; over a wgpu scene
-        // the engine's frame (black but for the words) is added instead. A
-        // Unity show already carries them in its frame.
-        if neon_words {
-            for sl in text_u.slots.iter_mut() {
-                sl.opacity = 0.0;
-            }
-            if !r.scene_name(dir.scene).starts_with("unity_") && u.time - words_seen < 1.5 {
-                text_u.ext = [1.0, 0.0, 0.0, 0.0];
-            }
-        }
-        let text_arg = ((any_text && !on_sign && !neon_words) || text_u.ext[0] > 0.0).then_some(&text_u);
+        // Resolve after live lyrics and sign cleanup. The newest active Neon
+        // cue owns the tubes. Other styles still use their own SDF slots.
+        let newest = text_slots.iter().flatten()
+            .filter(|ts| ts.neon && ts.out_at.is_none())
+            .max_by(|a, b| a.born.total_cmp(&b.born));
+        r.set_words(newest.map(|ts| (ts.spec.text.as_str(), ts.spec.pos)), on_sign);
+        let text_arg = (any_text && !on_sign).then_some(&text_u);
         // Stream overlays: now-playing card, branding, ticker.
         if shared.np_replay.swap(false, Ordering::Relaxed) {
             overlays.replay_card(now_t);
         }
+        // A song playing in the timeline (or matched by follow-live) is what
+        // the room hears: the card and N show it, not the outside players
+        // (which may be idle, or still report what played before).
+        if show_track != show_np.track {
+            show_np.track = show_track.clone();
+            show_np.serial = (1u64 << 62) + show_np.serial.wrapping_add(1) % (1u64 << 61);
+            show_np.since = Some(Instant::now());
+        }
         let mut ov_u = {
-            let np = lock(&shared.np);
+            let live = lock(&shared.np);
+            let in_show = show_np.track.is_some();
+            let np = if in_show { &show_np } else { &*live };
             let art = lock(&shared.art);
-            let cover = art.art.as_ref().map(|a| (art.serial, &*a.thumb));
-            overlays.update(&s, &np, cover, now_t, w as f32 / h.max(1) as f32, &mut |i, img| {
+            // The resolved cover belongs to the live track.
+            let cover = art.art.as_ref().filter(|_| !in_show).map(|a| (art.serial, &*a.thumb));
+            overlays.update(&s, np, cover, now_t, w as f32 / h.max(1) as f32, &mut |i, img| {
                 r.set_overlay_image(i, img)
             })
         };
@@ -4412,7 +4394,7 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-/// The Unity show that spells timeline text on a neon sign (link `text`).
+/// The native show that spells timeline text on its own sign.
 const NEON_SIGN_SCENE: &str = ai::NEON_SIGN;
 /// Seconds the sign keeps words after their cue ends (gaps between sung words).
 const SIGN_GRACE_S: f32 = 1.5;

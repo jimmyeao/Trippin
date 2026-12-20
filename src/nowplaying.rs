@@ -213,9 +213,42 @@ pub fn start(
     shared
 }
 
+/// VLC's "now playing" line (its window title on Windows, its current
+/// item's name on macOS) as (artist, title). VLC shows "Artist - Title"
+/// when the file is tagged with both, else the title or the file name;
+/// a bare file name loses its extension. None when nothing is loaded.
+pub fn vlc_track(line: &str) -> Option<(String, String)> {
+    let line = line.trim();
+    let line = line.strip_suffix(" - VLC media player").unwrap_or(line).trim();
+    if line.is_empty() || line == "VLC media player" {
+        return None;
+    }
+    let line = match line.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && ext.len() <= 4
+                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                && ["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aif", "aiff", "alac", "mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv"]
+                    .contains(&ext.to_ascii_lowercase().as_str()) =>
+        {
+            stem
+        }
+        _ => line,
+    };
+    match line.split_once(" - ") {
+        Some((a, t)) if !a.trim().is_empty() && !t.trim().is_empty() => Some((a.trim().into(), t.trim().into())),
+        _ => Some((String::new(), line.into())),
+    }
+}
+
 struct Latest {
     track: Option<Track>,
     changed: Instant,
+    /// The track is playing now: seen by a live source, or a history
+    /// source's entry that changed while Trippin ran. A history file's
+    /// entry at startup is the *last* set's last track (Mixxx kept showing
+    /// a track from days before), so it is never shown until it changes.
+    current: bool,
 }
 
 fn run(
@@ -238,6 +271,7 @@ fn run(
         .map(|_| Latest {
             track: None,
             changed: Instant::now() - Duration::from_secs(3600),
+            current: false,
         })
         .collect();
     let mut shown: Option<Track> = None;
@@ -276,6 +310,10 @@ fn run(
                         // live source (media session) counts as current then.
                         if t.is_some() && (!first[i] || s.live_on_start()) {
                             latest[i].changed = Instant::now();
+                            latest[i].current = true;
+                        }
+                        if t.is_none() {
+                            latest[i].current = false;
                         }
                         latest[i].track = t;
                     }
@@ -303,7 +341,7 @@ fn run(
                 .iter()
                 .enumerate()
                 .filter(|(i, l)| {
-                    l.track.is_some() && (m == NpSource::Auto || sources[*i].kind() == m)
+                    l.track.is_some() && l.current && (m == NpSource::Auto || sources[*i].kind() == m)
                 })
                 .max_by_key(|(_, l)| l.changed)
                 .map_or((None, None), |(_, l)| (l.track.clone(), Some(l.changed)))
@@ -1004,6 +1042,58 @@ mod media {
             true
         }
         fn poll(&mut self) -> Result<Option<Track>, String> {
+            // The media session first (Spotify, browsers, VLC 4...); VLC 3
+            // publishes none, so its window title stands in.
+            let r = self.smtc();
+            if let Ok(Some(_)) = r {
+                return r;
+            }
+            match vlc_window() {
+                Some((artist, title)) => Ok(Some(Track { artist, title, source: "VLC".into(), ..Default::default() })),
+                None => r,
+            }
+        }
+    }
+
+    /// The track in VLC's main window title ("Artist - Title - VLC media
+    /// player"); None when VLC isn't running or has nothing loaded.
+    fn vlc_window() -> Option<(String, String)> {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, InternalGetWindowText, IsWindowVisible,
+        };
+        unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
+            // SAFETY: lp is the &mut Option<String> passed below, alive for the call.
+            let found = unsafe { &mut *(lp.0 as *mut Option<String>) };
+            // Never our own windows, and never GetWindowTextW: it sends
+            // WM_GETTEXT and waits on the window's thread, so a busy window
+            // (Trippin's own, or a hung app's) stalled this whole thread and
+            // now playing froze on one track. InternalGetWindowText reads
+            // the stored title without a message.
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid as *mut u32)) };
+            if pid == std::process::id() {
+                return true.into();
+            }
+            let mut buf = [0u16; 512];
+            let n = unsafe { InternalGetWindowText(hwnd, &mut buf) };
+            if n > 0 && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                let t = String::from_utf16_lossy(&buf[..n as usize]);
+                if t.ends_with(" - VLC media player") {
+                    *found = Some(t);
+                    return false.into();
+                }
+            }
+            true.into()
+        }
+        let mut found: Option<String> = None;
+        // EnumWindows reports an error when the callback stops it early.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize)) };
+        found.as_deref().and_then(vlc_track)
+    }
+
+    impl MediaSession {
+        fn smtc(&mut self) -> Result<Option<Track>, String> {
             if self.mgr.is_none() {
                 self.mgr = Manager::RequestAsync()
                     .and_then(|op| op.join())
@@ -1207,6 +1297,17 @@ mod media {
                     }));
                 }
             }
+            // VLC: its AppleScript dictionary has no track tags, only the
+            // current item's name (the title, or the file name).
+            if running("VLC") {
+                let out = std::process::Command::new("osascript")
+                    .args(["-e", "tell application \"VLC\"\nif playing then return name of current item\nend tell\nreturn \"\""])
+                    .output()
+                    .map_err(|e| e.to_string())?;
+                if let Some((artist, title)) = vlc_track(&String::from_utf8_lossy(&out.stdout)) {
+                    return Ok(Some(Track { artist, title, source: "VLC".into(), ..Default::default() }));
+                }
+            }
             Ok(None)
         }
     }
@@ -1255,6 +1356,20 @@ pub fn monitor() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vlc_titles() {
+        let t = |s: &str| vlc_track(s).map(|(a, t)| format!("{a}|{t}"));
+        assert_eq!(t("Sash! - Encore Une Fois - VLC media player").as_deref(), Some("Sash!|Encore Une Fois"));
+        assert_eq!(t("Delirium - Silence (Remix) - 8A - 128.mp3 - VLC media player").as_deref(), Some("Delirium|Silence (Remix) - 8A - 128"));
+        assert_eq!(t("Encore Une Fois - VLC media player").as_deref(), Some("|Encore Une Fois"));
+        assert_eq!(t("track01.flac - VLC media player").as_deref(), Some("|track01"));
+        assert_eq!(t("Mr. Brightside - VLC media player").as_deref(), Some("|Mr. Brightside"));
+        assert_eq!(t("VLC media player"), None);
+        assert_eq!(t("  "), None);
+        // macOS hands over the bare name.
+        assert_eq!(t("Faithless - Insomnia\n").as_deref(), Some("Faithless|Insomnia"));
+    }
 
     fn chunk(tag: &[u8], body: &[u8]) -> Vec<u8> {
         let mut v = tag.to_vec();

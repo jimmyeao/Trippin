@@ -47,8 +47,9 @@ in `update_events`), and the vocal-break proxy (bass thin, mids hot, 5
 beats). Event cuts share a gap (1 bar in-scene + 4 beats since the last
 cut), ride `cut_on_drops`, and stay off in Static and Manual. The queued
 next scene is refit to the mood every frame (`repick_for_mood` in main.rs:
-calm picks low-energy scenes, hot picks high-energy; random order only, and
-never an operator's "play next"). Unrated scenes (`SceneMeta::rated` false:
+calm picks low-energy scenes, hot picks high-energy; in order (Random off,
+the R key) it takes the next scene down the list that fits; never an
+operator's "play next"). Unrated scenes (`SceneMeta::rated` false:
 every `unity_*` show, which `--snap-energy` can't measure) fit any mood,
 weighted by the share of rated scenes that fit: at the 0.5 default they
 never played, and counted as always fitting they took 43% of cuts.
@@ -138,6 +139,14 @@ overlays.
   bokeh, speaker ("does nothing"), stylus ("rubbish"), vortex, controller
   ("too basic", cdj covers it), gold, highlands, paint, pool, scope and
   confetti (its stub is gone from Trippin; the engine still carries the show).
+  After the effects review (Dec 2026, `docs/design/effects-review.md`)
+  the owner also removed data_fall, glitch_grid, firefly_forest,
+  gimbal_rings_3d, beam_sweep, comets (the scene; the accent stays),
+  dot_wave, ink_3d, light_trails, metaballs, sun_rays, synthwave
+  (synthwave_3d stays), ribbons, scope and tide_lines, then breakwater ("the
+  lighthouse"), type_field, crystal_cave, now_playing and roche_choir;
+  saved shows move
+  to the review's preferred scene through `config::REPLACED_SCENES`.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and
@@ -148,7 +157,8 @@ overlays.
   beat.
 - **Look before you claim it's done.** Render the scene (`--snap`) and look
   at the PNG. Many shader bugs only show up visually: upside-down worlds,
-  seams, grey veils.
+  seams, grey veils. Use `--snap-at 0.01` for the first rendered frame.
+  At exactly zero the `while t < at` loop in `snap.rs` skips the draw.
 
 ## 3. Working together (several agents in one repo)
 
@@ -344,7 +354,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (panel, remote and MIDI all edit what's on screen). Every light is keyed to the frame's own average: ghosting
   a big lit LED screen (stage_rig) filled the frame with coloured fog until
   the flare keyed at 2.5x the glare's threshold. Snaps: `--snap-lens` /
-  `--snap-film`.
+  `--snap-film`. With dispersion off, `present.wgsl` still splits RGB
+  radially on the kick. This can fringe thin silhouettes at the sides.
+  `render::scene_lens` sends negative `lens4.w` to skip the default split
+  for Robot Club in live output, thumbnails and snaps.
 - **Echo stretches radial strokes into spikes:** its outward drift turned the
   comic look's action lines into long white spikes, so `comic_lines` fades
   out with `u.misc4.w` (the echo amount, readable by any shader).
@@ -450,6 +463,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   gradients (`palettes::describe`). Tests fail on a missing entry.
   `TRIPPIN_AI_DUMP=<file> trippin --ai-build <track>` writes the request
   without sending it.
+- **Installed pack catalogues** — `TRIPPIN_NO_DEV_PACKS=1` skips the
+  repo copies but still loads installed packs. Older video packs can
+  lack `scene_catalog.json`. `packs::legacy_catalog` supplies missing
+  descriptions from the matching bundled catalogue for installed shaders
+  only. Keep new pack descriptions in their own catalogue.
 - **Teaching the AI by example** (`teach.rs`): the editor's "Teach the AI
   from this show" (or `--ai-learn <timeline.json>`) writes a hand-made show
   block by block next to the music (kind, energy, the lines sung) into
@@ -527,8 +545,79 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   the `unity_<x>` stub, thumbnail, tag and catalog entries, and add the
   pair to `config::REPLACED_SCENES`, which carries saved shows, Looks,
   favourites, finishes, show controls and remote names over to the port.
+  **Unity retirement** (owner, after a Codex triage of the 68 shows left):
+  24 Unity shows a native scene already covers were retired, not ported
+  (aurora, bloom, coaster, fireworks, flow, fountain, galaxy, gyroscope,
+  halloween, helix, knot, lattice, ledwall, nebula, neon_portals, orb,
+  rain, ribbons, sculpture, warp, movingheads, lightrain, polyhedra,
+  stage). Each maps to its stand-in in `REPLACED_SCENES`. The seven
+  port batches (spectrum through prism, murmuration through lightstorm,
+  tunnel through tidal_cathedral, groovebox through cdj, fireflies through
+  fire, djbot through dj_battle, fluid through leviathan) map to their
+  own native `*_3d` scenes there. No built-in Unity stubs remain.
+  Native show-local compute and offscreen passes live in `private.rs`.
+  Each entry point infers its own bind group, so include exactly the
+  resources that entry uses. Laser smoke samples the opaque depth in
+  a second pass with a read-only depth attachment (`depth_ops: None`).
+  Rebind the depth view on resize. Keep the same scene depth test for
+  the additive sheets and cores.
+  Laser Tunnel shares only the projector shader with Lasers. Keep the
+  tunnel air unlit away from the shell. Its volume stores smoke and flow.
+  Rasterize the entry faces of the closed scan cells, clip each ray to
+  the exit planes and integrate only that short path through smoke.
+  The tunnel WGSL is embedded in `private.rs` and needs a rebuild after edits.
+  Native RobotKit (`src/native3d/robot.rs`) takes world-space targets, left
+  first (+x at zero yaw). `robot_club.rs` reads Alice TCRW meshes, flipping
+  X and swapping triangle indices 1 and 2 together. The UVs carry RG and BA
+  byte pairs, unpacked in the vertex shader before interpolation.
   Video scenes with no clip on disk aren't listed at all
   (`packs::scene_files`): Trippin must not depend on packs.
+- **Native geometry** defaults to `Geometry::Mesh`. For repeated props,
+  `Geometry::Instanced` packs up to 8192 ordinary draws as a second vertex
+  stream (model rows at locations 3–5, normal rows 6–8, p and e at 9–10).
+  Depth, colour and reflections use the same upload. Sorting keeps the
+  mirror prefix intact. For generated strips, use `Geometry::Strips` and
+  `Frame::strips` with vertex and instance indices (fibres). `Frame::up`
+  resets to world up each frame. The GearKit installation scripts give
+  dimensions in metres, so `gear::finish` converts the entire rig and
+  camera to 10 cm units together, after the beam fades.
+- **Native DJ gear** (`booth.rs`, `gear_mesh.rs`, `booth.wgsl`) already
+  uses 10 cm units. Skip `gear::finish`. Place controls in mm from the near
+  left corner of the drawing in `tools/gear_textures.py`. Local +z runs
+  toward the back. Flip V once when sampling the print. Mesh shaders opt
+  into the same group 1 as the sky via `Show::mesh_map_slots`. Reserve
+  every slot declared by the shared shader even when a show uses only
+  one image. Supply maps in binding order starting at binding 2. The
+  printed panels use a clamped anisotropic sampler at binding 0.
+- **Native full-screen shows** opt into `Show::screens` and use
+  `Geometry::Screen` if there are no meshes. `vs_full` reconstructs a ray
+  with clip Y up. Instance 0 is the sky, 1 the foreground. Screen group 1
+  binds the repeat sampler, the renderer's noise volume and two optional
+  sRGB maps (`Show::images`, cached per device). Use `Show::dynamic_mesh`
+  for fixed-topology ribbons. Keep native knob ids distinct from `speed`
+  and `react`, which the renderer already exposes on every native scene.
+- **Native sprites and bursts** use `Screen::Cutout` after `Sky` for
+  depth-writing discs. Discard the corners in `fs_sprite`. A solid quad in
+  the depth pre-pass would hide the sky behind the corners. `Screen::Sprites`
+  is additive. Both draw six vertices per `Frame::sprites` instance.
+  `Show::particle_counts` opts into one or two persistent GPU rings.
+  Set `Frame::fields` gravity and style each frame and queue `Burst`s on
+  `rx.kick_onset`. `particles.rs` shares the sim binding layouts, tracks
+  the oldest potentially live burst including delayed trails, and clears
+  the rings on cut-in. Keep the CPU lifetime bound in sync with the shader.
+- **Native stage shows** use `Frame::beam`
+  for cheap billboard segments (4096) and can use `Frame::glow` for soft
+  sprites (8192). For beam fields, set `out.cam` first and use `stage::beam`
+  for the 14 m to 5 m horizontal fade at the nearest point on each segment.
+  `stage::BeatClock` unwraps `rx.beat_s` for cycles like Prism's six
+  formations that don't divide 4096 beats.
+  `Frame::mirror_floor(y, fog, gain)` reflects only draws,
+  beams and glows submitted **before** the call. Submit haze afterwards.
+  Stop opaque walls at the floor plane. A wall extending below it can
+  overlap its reflected copy and flicker in horizontal bands.
+  The reflected camera reuses the geometry and instance buffers. The
+  renderer embeds `effects.wgsl`, so rebuild after editing that shader.
+  Use `rx.kick_onset` to launch an event and `rx.kick` for eased shape.
 - **Native lighting rigs** (moving_heads_3d, mirror_cubes_3d; also
   glass_orb_3d, neon_shapes_3d, and the 2D light_cage and heartbeat; the
   owner asked for these "not using unity", after VDJ Toolkit 5). The
@@ -637,10 +726,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - **Drone shows** (`drone_show`, `drone_title`, `drone_xmas`, generated
   by `tools/drone_scenes.py` so their shared code stays identical (edit
   there, not the .wgsl): formations, text,
-  flight, draw, water). 8,000 lit points on a spring (k 60) to a formation
-  per slot (`slot(bar)` -> `slot_form`); a change of slot is a *flight*
-  over ~2 beats (`fly`: per-drone delay and arc), not a morph. Colours ride
-  in `pos.w` as packed 8-bit rgb, lit in `vel.w` (spare drones park dark).
+  flight, draw, water). 8,000 points fly directly between formations on
+  `rx_beat()`. Order departures by source x and arrivals by destination x
+  over one beat. A second spring leaves dust in the hold. Colours ride in
+  `pos.w` as packed RGB divided by 32, lit in `vel.w` (spares park dark).
+  The scale is exact and important. `cs_sim` respawns a particle if **any**
+  component reaches 1e6, including packed metadata in the w channels.
   Text drones take the first of 14 fixed random tries that lands in a
   letter, so they need no stored state until the text changes. The water
   is last frame mirrored (`prev`), so the show reflects for free; keep the
@@ -657,12 +748,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   built-in scenes, back up and restore those files (the repo's `packs/`
   copies are what shipped) and keep only the new entries in
   `shaders/scene_energy.json`.
-- **Scene controls on a non-camera scene** (`now_playing`): `camera::
-  scene_params` serves any scene, up to eight controls (roto4 + roto5).
-  They share the slots with the camera layer's rotoscope, so main.rs drops
-  the layer's rotoscope flag (`own_ctl`) and the panel hides its card while
-  such a scene is on air. `np_text` also picks the line main.rs rasterises
-  into `title_tex` while Now Playing is on air.
+- **Scene controls** (`camera::scene_params`, up to eight controls in
+  roto4 + roto5) serve the camera scenes only since `now_playing` was
+  removed (owner, with type_field and crystal_cave; saved shows go to
+  night_press / crystals_3d).
 - **The now-playing line is a texture** (`title_tex`, binding 10,
   `gfx::Statics::title`, 2048x160 R8): main.rs rasterises "Artist - Title"
   (else the DJ name, else TRIPPIN) when it changes; `u.look4.w` is the share
@@ -706,7 +795,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   beat rings measured kick r -0.08 until the kick got its own ring).
   Feedback above ~0.5 under a busy trace or rings washes the frame (scope
   and shockwaves were mint and turquoise sheets at 0.90-0.93).
-  `TRIPPIN_RX_DEBUG=1` logs them per frame.
+  `TRIPPIN_RX_DEBUG=1` logs them per frame. For native Fluid, Lasers and
+  Leviathan, compare the `native_rx` lines too. They show the show's own
+  feed after Reactivity, the onset, eased kick and values bound for the GPU.
+  `TRIPPIN_LASERS_DEBUG=1` reports the formation, peak kick, onset count,
+  spread range and outer beam's angular step on hits once per second.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light
@@ -824,8 +917,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   and writes it into the frame's **alpha**, so `cam_tex.a` is the person
   (`cam_person()`; 1 everywhere when off) and the mips blur it for free.
   Camera scenes that draw only the person (`camera::needs_cutout`:
-  camera_particles, camera_flame) also switch it on while on air, and
-  snaps of them run MODNet on the stand-in clip.
+  camera_particles, camera_flame, camera_wake) also switch it on while on air.
+  Wake Print alone bridges gaps in dark shirts before temporal smoothing.
+  Its shader only samples level 0, so the worker and upload skip smaller
+  mips for this scene. If you change that, update both live and snap paths.
+  A camera clip in `--snap-bench` includes synchronous decode, cut-out and
+  mip generation in `bench.tsv`. Live playback does that on workers.
+  Check the separate camera prep and remaining wall times in stdout before
+  attributing a slow snap to the shader. Repeated clip frames reuse raw
+  predictions so temporal smoothing still advances on each source frame.
   **Camera Particles** move with the camera's *optical flow*
   (`camflow.rs`: pyramidal Lucas-Kanade on the 160x90 last mip, every camera
   frame, written into that mip's RGB as 0.5 + v/4 sRGB-encoded; the alpha
@@ -1376,7 +1476,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     v0.34.0). The crate is copied as published with `whisper.cpp` as a git **submodule** at a
     release tag (v1.9.6), and its version probe reads 1.9's `set(WHISPER_VERSION_*)`. After
     cloning or a new worktree run `git submodule update --init`; CI checks out submodules. To
-    update whisper.cpp, check out a newer tag in the submodule and build. Drop the patch once
+    update whisper.cpp, check out a newer tag in the submodule and build. The vendored
+    Windows build also passes `-UVulkan_*` on CMake configure so reused build directories
+    rediscover the active SDK after a switch. Drop the patch once
     whisper-rs-sys ships a current whisper.cpp.
   - **Build:** whisper-rs-sys's bundled bindings are Linux ones and fail on Windows (`FILE`
     layout asserts), so bindgen needs libclang (CI runners have it; locally set
@@ -1465,25 +1567,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   owner: "we should only hit things we have confidence in"): guessed lines
   went to the AI as timed in `by_block`, and this edit of Silence skips a
   verse the LRC has, so the model put it over the instrumental.
-- **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
-  is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
-  `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines
-  (`text::wrap_lines`), sent as the link's `words`/`wordsPos` (main.rs,
-  from the newest live text slot). Layer 30 with its own camera, bloom and
-  ACES volume (the main camera culls the layer), added onto the output in
-  `LateUpdate` at order -40 (batchmode; `WaitForEndOfFrame` in a window).
-  On a wgpu scene the engine renders no show (`ShowManager`: Live with a
-  non-Unity scene -> output cleared to black), and text.wgsl adds the
-  engine frame over the scene (`TextUniforms::ext`) while words are up and
-  1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
-  shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
-  -wordsPos -1` on the player shows words without a feed for a recording.
-  It renders on Unity layer 29, which the main camera culls: on 30 it hid
-  unity_kaleido's full-screen pass (kaleido uses 30 to keep the pass out of
-  its chamber camera), and engine v24 drew kaleido black. A show that needs
-  a private layer must not share one, so grep for `layer =` first.
-  Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
-  `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
+- **Native neon text** (`src/native3d/neon_text.rs`) renders the newest
+  active Neon cue on its own depth and bloom targets. Composite once in
+  each present pass, outside scene feedback. Other styles and unsupported
+  glyphs use SDF. `neon_wall_3d` owns its words and clears even the outgoing
+  tubes. No Unity link is required. When streaming, fit the narrower of
+  the window and stream aspects even on skipped capture frames, or the
+  lettering changes size at the capture rate. Check both orientations with
+  `--snap-words "IN THIS|WHITE WAVE|OF SILENCE" --snap-words-pos 1`
+  (−1 top, 0 middle, 1 bottom). See `docs/design/native-neon-text.md`.
 - **Whisper word starts run early after a pause** (`lyrics::refine_starts`,
   applied in `with_ear`): it stamps a word from the end of the one before,
   so "In this white wave" came up ~1 s before Sarah McLachlan sang it.
@@ -1552,7 +1644,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (`fire_cue`): sung words come a quarter second apart, and the 0.5 s fade
   stacked "DON'T" on "YOU".
 - **The neon sign** (`neon_wall_3d`, once `unity_neon_wall`): while it's on air, timeline text
-  goes to the sign over the link's `text` and the text overlay is held off
+  goes to the sign via `Renderer::set_native_text` and the text overlay is held off
   (main.rs `NEON_SIGN_SCENE`); words outlive their cue by `SIGN_GRACE_S`
   (1.5 s) only, then the sign spells the title line again (held until the
   next text, a hook stayed lit where nothing was sung). During a timeline show the title
@@ -1722,7 +1814,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     VirtualDJ `tracklist.txt`, rekordbox `master.db`
     (decrypted SQLCipher), the Mixxx set log, and a text-file watcher.
   - **Auto** picks the source whose track changed most recently. History
-    files don't count as a change at startup; live sources do.
+    files don't count as a change at startup; live sources do. A history
+    source's startup entry is never *shown* either, in any mode, until it
+    changes (`Latest::current`): with every source stale, Auto showed
+    Mixxx's last track from days before (owner: blank if it can't read).
+  - **VLC** rides the media-session source: VLC 3 publishes no SMTC, so
+    on Windows its window title ("Artist - Title - VLC media player",
+    `vlc_track`) stands in when the session is idle; on macOS it's asked
+    over AppleScript (`name of current item`, no tags). No cover, and a
+    paused VLC still shows its track.
   - `np_delay_s` is the debounce that skips headphone cue-ups.
   - It writes `nowplaying.txt` next to `trippin.json`.
   - **Not built yet:** mixer and on-air detection (needs MIDI or Pro DJ

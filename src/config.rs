@@ -845,7 +845,7 @@ pub struct Settings {
     pub brand_name: String,
     pub brand_handles: String,
     pub brand_logo: String,
-    /// The Logo Trip scene's image (PNG/JPEG); empty uses `brand_logo`,
+    /// Logo Trip and Harbour Lights share this image (PNG/JPEG). Empty uses `brand_logo`,
     /// and with neither it shows the Trippin logo.
     pub logo_scene_image: String,
     /// 0 top-left · 1 top-right · 2 bottom-left · 3 bottom-right.
@@ -1089,11 +1089,127 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("unity_neon_wall", "neon_wall_3d"),
     ("unity_bulb_grid", "bulb_grid_3d"),
     ("unity_chrome_helix", "chrome_helix_3d"),
-    ("unity_gimbal_rings", "gimbal_rings_3d"),
+    ("unity_gimbal_rings", "gyro_core"),
     ("unity_light_forest", "light_forest_3d"),
     ("unity_gallery_cube", "gallery_cube_3d"),
     ("unity_chains", "chains_3d"),
+    ("unity_spectrum", "spectrum_3d"),
+    ("unity_basscore", "basscore_3d"),
+    ("unity_pillars", "pillars_3d"),
+    ("unity_chladni", "chladni_3d"),
+    ("unity_eclipse", "eclipse_3d"),
+    ("unity_radar", "radar_3d"),
+    ("unity_tesseract", "tesseract_3d"),
+    ("unity_prism", "prism_3d"),
+    ("unity_murmuration", "murmuration_3d"),
+    ("unity_crystals", "crystals_3d"),
+    ("unity_fibres", "fibres_3d"),
+    ("unity_kinetic", "kinetic_3d"),
+    ("unity_pixelbars", "pixelbars_3d"),
+    ("unity_mirrors", "mirrors_3d"),
+    ("unity_lightstorm", "lightstorm_3d"),
+    ("unity_tunnel", "tunnel_3d"),
+    ("unity_lava", "lava_3d"),
+    ("unity_chrome", "chrome_3d"),
+    ("unity_ocean", "ocean_3d"),
+    ("unity_synthwave", "synthwave_3d"),
+    ("unity_ink", "ink"),
+    ("unity_pendulum", "pendulum_3d"),
+    ("unity_jellyfish", "jellyfish_3d"),
+    ("unity_tidal_cathedral", "tidal_cathedral_3d"),
+    ("unity_groovebox", "groovebox_3d"),
+    ("unity_decks", "decks_3d"),
+    ("unity_cdj", "cdj_3d"),
+    ("unity_fireflies", "fireflies_3d"),
+    ("unity_winter", "winter_3d"),
+    ("unity_meteors", "meteors_3d"),
+    ("unity_bubbles", "bubbles_3d"),
+    ("unity_fire", "fire_3d"),
+    ("unity_djbot", "djbot_3d"),
+    ("unity_robot_rave", "robot_rave_3d"),
+    ("unity_assembly", "assembly_3d"),
+    ("unity_robot_club", "robot_club_3d"),
+    ("unity_robot_band", "robot_band_3d"),
+    ("unity_dj_battle", "dj_battle_3d"),
+    ("unity_fluid", "fluid_3d"),
+    ("unity_marble", "marble_3d"),
+    ("unity_kaleido", "kaleido_3d"),
+    ("unity_lasers", "lasers_3d"),
+    ("unity_colossus", "colossus_3d"),
+    ("unity_leviathan", "leviathan_3d"),
+    // Retired, not ported (owner-approved, Codex triage): the native
+    // scene that already covers each look stands in.
+    ("unity_aurora", "aurora"),
+    ("unity_bloom", "polar_bloom"),
+    ("unity_coaster", "neon_coaster"),
+    ("unity_fireworks", "fireworks"),
+    ("unity_flow", "particle_morph"),
+    ("unity_fountain", "particle_fountain"),
+    ("unity_galaxy", "spiral_galaxy"),
+    ("unity_gyroscope", "gyro_core"),
+    ("unity_halloween", "halloween"),
+    ("unity_helix", "helix"),
+    ("unity_knot", "particle_knot"),
+    ("unity_lattice", "particle_cube"),
+    ("unity_ledwall", "led_wall"),
+    ("unity_nebula", "nebula"),
+    ("unity_neon_portals", "neon_portals"),
+    ("unity_orb", "glass_orb_3d"),
+    ("unity_rain", "rain_window"),
+    ("unity_ribbons", "sonic_loom"),
+    ("unity_sculpture", "morph_sculpture"),
+    ("unity_warp", "stardrive"),
+    ("unity_movingheads", "moving_heads_3d"),
+    ("unity_lightrain", "city_rain"),
+    ("unity_polyhedra", "particle_polygons"),
+    ("unity_stage", "stage_rig"),
+    // Removed after the effects review (owner's picks, Dec 2026): saved
+    // shows, Looks and favourites go to the scene the review preferred.
+    ("data_fall", "city_rain"),
+    ("glitch_grid", "grid_flash"),
+    ("firefly_forest", "fireflies_3d"),
+    ("gimbal_rings_3d", "gyro_core"),
+    ("beam_sweep", "laser_fan"),
+    ("comets", "meteors_3d"),
+    ("dot_wave", "dot_field"),
+    ("ink_3d", "ink"),
+    ("light_trails", "meteors_3d"),
+    ("metaballs", "surface_tension"),
+    ("sun_rays", "eclipse_3d"),
+    ("synthwave", "synthwave_3d"),
+    ("ribbons", "sonic_loom"),
+    ("scope", "waveform"),
+    ("tide_lines", "sonic_loom"),
+    ("breakwater", "ocean_3d"),
+    ("type_field", "night_press"),
+    ("now_playing", "night_press"),
+    ("crystal_cave", "crystals_3d"),
 ];
+
+/// Settings saved before scenes were replaced, moved onto the scenes that
+/// took over (`REPLACED_SCENES`).
+fn carry_replaced(s: &mut Settings) {
+    // Scenes replaced since this file was saved: favourites carry over
+    // to the scene that took over. Turned-off ones don't: most Unity
+    // shows were off because they were slow (the performance check),
+    // so every native port came up hidden (owner: "I didn't see the
+    // new scenes"), and a retired show maps onto an existing native
+    // scene (unity_aurora -> aurora) that would have gone off with it.
+    s.disabled_scenes.retain(|n| scene_successor(n) == n.as_str());
+    for n in s.favourite_scenes.iter_mut() {
+        *n = scene_successor(n).to_string();
+    }
+    let mut seen = std::collections::HashSet::new();
+    s.favourite_scenes.retain(|n| seen.insert(n.clone()));
+    for (old, new) in REPLACED_SCENES {
+        if let Some(f) = s.scene_finish.remove(*old) {
+            s.scene_finish.entry(new.to_string()).or_insert(f);
+        }
+        if let Some(p) = s.show_params.remove(*old) {
+            s.show_params.entry(new.to_string()).or_insert(p);
+        }
+    }
+}
 
 /// The scene that now stands for `name` (itself unless it was replaced).
 pub fn scene_successor(name: &str) -> &str {
@@ -1181,23 +1297,7 @@ impl Settings {
         if s.ai_model == "gemini-2.5-flash" || s.ai_model == "claude-sonnet-4-5" {
             s.ai_model.clear();
         }
-        // Scenes replaced since this file was saved: carry the user's
-        // picks over to the scene that took over.
-        for list in [&mut s.disabled_scenes, &mut s.favourite_scenes] {
-            for n in list.iter_mut() {
-                *n = scene_successor(n).to_string();
-            }
-            let mut seen = std::collections::HashSet::new();
-            list.retain(|n| seen.insert(n.clone()));
-        }
-        for (old, new) in REPLACED_SCENES {
-            if let Some(f) = s.scene_finish.remove(*old) {
-                s.scene_finish.entry(new.to_string()).or_insert(f);
-            }
-            if let Some(p) = s.show_params.remove(*old) {
-                s.show_params.entry(new.to_string()).or_insert(p);
-            }
-        }
+        carry_replaced(&mut s);
         // A blanked PIN must not silently open the remote to anyone.
         if s.remote_on && s.remote_pin.is_empty() {
             s.remote_pin = crate::remote::new_pin();
@@ -1293,6 +1393,18 @@ mod tests {
             assert_eq!(scene_pos(&names, old), scene_pos(&names, new));
         }
         assert_eq!(scene_successor("aurora"), "aurora");
+    }
+
+    #[test]
+    fn replaced_scenes_do_not_inherit_off() {
+        let mut s = Settings::default();
+        s.disabled_scenes = vec!["unity_basscore".into(), "unity_aurora".into(), "plasma".into()];
+        s.favourite_scenes = vec!["unity_spectrum".into(), "spectrum_3d".into()];
+        carry_replaced(&mut s);
+        // A slow Unity show being off leaves its port, and the native scene
+        // a retired show maps onto, on.
+        assert_eq!(s.disabled_scenes, vec!["plasma".to_string()]);
+        assert_eq!(s.favourite_scenes, vec!["spectrum_3d".to_string()]);
     }
 
     /// Each effect has its own shader number (present.wgsl `fx_uv`), and

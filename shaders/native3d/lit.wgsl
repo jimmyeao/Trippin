@@ -9,7 +9,7 @@
 //  0 dark panel (matte, faint grain)       1 brushed steel (streaks along uv.x)
 //  2 chrome                                3 polished black (a mirror-dark floor)
 //  4 neon tube: e glows where uv.y <= e.w (the lit share of its length),
-//    white-hot in the core when bright
+//    p.w = 1 for isolated words with a separate white core in inverted alpha
 //  5 glass bulb: a glowing filament core in e, glass glints from the rest
 //  6 rubber cable (dark satin)             7 wet concrete (glossy patches)
 //  8 grey concrete (matte, mottled)        9 light wall: e, softly graded
@@ -23,6 +23,7 @@
 //    sparkle on a wall), uv-centred; e.w adds a hard disc (a lens).
 //  14 mirror tile: chrome, plus e.rgb as the light it reflects at the eye
 //    (the show works out what each tile sees) and a faint silver sheen.
+//  15 studio chrome: a broad reflection of the actual line fixtures.
 // Projectors (g[1].w of them, 5 vec4 each from g[112]): pos + cos of the
 // half angle, dir + gobo, right axis + turn, colour + blend, second gobo.
 // They light every surface with their gobo's pattern.
@@ -135,6 +136,16 @@ fn line_light(k: i32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>,
     let fr = f0 + (1.0 - f0) * (fh2 * fh2 * fh);
     let vis = 0.25 / max(max(nlv, nv), 0.1);
     col += dist_d * fr * vis * nlv * clamp((length(ld) + 4.0 * rad) / (dist + 0.5), 0.0, 1.0) * 1.5;
+    if d.p.x == 15.0 {
+        // On small curved objects the GGX peak often fits between pixels.
+        // Resolve a wider image of the same strip on the reflection ray.
+        // Keep the ends finite and the gaps between fixtures black.
+        let width = clamp(0.19 + rad / dist, 0.2, 0.62);
+        let miss = max(0.0, 1.0 - dot(r, l));
+        let strip = exp(-2.0 * miss / (width * width));
+        let bounce = max(dot(n, l), 0.0) * rad / (dist + rad);
+        col += fr * (strip * 0.88 + 0.105 * bounce) * smoothstep(0.0, 0.22, nlv);
+    }
     return col * f.g[80 + k].rgb;
 }
 
@@ -381,6 +392,13 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
         let lv = max(max(em.r, em.g), em.b);
         var gas = em.rgb * lit * (0.55 + 0.45 * core);
         gas += lv * em.rgb / max(lv, 1e-3) * lit * core * core * lv * 0.08;
+        if (d.p.w > 0.5) {
+            // Only the coloured gas feeds bloom. Drive the white centre from
+            // the curved surface, so it stays narrow at peak kick and keeps
+            // the same profile across palette stops. Clear alpha is one.
+            let white = lit * smoothstep(0.0, 2.1, lv) * smoothstep(0.30, 0.94, core);
+            return vec4<f32>(gas * ACES_MATCH * smoothstep(0.0, 0.58, core), 1.0 - white);
+        }
         let glass = lights(p, n, v, vec3<f32>(0.0), vec3<f32>(0.04), 0.08) * 0.3 + em.rgb * 0.01;
         col = gas + glass * (1.0 - lit * 0.7);
     } else if (mode == 9) {
@@ -409,7 +427,7 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
             base = vec3<f32>(0.05);
             metal = 0.9;
             rough = 0.33 * mix(0.88, 1.12, streak);
-        } else if (mode == 2 || mode == 14) {
+        } else if (mode == 2 || mode == 14 || mode == 15) {
             base = vec3<f32>(0.85);
             metal = 1.0;
             rough = 0.06;

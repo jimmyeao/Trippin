@@ -393,7 +393,23 @@ pub fn owner(name: &str) -> Option<&'static Pack> {
     active().find(|p| p.dir.join("scenes").join(format!("{name}.wgsl")).is_file())
 }
 
-/// A JSON object file (`scene_tags.json`, `scene_energy.json`) merged from
+// Earlier downloads shipped the clips and shaders without the AI catalogue.
+// Use the descriptions from the matching release family so an old install
+// doesn't have to download hundreds of MB again for a few lines of text.
+fn legacy_catalog(id: &str) -> serde_json::Map<String, serde_json::Value> {
+    let data = match id {
+        "night-city" => include_str!("../packs/night-city/scene_catalog.json"),
+        "club-nights" => include_str!("../packs/club-nights/scene_catalog.json"),
+        "club-nights-2" => include_str!("../packs/club-nights-2/scene_catalog.json"),
+        "dance-floor" => include_str!("../packs/dance-floor/scene_catalog.json"),
+        "liquid" => include_str!("../packs/liquid/scene_catalog.json"),
+        "liquid-2" => include_str!("../packs/liquid-2/scene_catalog.json"),
+        _ => return Default::default(),
+    };
+    serde_json::from_str(data.trim_start_matches('\u{feff}')).unwrap_or_default()
+}
+
+/// A JSON object file (`scene_tags.json`, `scene_energy.json`, `scene_catalog.json`) merged from
 /// the shader dir and every loaded pack: the built-in keys win.
 pub fn merged_json(shader_dir: &Path, file: &str) -> serde_json::Map<String, serde_json::Value> {
     let read = |p: PathBuf| -> serde_json::Map<String, serde_json::Value> {
@@ -406,6 +422,13 @@ pub fn merged_json(shader_dir: &Path, file: &str) -> serde_json::Map<String, ser
     for pack in active() {
         for (k, v) in read(pack.dir.join(file)) {
             m.entry(k).or_insert(v);
+        }
+        if pack.installed && file == "scene_catalog.json" {
+            for (k, v) in legacy_catalog(&pack.id) {
+                if !m.contains_key(&k) && pack.dir.join("scenes").join(format!("{k}.wgsl")).is_file() {
+                    m.insert(k, v);
+                }
+            }
         }
     }
     m
@@ -813,6 +836,22 @@ mod tests {
         assert_eq!(folder_for(&base), to);
         assert_eq!(folder_for(&to), to);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_video_downloads_have_scene_descriptions() {
+        for pack in CATALOG {
+            let entries = legacy_catalog(pack.id);
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs").join(pack.id).join("scenes");
+            for path in wgsl_in(&dir) {
+                let name = stem(&path);
+                let entry = entries.get(&name).unwrap_or_else(|| panic!("{}: missing {name}", pack.id));
+                for key in ["see", "mood", "colour"] {
+                    assert!(entry[key].as_str().is_some_and(|s| !s.is_empty()), "{name}: {key}");
+                }
+            }
+        }
+        assert!(legacy_catalog("unknown").is_empty());
     }
 
     #[test]

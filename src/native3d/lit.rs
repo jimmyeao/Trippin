@@ -14,6 +14,7 @@ use crate::showparams::ParamDef;
 /// Surfaces (`lit.wgsl`, HqLit's `_Mode`).
 pub const PANEL: f32 = 0.0;
 pub const STEEL: f32 = 1.0;
+#[allow(dead_code)] // lit.wgsl mode 2; no show uses it since gimbal_rings went
 pub const CHROME: f32 = 2.0;
 pub const BLACK: f32 = 3.0;
 pub const NEON: f32 = 4.0;
@@ -30,6 +31,8 @@ pub const GLASS: f32 = 12.0;
 pub const GLOW: f32 = 13.0;
 /// A mirror tile: chrome plus `e` as the light it throws at the eye.
 pub const MIRROR: f32 = 14.0;
+/// Chrome with a broad image of each studio strip behind the sharp glint.
+pub const STRIP_CHROME: f32 = 15.0;
 #[allow(dead_code)] // projectors: a kit feature no current show uses
 const MAX_SPOTS: usize = 3;
 

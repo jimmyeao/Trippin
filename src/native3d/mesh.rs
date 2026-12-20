@@ -100,6 +100,41 @@ pub fn plane(w: f32, h: f32) -> MeshData {
     MeshData { verts, idx: vec![0, 3, 2, 0, 2, 1] }
 }
 
+/// Kit.GridMesh: position (u, v, 0), uv 0..1 for a shader to displace.
+pub fn grid(nu: usize, nv: usize) -> MeshData {
+    assert!(nu > 0 && nv > 0);
+    let mut m = MeshData::default();
+    for y in 0..=nv {
+        for x in 0..=nu {
+            let (u, v) = (x as f32 / nu as f32, y as f32 / nv as f32);
+            m.push([u, v, 0.0], [0.0, 0.0, -1.0], [u, v]);
+            if x < nu && y < nv {
+                let a = (y * (nu + 1) + x) as u32;
+                let c = a + nu as u32 + 1;
+                m.idx.extend_from_slice(&[a, c, a + 1, a + 1, c, c + 1]);
+            }
+        }
+    }
+    m
+}
+
+/// A horizontal plate facing up. Split the seam (and centre) so the
+/// angle interpolates locally even on the last spoke. uv = turns, radius.
+pub fn polar_disc(radius: f32, segments: usize, rings: usize) -> MeshData {
+    assert!(segments >= 3);
+    let mut m = grid(segments, rings);
+    for v in &mut m.verts {
+        let [u, r] = v.uv;
+        let (s, c) = (u.fract() * std::f32::consts::TAU).sin_cos();
+        v.pos = [c * r * radius, 0.0, s * r * radius];
+        v.n = [0.0, 1.0, 0.0];
+    }
+    for tri in m.idx.chunks_exact_mut(3) {
+        tri.swap(1, 2);
+    }
+    m
+}
+
 /// A box `size` centred on the origin with edges rounded by `r` (smooth
 /// normals); uv planar over the top (x, z), 0..1 across the box.
 pub fn rounded_box(size: V3, r: f32, seg: usize) -> MeshData {
@@ -348,6 +383,19 @@ pub fn circle(r: f32, n: usize, a0: f32) -> Vec<V3> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displacement_grids_face_out_and_close_the_seam() {
+        let m = grid(5, 3);
+        assert_eq!((m.verts.len(), m.idx.len()), (24, 90));
+        assert!(m.outward_share() > 0.999);
+        let disc = polar_disc(16.0, 192, 72);
+        assert!(disc.outward_share() > 0.999);
+        for row in disc.verts.chunks_exact(193) {
+            assert_eq!(row[0].pos, row[192].pos);
+            assert_eq!((row[0].uv[0], row[192].uv[0]), (0.0, 1.0));
+        }
+    }
 
     #[test]
     fn kit_meshes_face_out() {

@@ -209,8 +209,8 @@ pub struct ShaderRx {
     wave_peak: f32,
 }
 
-/// A hit envelope that returns to 0 between hits. `Rx::kick` follows
-/// `hits4.x` itself, which on dense real music rarely decays (a trance
+/// A hit envelope that returns to 0 between hits. Following
+/// `hits4.x` itself rarely decays on dense real music (a trance
 /// track sat at 0.40-0.65, so shapes driven by it barely moved); this fires
 /// on how far the band *jumped* this frame, auto-gained against the track's
 /// recent jumps, with a ~50 ms attack and the given release.
@@ -220,6 +220,9 @@ struct Pulse {
     peak: f32,
     target: f32,
     env: f32,
+    rising: bool,
+    hold: f32,
+    onset: bool,
 }
 
 impl Pulse {
@@ -228,10 +231,43 @@ impl Pulse {
         self.prev = x;
         self.peak = jump.max(self.peak * (-dt / 8.0).exp());
         let trig = (jump / (self.peak * 0.6).max(0.06)).min(1.0);
+        // Launch on the jump itself, before the envelope peaks. One
+        // attack can climb for several frames with small gaps in it.
+        self.hold = (self.hold - dt).max(0.0);
+        let rising = trig >= 0.55;
+        self.onset = rising && !self.rising && self.hold == 0.0;
+        self.rising = rising;
+        if self.onset {
+            self.hold = 0.12;
+        }
         self.target = trig.max(self.target * (-release * dt).exp());
         // Smooth only the attack: the target already decays at `release`.
         self.env = follow(self.env, self.target, 20.0, 60.0, dt);
         self.env
+    }
+}
+
+/// For a short mechanical stroke the leading edge matters more than
+/// the height of the held pose. Reach full throw in ~30 ms, then let
+/// the eased kick carry the return. The extra throw is 5% after 250 ms.
+#[derive(Default)]
+pub(super) struct KickStroke {
+    age: Option<f32>,
+}
+
+impl KickStroke {
+    pub fn step(&mut self, rx: &Rx, dt: f32) -> f32 {
+        if rx.kick_onset {
+            self.age = Some(0.);
+        }
+        let held = rx.kick.powi(3);
+        let Some(age) = self.age else { return held };
+        let t = (age + dt).min(0.6);
+        self.age = (t < 0.6).then_some(t);
+        // A long frame must still sample the peak.
+        let attack = (t / 0.032).min(1.);
+        let decay = (t - 0.032).max(0.).min(age);
+        held.max((2. - attack) * attack * (-12. * decay).exp())
     }
 }
 
@@ -291,7 +327,11 @@ impl ShaderRx {
 #[derive(Clone, Debug)]
 pub struct Rx {
     pub beat: f32,
+    pub bpm: f32,
+    pub drums: bool,
+    pub clk_bass: f32,
     pub clk: f32,
+    pub clk_mh: f32,
     pub clk_high: f32,
     /// beat / 64 as an angle: phrase-length sines for direction swings.
     pub phrase: f32,
@@ -309,6 +349,8 @@ pub struct Rx {
     pub mh_fast: f32,
     pub high_fast: f32,
     pub kick: f32,
+    /// One frame, on the auto-gained jump driving `kick`.
+    pub kick_onset: bool,
     pub lum: f32,
     pub tension: f32,
     pub impact: f32,
@@ -331,7 +373,11 @@ impl Default for Rx {
     fn default() -> Self {
         Self {
             beat: 0.0,
+            bpm: 0.0,
+            drums: false,
+            clk_bass: 0.0,
             clk: 0.0,
+            clk_mh: 0.0,
             clk_high: 0.0,
             phrase: 0.0,
             cam_beat: f32::NAN,
@@ -345,6 +391,7 @@ impl Default for Rx {
             mh_fast: 0.0,
             high_fast: 0.0,
             kick: 0.0,
+            kick_onset: false,
             lum: 0.0,
             tension: 0.0,
             impact: 0.0,
@@ -368,6 +415,9 @@ impl Rx {
     /// over; the slow signals and the camera beat carry on.
     pub fn reset(&mut self) {
         self.impact = 0.0;
+        self.kick_onset = false;
+        self.kick_pulse.hold = 0.0;
+        self.kick_pulse.rising = false;
         self.cam_prev = None;
         self.b_prev = None;
         self.b_off = 0.0;
@@ -394,7 +444,11 @@ impl Rx {
         self.cam_prev = Some(s.beat);
         self.cam_beat += d_cam * s.speed.clamp(0.0, 4.0);
 
+        self.bpm = s.bpm;
+        self.drums = s.drums;
+        self.clk_bass = s.clock4[0];
         self.clk = s.clock4[1];
+        self.clk_mh = s.clock4[2];
         self.clk_high = s.clock4[3];
         self.phrase = s.beat / 64.0 * std::f32::consts::TAU;
         self.intensity = s.intensity;
@@ -415,6 +469,7 @@ impl Rx {
         // A hit envelope (0 between kicks): following hits4 itself sat at
         // 0.40-0.65 on a real trance track, so every kick pump barely moved.
         self.kick = self.kick_pulse.tick(s.hits4[0].clamp(0.0, 1.0), 4.5, dt);
+        self.kick_onset = self.kick_pulse.onset;
         let loud = 0.45 * lvl(0) + 0.3 * lvl(1) + 0.15 * lvl(2) + 0.1 * lvl(3);
         self.lum = follow(self.lum, (loud * 1.4).clamp(0.0, 1.0), 6.0, 1.5, dt);
 
@@ -542,6 +597,17 @@ mod tests {
     }
 
     #[test]
+    fn kick_onset_is_one_frame_on_the_jump_even_over_a_floor() {
+        let (mut rx, mut d, mut p) = (Rx::default(), Drops::default(), SpecPeak::default());
+        for i in 0..120 {
+            let mut f = feed(i as f32 * DT, 0.0);
+            f.hits4[0] = match i % 30 { 0 => 0.48, 1 => 0.68, _ => 0.32 };
+            run(&mut rx, &mut d, &mut p, &f);
+            assert_eq!(rx.kick_onset, i % 30 == 0, "frame {i}");
+        }
+    }
+
+    #[test]
     fn beat_s_is_bar_aligned() {
         // Trippin's count puts the bar's one on beat 2 (mod 4).
         let (mut rx, mut d, mut p) = (Rx::default(), Drops::default(), SpecPeak::default());
@@ -578,6 +644,32 @@ mod tests {
         // Settled onto the new grid.
         let f = feed(900.0 * DT, 0.0);
         assert!((rx.beat_s - (f.beat + 0.5 - 1.0 / 30.0)).abs() < 0.05, "beat_s {} vs {}", rx.beat_s, f.beat + 0.5);
+    }
+
+    #[test]
+    fn drone_transfer_survives_mid_flight_tracker_correction() {
+        // Both two- and four-bar shows start a transfer at beat 16.
+        // Check the earliest and latest paths as well as a centre point.
+        for correction in [-0.5, 0.5] {
+            let mut rx = Rx::default();
+            let mut previous = [0.0; 3];
+            for frame in 0..570 {
+                let mut f = feed(frame as f32 * DT, 0.0);
+                if frame >= 493 {
+                    f.beat += correction;
+                    f.bar_phase = repeat(f.beat, 4.0) * 0.25;
+                }
+                rx.tick_beat(&f, DT);
+                let into = rx.beat_s - 16.0;
+                for (j, (depart, arrive)) in [(0.0, 0.61), (0.39, 0.61), (0.39, 1.0)].into_iter().enumerate() {
+                    let t = ((into - depart) / (arrive - depart)).clamp(0.0, 1.0);
+                    let phase = t * t * (3.0 - 2.0 * t);
+                    assert!((0.0..0.4).contains(&(phase - previous[j])));
+                    previous[j] = phase;
+                }
+            }
+            assert_eq!(previous, [1.0; 3]);
+        }
     }
 
     #[test]

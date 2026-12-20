@@ -99,7 +99,7 @@ pub struct Uniforms {
     /// x: palette colour 0..1 (or a camera scene's fifth control); yzw spare.
     pub roto5: [f32; 4],
     /// Lens light (lens.wgsl / present.wgsl): glare, flare, rays,
-    /// dispersion, each 0..1. The renderer fills it (`set_finish`).
+    /// dispersion, each 0..1. A negative w suppresses the default RGB split.
     pub lens4: [f32; 4],
     /// Film finish: film (grain, weave, print curve, halation), light
     /// leaks, glitch, each 0..1; w = 1 when the lens pass ran this frame
@@ -321,6 +321,26 @@ pub fn header_tags(body: &str) -> (bool, f32, f32) {
         0.0
     };
     (heavy, bloom, tonemap)
+}
+
+/// The default radial RGB split can swamp fine edges near the sides
+/// of the frame. Keep explicit lens choices intact.
+pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
+    if matches!(name, "robot_club_3d" | "night_press" | "reed_engine_3d" | "silk_screen"
+        | "weather_map" | "switchyard_3d" | "harbour_lights" | "after_hours" | "camera_wake"
+        | "atlas_moth_3d" | "sonic_loom" | "crown_tide_3d" | "glass_keys"
+        | "koi_current" | "water_ballet" | "sleeve_notes" | "arc_furnace"
+        | "hot_shop_3d" | "pin_atlas_3d" | "velvet_bloom"
+        | "escapement_3d" | "black_current"
+        | "lyra_cascade_3d" | "ember_meridian"
+        | "vesper_quill_3d" | "inner_weather"
+        | "cinder_vault_3d"
+        | "pelagic_lace_3d" | "cathode_orchard"
+        | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
+        | "warehouse_haze" | "stage_rig") && lens[3] == 0.0 {
+        lens[3] = -1.0;
+    }
+    lens
 }
 
 /// Whether a frame needs the bloom chain and the lens pass (lens.wgsl):
@@ -666,6 +686,7 @@ pub struct Renderer {
     native_tweak: crate::showparams::Tweak,
     /// The sign line for a native sign show (main.rs, each frame).
     native_text: String,
+    words: Option<crate::native3d::neon_text::Layer>,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1279,6 +1300,7 @@ impl Renderer {
             native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
             native_tweak: Default::default(),
             native_text: String::new(),
+            words: None,
             out_conf: None,
             out: None,
             out_err: None,
@@ -1503,6 +1525,28 @@ impl Renderer {
         self.native_tweak = t;
     }
 
+    /// Only allocate the tube renderer for a cue it can spell. A bad shader
+    /// or unsupported alphabet leaves the entire cue on the SDF path.
+    pub fn prepare_words(&mut self, spec: &crate::text::TextSpec) -> bool {
+        use crate::native3d::neon_text;
+        if !neon_text::accepts(spec) {
+            return false;
+        }
+        if self.words.is_none() {
+            match neon_text::Layer::new(&self.device, &self.queue, &self.statics, &self.shader_dir, &self.layout, self.config.format) {
+                Ok(layer) => self.words = Some(layer),
+                Err(e) => eprintln!("native neon text: {e:#}"),
+            }
+        }
+        self.words.is_some()
+    }
+
+    pub fn set_words(&mut self, cue: Option<(&str, crate::text::TextPos)>, wall: bool) {
+        if let Some(layer) = &mut self.words {
+            layer.set(cue, wall);
+        }
+    }
+
     /// The line a native sign show spells (neon_wall_3d).
     pub fn set_native_text(&mut self, t: &str) {
         if self.native_text != t {
@@ -1674,6 +1718,10 @@ impl Renderer {
     /// Put a webcam frame into the camera texture (gfx::Statics::upload_cam).
     pub fn upload_cam(&self, rgba: &[u8]) {
         self.statics.upload_cam(&self.queue, rgba);
+    }
+
+    pub fn upload_cam_base(&self, rgba: &[u8]) {
+        self.statics.upload_cam_base(&self.queue, rgba);
     }
 
     /// Put an image into the logo scene's texture (gfx::Statics::upload_logo).
@@ -2308,6 +2356,9 @@ impl Renderer {
         let echo_on = self.echo > 0.004 && !self.transparent && self.echo_pass.pipeline.is_some();
         uu.misc4[3] = if echo_on { self.echo } else { 0.0 };
         uu.lens4 = self.lens4.map(|v| v.clamp(0.0, 1.0));
+        if !self.transparent && let Some(s) = self.scenes.get(scene) {
+            uu.lens4 = scene_lens(&s.name, uu.lens4);
+        }
         uu.post4 = self.post4.map(|v| v.clamp(0.0, 1.0));
         // The bloom chain and the lens pass run for the scene's bloom, the
         // Anamorphic effect, and any lens light or film halation.
@@ -2481,7 +2532,7 @@ impl Renderer {
         if let Some(name) = &native_name {
             if self.native.as_ref().is_none_or(|n| &n.name != name) && self.native_failed.as_ref() != Some(name) {
                 self.native = None;
-                match crate::native3d::Native::new(&self.device, &self.shader_dir, name) {
+                match crate::native3d::Native::new(&self.device, &self.queue, &self.statics, &self.shader_dir, name) {
                     Ok(n) => self.native = Some(n),
                     Err(e) => {
                         eprintln!("native show {name} failed:\n{e}");
@@ -2638,6 +2689,13 @@ impl Renderer {
             o.burst[0] > 0.0 && o.layers[crate::overlay::L_LOGO].uvx[2] > 0.004
         });
 
+        let window_size = (self.config.width, self.config.height);
+        if let Some(words) = &mut self.words {
+            let size = crate::native3d::neon_text::shared_size(window_size, self.out.as_ref().map(|o| (o.width, o.height)));
+            words.encode(&self.device, &self.queue, &mut enc, size,
+                         &uu, &self.native_pal, self.safe, self.frame as u64);
+        }
+
         // Photosensitive-safe: measure the frame present is about to draw
         // and update the limiter's gain (present.wgsl fs_lum).
         if let (true, Some(lp)) = (self.safe, self.lum_pipe.as_ref()) {
@@ -2690,6 +2748,9 @@ impl Renderer {
                 }
             }
             // Text rides on top of the finished frame — post FX can't distort it.
+            if let Some(words) = &self.words {
+                words.composite(&mut pass, present_bg, window_size, false);
+            }
             if let (Some(_), Some(text), Some(text_bg)) =
                 (text, self.text.pipeline.as_ref(), self.text_bg.as_ref())
             {
@@ -2742,6 +2803,9 @@ impl Renderer {
                         pass.set_pipeline(lp);
                         pass.draw(0..6, 0..LOGO_PARTICLES);
                     }
+                }
+                if let Some(words) = &self.words {
+                    words.composite(&mut pass, &o.bind_groups[out_src], (o.width, o.height), true);
                 }
                 if let (Some(_), Some(tp), Some(tbg)) =
                     (text, self.out_text.as_ref(), self.text_bg.as_ref())
@@ -2928,7 +2992,7 @@ impl Renderer {
             // Camera scenes' own controls at their defaults (camera.rs).
             roto4: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).0,
             roto5: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).1,
-            lens4: [0.0; 4],
+            lens4: scene_lens(&self.scenes[scene].name, [0.0; 4]),
             post4: [0.0; 4],
             rx4: [0.0; 4],
             rx5: [0.0; 4],
@@ -3000,7 +3064,7 @@ impl Renderer {
         // second of the canned frame so its easing settles, drawn into the
         // scene target in place of the scene's stub.
         let native = self.scenes.get(scene).and_then(|s| s.native.clone()).is_some_and(|name| {
-            match crate::native3d::Native::new(&self.device, &self.shader_dir, &name) {
+            match crate::native3d::Native::new(&self.device, &self.queue, &self.statics, &self.shader_dir, &name) {
                 Ok(mut n) => {
                     let view = targets[1].create_view(&Default::default());
                     for i in 0..60u64 {
@@ -3238,6 +3302,33 @@ pub fn compile_pipeline_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fine_edges_skip_only_the_default_colour_split() {
+        let lens = [0.3, 0.1, 0.4, 0.0];
+        assert_eq!(scene_lens("robot_club_3d", lens), [0.3, 0.1, 0.4, -1.0]);
+        assert_eq!(scene_lens("night_press", lens), [0.3, 0.1, 0.4, -1.0]);
+        assert_eq!(scene_lens("reed_engine_3d", lens)[3], -1.0);
+        assert_eq!(scene_lens("after_hours", lens)[3], -1.0);
+        for scene in [
+            "crown_tide_3d", "glass_keys", "koi_current", "water_ballet",
+            "sleeve_notes", "arc_furnace", "hot_shop_3d",
+            "pin_atlas_3d", "velvet_bloom",
+            "escapement_3d", "black_current",
+            "lyra_cascade_3d", "ember_meridian",
+            "vesper_quill_3d", "inner_weather",
+            "cinder_vault_3d",
+            "pelagic_lace_3d", "cathode_orchard",
+            "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",
+        ] {
+            assert_eq!(scene_lens(scene, lens)[3], -1.0);
+            assert_eq!(scene_lens(scene, [0.2; 4]), [0.2; 4]);
+        }
+        assert_eq!(scene_lens("camera_wake", [0.2; 4]), [0.2; 4]);
+        assert_eq!(scene_lens("weather_map", [0.2; 4]), [0.2; 4]);
+        assert_eq!(scene_lens("djbot_3d", lens), lens);
+        assert_eq!(scene_lens("robot_club_3d", [0.2; 4]), [0.2; 4]);
+    }
 
     /// `// @title` in the first eight lines wins the display name; the rest
     /// of the header tags still parse alongside it.

@@ -4,7 +4,7 @@
 // isometrically from above, that change on every bar line: a cube, a
 // six-point cross, an octahedron, a star of David, a torus, a stella
 // octangula, a spiked star and a hexagonal prism, each screwing in and
-// landing inside half a beat, and every beat pumping it bigger before it
+// landing within a beat, and every beat pumping it bigger before it
 // shrinks back, the bar's one biggest (shape). Faces glow faintly and edges brightest. The figure ticks a
 // quarter turn every two beats (motion) and swings the other way each
 // phrase (direction); in breakdowns a figure a bar, turning steadily.
@@ -175,10 +175,8 @@ fn fill(i: u32) -> f32 {
 }
 
 // Where the morph stands: (from, to figure, progress 0..1 for this
-// particle). A new figure on every bar line, landing fast (eased out over
-// half a beat); in breakdowns one every two bars, eased over a beat and a
-// half. Bars come from the beat count less the bar phase, so morphs land
-// on the one, and the count of figures divides the 1024-bar wrap.
+// particle). Keep the same index through breakdowns. Doubling the
+// period on a threshold changed both endpoints in the middle of a turn.
 struct Morph {
     a: u32,
     b: u32,
@@ -186,16 +184,9 @@ struct Morph {
 };
 
 fn morph(i: u32) -> Morph {
-    let bar = u32(max(floor((u.beat - u.bar_phase * 4.0) / 4.0 + 0.5), 0.0));
-    let slow = u.calm > 0.5;
-    var idx = bar;
-    var into = u.bar_phase * 4.0;
-    var len = 0.5;
-    if slow {
-        idx = bar / 2u;
-        into += f32(bar % 2u) * 4.0;
-        len = 1.5;
-    }
+    let idx = u32(floor(rx_beat() * 0.25));
+    let into = rx_beat() % 4.0;
+    let len = mix(0.86, 1.55, u.calm);
     // Points ripple across, a tenth of the morph from first to last.
     let x = clamp((into - sim_rand(i, 5u) * 0.12 * len) / len, 0.0, 1.0);
     let ex = 1.0 - x;
@@ -210,9 +201,9 @@ fn morph(i: u32) -> Morph {
 // back across it, the bar's one biggest. In breakdowns it breathes slowly
 // on the phrase instead.
 fn beat_size() -> f32 {
-    let ph = fract(u.beat_phase);
-    let env = smoothstep(0.0, 0.07, ph) * exp(-3.2 * ph);
-    let one = u32(floor(u.bar_phase * 4.0 + 0.02)) % 4u == 0u;
+    let ph = fract(rx_beat());
+    let env = smoothstep(0.0, 0.07, ph) * exp(-3.2 * ph) * (1.0 - smoothstep(0.75, 1.0, ph));
+    let one = u32(floor(rx_beat())) % 4u == 0u;
     let accent = select(0.75, 1.0, one);
     let pump = 0.82 + 0.45 * env * accent;
     let breathe = 0.92 + 0.06 * sin(TAU * u.flow / 8.0);
@@ -228,13 +219,13 @@ fn home(i: u32) -> vec4<f32> {
     var p = sh.xyz;
     // The new figure screws in as it lands (an eighth turn, alternating
     // ways), and the mids wring it about its axis.
-    let ang = (1.0 - m.e) * 0.8 * sgn(m.b % 2u == 0u) + p.y * 0.9 * u.lvl4.y;
+    let ang = sin(PI * m.e) * 0.8 * sgn(m.b % 2u == 0u) + p.y * 0.9 * rx_mids();
     let q = rot(ang) * p.xz;
     p = vec3<f32>(q.x, p.y, q.y);
     // Each beat pumps it bigger and lets it shrink back; the kick adds a
     // little more and stretches it upright.
-    let ks = kick_swell();
-    p *= 0.95 * beat_size() * (1.0 + 0.12 * ks + 0.06 * u.pres4.x);
+    let ks = rx_kick();
+    p *= 0.95 * beat_size() * (1.0 + 0.17 * ks + 0.06 * rx_bass());
     p.y *= 1.0 + 0.12 * ks;
     // w: the colour key (figure + progress, 0..8) plus 16 x the edge
     // weight in 16 steps, unpacked by the draw.
@@ -253,7 +244,7 @@ fn sim_step(i: u32, p: Particle, dt: f32) -> Particle {
     var x = p.pos.xyz;
     var v = p.vel.xyz;
     let calm = u.calm;
-    let k = (170.0 + 60.0 * u.pres4.x) * (1.0 - 0.5 * calm);
+    let k = (170.0 + 60.0 * rx_bass()) * (1.0 - 0.5 * calm);
     var acc = (h - x) * k - v * (1.6 * sqrt(k));
     let t = u.clock4.z * 0.02;
     // No swirl while the beat plays: it frays the straight edges.
@@ -274,7 +265,7 @@ fn sim_step(i: u32, p: Particle, dt: f32) -> Particle {
 fn yaw() -> f32 {
     // Sixteen ticks a phrase; odd phrases wind back the way they came, so
     // the angle is continuous at every phrase line (and the 4096 wrap).
-    let b = u.beat * 0.5;
+    let b = rx_beat() * 0.5;
     let f = fract(b);
     // In breakdowns the ticks melt into a steady turn.
     let e = mix(f * f * f * (f * (f * 6.0 - 15.0) + 10.0), f, u.calm);
@@ -309,7 +300,7 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     // Faces glow faintly and the edges brightest, so a solid figure keeps
     // its shape in additive light.
     let skin = step(sim_rand(ii, 4u), 0.6);
-    let b = (0.025 + 0.05 * skin + 0.3 * edge + 0.15 * loose + 0.05 * u.lvl4.y) * clamp(9.2 - a.z, 0.5, 1.5);
+    let b = (0.025 + 0.05 * skin + 0.3 * edge + 0.15 * loose + 0.05 * rx_mids()) * clamp(9.2 - a.z, 0.5, 1.5);
     o.col = c * c * b * s.dim;
     return o;
 }

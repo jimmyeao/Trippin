@@ -1535,7 +1535,7 @@ peak, sung breakdown, instrumental breakdown):\n\
  {\"block\":0,\"scene\":\"aurora\",\"dancer\":\"off\",\"text\":{\"text\":\"KRUSH\",\"style\":\"neon\",\"anim\":\"type\",\"size\":0.8,\"pos\":\"bottom\"}},\n\
  {\"block\":1,\"scene\":\"levels\"},\n\
  {\"block\":2,\"scene\":\"pulse_grid\",\"dancer\":\"stock_disco\",\"cuts\":[{\"beat\":8,\"scene\":\"led_wall\"}]},\n\
- {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"drive\":1.5,\"echo\":0.8,\"transition\":\"zoom\",\"cuts\":[{\"beat\":8,\"scene\":\"beam_sweep\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"},{\"beat\":15,\"scene\":\"beam_sweep\"}],\"fill\":\"stutter\"},\n\
+ {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"drive\":1.5,\"echo\":0.8,\"transition\":\"zoom\",\"cuts\":[{\"beat\":8,\"scene\":\"laser_fan\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"},{\"beat\":15,\"scene\":\"laser_fan\"}],\"fill\":\"stutter\"},\n\
  {\"block\":4,\"scene\":\"rave_hall\",\"dancer\":\"stock_spin\",\"blackout\":true,\"palette\":\"fire\",\"transition\":\"cut\",\"text\":{\"text\":\"HOUSE ARREST\",\"seq\":\"beat\",\"style\":\"chrome\",\"anim\":\"zoom\",\"fx\":\"punch\",\"size\":1.6},\"cuts\":[{\"beat\":4,\"scene\":\"laser_show\"},{\"beat\":8,\"scene\":\"rave_hall\"},{\"beat\":12,\"scene\":\"stage_rig\"}]},\n\
  {\"block\":5,\"scene\":\"sunburst\",\"dancer\":\"stock_break\",\"fx\":\"kaleido6\",\"accent\":\"streaks\",\"cuts\":[{\"beat\":4,\"scene\":\"prism_field\"},{\"beat\":8,\"scene\":\"sunburst\"},{\"beat\":12,\"scene\":\"lattice\"}]},\n\
  {\"block\":6,\"scene\":\"bokeh_lights\",\"dancer\":\"stock_dress\",\"look\":1,\"fx\":\"off\",\"transition\":\"dissolve\",\"trails\":false,\"canon\":\"off\",\"palette\":\"ocean\",\"text\":{\"text\":\"FREE\",\"at\":4,\"style\":\"wave\",\"fx\":\"bounce\"}},\n\
@@ -3746,7 +3746,7 @@ fn expand_plan(
         pace_show(a, cues, scenes, &chosen, warnings);
         text_off_other_words(a, cues, warnings);
         // Sign blocks the model planned end after their words. The words
-        // themselves go to the engine's neon text layer over any scene; the
+        // themselves go to the native neon text layer over any scene; the
         // forced cuts to the sign wall (sign moments) started and ended
         // scenes off the phrase grid (owner: "the phrasing was way off").
         let in_stutter = |lo: f64, hi: f64| a.stutters.iter().any(|&(s, len, _)| s + len + 1.0 >= lo && s - 1.0 <= hi);
@@ -4379,8 +4379,8 @@ fn hold_cap(
     added
 }
 
-/// The Unity show that spells timeline text on a neon sign (main.rs sends
-/// the text over the link and holds the overlay off while it's on air).
+/// The native scene that spells timeline text on its own sign. While it is
+/// on air main.rs holds both text overlays off.
 pub const NEON_SIGN: &str = "neon_wall_3d";
 /// Beats a sign block holds at least (the words write in).
 const SIGN_MIN: f64 = 8.0;
