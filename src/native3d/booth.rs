@@ -172,9 +172,9 @@ pub fn mx(x: f32, z: f32, y: f32) -> V3 {
 }
 pub fn mixer_shot(faders: bool, sw: f32) -> (V3, V3) {
     if faders {
-        (mx(166., 100., 0.), [0.9 - 0.5 * sw, 1.9, -2.3])
+        (mx(180., 167., 0.), [0.5 - 0.32 * sw, 2.95, -1.78])
     } else {
-        (mx(166., 300., 0.), [-0.7 * sw - 0.2, 2.3, -2.5])
+        (mx(213., 291., 0.), [-0.27 * sw - 0.12, 1.52, -0.88])
     }
 }
 
@@ -216,13 +216,29 @@ impl Mixer {
             self.fx = 1.0;
         }
         self.fx = (self.fx - dt * rx.bpm.clamp(60., 200.) / 240.).max(0.);
-        let body = (0.32 + 0.5 * rx.bass_fast + 0.35 * rx.mid_fast + 0.15 * rx.high_fast).min(1.);
+        // On the deck close-ups read the eased bands directly. The slower
+        // follower supplies a falling peak, so the next hit has room to climb.
+        let close = hands.is_none();
+        let body = if close {
+            (0.06 + 0.38 * rx.bass_fast + 0.28 * rx.mid_fast + 0.15 * rx.high_fast + 0.49 * rx.kick).min(1.)
+        } else {
+            (0.32 + 0.5 * rx.bass_fast + 0.35 * rx.mid_fast + 0.15 * rx.high_fast).min(1.)
+        };
+        // The printed windows are 4.4 mm wide. Use their full aperture
+        // here and preserve the original 3 mm strips in the robot booths.
+        let meter = |x, z| Xf::trs(mx(x, z, 0.2), euler(0., 0., 0.), [if close { 1.4 } else { 1. }, 1., 1.]);
+        let mut mix_level: f32 = 0.;
         let m = &self.parts;
         m.body.print(out, Xf::t(mx(166.5, 207., -50.)), Finish([0.025, 0.025, 0.027], 0.5, 0.45, 0.), 2.);
         for c in 0..4 {
             let x = 98.5 + 45. * c as f32;
             let val = body * fader[c] * (1. + 0.35 * low[c]) * (1. - 0.25 * self.filter[c]);
-            self.meters[c] = follow(self.meters[c], val, 20., 4., dt);
+            mix_level = mix_level.max(val);
+            self.meters[c] = if close {
+                val.max(self.meters[c] - 0.83 * dt)
+            } else {
+                follow(self.meters[c], val, 20., 4., dt)
+            };
             m.toggle.at(out, mx(x + if c == 1 || c == 2 { 8. } else { 0. }, 387., 2.), CAP);
             m.knob_s.dial(out, mx(x, 360., 0.), BLACK, 0.075, 0.);
             for z in [330., 300., 270.] {
@@ -242,7 +258,8 @@ impl Mixer {
             m.fader_cap.at(out, mx(x, z, 6.), CAP);
             m.fader_line.at(out, mx(x, z, 13.6), LINE);
             m.toggle.at(out, mx(x, 52.5, 2.), CAP);
-            m.meter_q.mode(out, Xf::t(mx(x + 14., 307., 0.2)), [4., self.meters[c], leds, 0.], [0.; 4]);
+            let level = if close { val } else { self.meters[c] };
+            m.meter_q.mode(out, meter(x + 14., 307.), [4., level, leds, self.meters[c]], [0.; 4]);
         }
         let cross = 166. + 45. * hands.unwrap_or(0.);
         m.xf_cap.at(out, mx(cross, 25., 6.), CAP);
@@ -277,9 +294,17 @@ impl Mixer {
         }
         let master = self.meters[1].max(self.meters[2]) * 0.95 + 0.05 * rx.kick;
         for (i, x) in [284., 300.].into_iter().enumerate() {
-            let val = master * (0.96 + 0.04 * rx.spec_at(0.2 + 0.5 * i as f32));
-            self.meters[4 + i] = follow(self.meters[4 + i], val, 22., 4., dt);
-            m.meter_q.mode(out, Xf::t(mx(x, 296., 0.2)), [4., self.meters[4 + i], leds, 0.], [0.; 4]);
+            let band = rx.spec_at(0.2 + 0.5 * i as f32);
+            let level = if close {
+                let val = (mix_level * (0.92 + 0.22 * band)).min(1.);
+                self.meters[4 + i] = val.max(self.meters[4 + i] - 0.83 * dt);
+                val
+            } else {
+                let val = master * (0.96 + 0.04 * band);
+                self.meters[4 + i] = follow(self.meters[4 + i], val, 22., 4., dt);
+                self.meters[4 + i]
+            };
+            m.meter_q.mode(out, meter(x, 296.), [4., level, leds, self.meters[4 + i]], [0.; 4]);
         }
         m.screen_q.mode(out, Xf::t(mx(292., 209., 0.3)), [5., (0.9 + 1.4 * self.fx) * leds, 0., 0.], [0.; 4]);
         for x in [275., 292., 309.] {

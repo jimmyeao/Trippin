@@ -95,7 +95,7 @@ impl Show for Groovebox {
         let drift = self.booth.drift;
 
         let b = self.beat.step(rx.beat_s);
-        let step = (b * 4.).floor().rem_euclid(16.) as usize;
+        let cursor = (b * 4.).rem_euclid(16.);
         let inst = ORDER[(b / 16.).floor().rem_euclid(11.) as usize];
         let target = inst as f32 / 10.;
         let select = follow(self.selector.unwrap_or(target), target, 8., 8., dt);
@@ -135,26 +135,32 @@ impl Show for Groovebox {
         for i in 0..16 {
             let x = 82. + 25.6 * i as f32;
             let hit = PAT[inst] & (1 << i) != 0;
-            // A short mechanical stroke, in phase even on the first frame of a shot.
-            let u = (4. * b).rem_euclid(1.);
-            let press = if hit && i == step { smooth01(u * 5.) * (1. - smooth01((u - 0.2) / 0.8)) } else { 0. };
-            m.key.at(out, dm(x, 39., 3. - 3.5 * press), Finish(KEYS[i / 4], 0., 0.42, 0.));
-            let on = if i == step {
-                1.
-            } else if hit {
-                0.35
-            } else {
-                0.02
-            };
-            m.led.button(out, Xf::t(dm(x, 66., 0.)), [0.12, 0.02, 0.02], 0.3, [3.5, 0.2, 0.12], on * leds);
+            // A short shutter of light follows the playhead across all
+            // sixteen indicators. Only a programmed note depresses a key.
+            let age = (cursor - i as f32).rem_euclid(16.);
+            let stroke = smooth01(age / 0.20) * (1. - smooth01((age - 0.20) / (0.80 + 0.27 * rx.kick)));
+            let press = if hit { stroke } else { 0. };
+            let trail = smooth01(age / 0.22) * (1. - smooth01((age - 0.45) / 1.65));
+            let tint = KEYS[i / 4];
+            m.key.button(
+                out,
+                Xf::t(dm(x, 39., 3. - 3.5 * press)),
+                tint,
+                0.38,
+                tint,
+                (0.38 * trail + 0.86 * press) * leds,
+            );
+            let on = if hit { 0.29 } else { 0.018 };
+            let lamp = [3.5, 0.19 + 1.85 * trail, 0.08 + 0.68 * trail];
+            m.led.button(out, Xf::t(dm(x, 66., 0.)), [0.12, 0.02, 0.02], 0.3, lamp, (on + trail) * leds);
         }
         let sw = -(b.rem_euclid(32.) * PI / 32.).cos() * drift;
         let (look, offset) = match (b / 32.).floor().rem_euclid(5.) as usize {
-            1 => (dm(250. + 120. * sw, 50., 0.), [-1.6, 0.5, -1.7]),
-            2 => (dm(120., 200., 0.), [0.9 + 0.4 * sw, 1.3, -1.6]),
-            3 => (dm(50., 150., 0.), [1. + 0.3 * sw, 1.4, -1.5]),
-            4 => (dm(330., 160., 0.), [0.6 * sw, 3., -1.4]),
-            _ => (dm(250., 150., 0.), [sw * 1.2, 3.4, -5.2]),
+            1 => (dm(272. + 32. * sw, 64., 0.), [-0.72, 1.34, -2.63]),
+            2 => (dm(265., 100., 0.), [0.34 * sw, 2.56, -1.48]),
+            3 => (dm(222. + 36. * sw, 81., 0.), [0.86, 1.82, -2.47]),
+            4 => (dm(270., 120., 0.), [0.45 * sw, 3.1, -1.04]),
+            _ => (dm(250., 129., 0.), [sw * 0.57, 3.16, -2.68]),
         };
         self.booth.camera(out, look, offset, 1.15);
     }

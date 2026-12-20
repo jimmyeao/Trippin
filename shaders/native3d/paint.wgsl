@@ -39,6 +39,10 @@ fn weight(q: vec2f, r: f32) -> f32 { return exp(-dot(q, q)/max(1e-6, r*r)); }
         let spot = f.g[4+j];
         v += f.g[9+j].xy*weight((uv-spot.xy)*aspect, spot.z);
     }
+    // Ease outward flow before it can draw a flat stripe against a wall.
+    // Leave the return current and the curls in the middle alone.
+    let outward = max(0.0, v.y * sign(uv.y - 0.5));
+    v.y -= sign(uv.y - 0.5) * outward * (1.0 - exp(-24.0 * f.g[0].x * smoothstep(0.33, 0.48, abs(uv.y - 0.5))));
     textureStore(dst, id.xy, vec4f(v, 0.0, 0.0));
 }
 @compute @workgroup_size(8, 8) fn deposit(@builtin(global_invocation_id) id: vec3u) {

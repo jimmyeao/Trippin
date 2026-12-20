@@ -13,7 +13,7 @@
 use std::f32::consts::PI;
 
 use super::lit::{self, Lit, Look, h, mix3, pulse, scale3, wrap};
-use super::mesh::{self, MeshData, V3, add, mul, norm};
+use super::mesh::{self, MeshData, V3, mul, norm};
 use super::rx::{Rx, follow};
 use super::show::{Frame, Pal, Show};
 use super::xf::{I3, Xf, angle_axis, euler, m3_apply};

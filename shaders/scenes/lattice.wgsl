@@ -1,11 +1,11 @@
 // @heavy — infinite cube lattice flythrough: the camera rides the corridors
 // of a repeating lattice of glowing cube frames, turning 90 degrees on every
 // bar line (left, right, up or down) into the crossing corridor (direction).
-// Bass feeds the frame glow, onsets flash whole cells at once.
+// The spectrum and kick extend luminous strips along the fixed frames.
 
-const PATH_D: f32 = 11.2;  // a bar's travel: seven cells
+const PATH_D: f32 = 4.8;  // a bar's travel: three cells
 const PATH_START: vec3<f32> = vec3<f32>(0.8, 0.8, 0.8); // a corridor crossing
-const TURN_W: f32 = 0.25;  // beats either side of the bar line to round a corner
+const TURN_W: f32 = 0.92;  // beats either side of the bar line to round a corner
 const HEAD_A: vec3<f32> = vec3<f32>(1.0, 0.0, 0.0);
 const HEAD_B: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
 
@@ -67,8 +67,8 @@ struct Cam {
 };
 
 fn flight() -> Cam {
-    let n = u32(max(floor((u.beat - u.bar_phase * 4.0) / 4.0 + 0.5), 0.0)) % 1024u;
-    let fb = u.bar_phase * 4.0;
+    let n = u32(floor(rx_beat() * 0.25)) % 1024u;
+    let fb = rx_beat() % 4.0;
     let v = PATH_D / 4.0;
     let w = TURN_W;
     let h = head(n);
@@ -109,14 +109,14 @@ fn map3(p: vec3<f32>) -> vec3<f32> {
     // visibly lurch. Bass lives in the glow instead.
     let s = 1.6;
     let id = floor(p / s + 0.5);
-    let h = hash21(id.xz + id.y * 3.0);
+    let h = hash21(vec2<f32>(id.x, id.z - 1536.0 * floor(id.z / 1536.0)) + id.y * 3.0);
     let c = p - id * s;
     // Cube frame as 12 edge struts: distance to the nearest edge line of a
     // cube of half-size k (the old box-minus-box left the faces solid, so
     // cells read as flat colour tiles).
     // IQ's box-frame SDF: a cube of half-size k made of struts of radius r.
     let k = 0.42;
-    // Shape: struts thicken with bass presence.
+    // All displacement is in the runs of light.
     let r = 0.047; // rigid struts: the lattice is a structure
     let pp = abs(c) - vec3<f32>(k);
     let qq = abs(pp + vec3<f32>(r)) - vec3<f32>(r);
@@ -138,9 +138,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let cam = flight();
     let right = cross(cam.up, cam.fwd);
     let z = u.flow;
-    let ro = cam.pos + (right * sin(z * 0.37) + cam.up * sin(z * 0.29)) * 0.1;
+    let ro = cam.pos + (right * sin(z * 0.37) + cam.up * sin(z * 0.29)) * 0.035;
     // A gentle roll that swings one way, then the other, on the phrase.
-    let rl = rot(0.12 * sin(TAU * u.flow / 32.0)) * vec2<f32>(p.x * 0.8, -p.y * 0.7);
+    let rl = rot(0.05 * sin(TAU * u.flow / 32.0)) * vec2<f32>(p.x * 0.8, -p.y * 0.7);
     var rd = normalize(right * rl.x + cam.up * rl.y + cam.fwd);
 
     var t = 0.0;
@@ -152,7 +152,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         pos = ro + rd * t;
         let m = map(pos);
         // Neon: struts glow through the haze as the ray passes near them.
-        glow += palette(m.y * 1.3 + u.hue) * exp(-m.x * 30.0) * 0.012;
+        glow += palette(m.y * 1.3 + u.hue) * exp(-m.x * 32.0 - t * 0.24) * 0.006 * smoothstep(0.45, 1.35, t);
         if m.x < 0.002 * (1.0 + t) { hit = m.y; found = true; break; }
         t += m.x * 0.8;
         if t > 30.0 { break; }
@@ -164,15 +164,19 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let e = 0.003;
         let kk = vec2<f32>(1.0, -1.0);
         let n = normalize(kk.xyy * map(pos + kk.xyy * e).x + kk.yyx * map(pos + kk.yyx * e).x + kk.yxy * map(pos + kk.yxy * e).x + kk.xxx * map(pos + kk.xxx * e).x);
-        let fade = exp(-t * 0.13);
+        let fade = exp(-t * 0.22) * smoothstep(0.45, 1.35, t);
         // Each cell's band lights its struts (no beat flashes: a flight).
-        let lvl = 0.4 + 1.4 * spec(hit);
+        let local = abs(fract(pos / 1.6 + 0.5) - 0.5) * 1.6;
+        let along = min(local.x, min(local.y, local.z));
+        let reach = 0.03 + 0.23 * spec_eased(hit) + 0.12 * rx_kick();
+        let strip = 1.0 - smoothstep(reach, reach + 0.025, along);
+        let lvl = 0.13 + 1.45 * strip;
         let fres = pow(1.0 - max(dot(n, -rd), 0.0), 2.0);
         let c = palette(hit * 1.3 + u.hue);
-        col = mix(col, c * (0.25 + 0.75 * fres) * lvl * drive + vec3<f32>(1.0) * pow(fres, 6.0) * 0.3, fade);
+        col = mix(col, c * (0.48 + 0.52 * fres) * lvl * drive + vec3<f32>(1.0) * pow(fres, 6.0) * 0.3, fade);
     }
     col += glow * drive;
     // Distance fog toward the vanishing point.
-    col += palette(0.7 + u.hue) * (1.0 - exp(-t * 0.06)) * 0.05;
+    col += palette(0.7 + u.hue) * (1.0 - exp(-t * 0.06)) * 0.019;
     return vec4<f32>(col, 1.0);
 }

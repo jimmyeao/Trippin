@@ -615,6 +615,32 @@ fn booth_shots_clear_the_controls_and_leave_the_printed_panels_fixed() {
 }
 
 #[test]
+fn mixer_hits_move_the_meters_without_moving_the_shot() {
+    let pal = Pal(vec![[1.0; 3]; 8]);
+    for name in ["cdj", "decks"] {
+        let mut s = show::by_name(name).unwrap();
+        s.build();
+        let mut f = Frame::default();
+        let mut rx = Rx::default();
+        for beat in [8.0, 68.0] { // wide and channel close-up
+            rx.beat_s = beat;
+            s.cut_in();
+            let mut sample = |kick| {
+                rx.kick = kick;
+                f.begin();
+                s.frame(&rx, &pal, 1.0 / 60.0, &mut f);
+                let level = f.draws.iter().filter(|d| d.p[0] == 4.0).map(|d| d.p[1]).fold(0.0, f32::max);
+                (f.cam.pos, f.cam.look, level)
+            };
+            let rest = sample(0.0);
+            let hit = sample(1.0);
+            assert_eq!((rest.0, rest.1), (hit.0, hit.1));
+            assert!(hit.2 > rest.2 + 0.4, "{name} at {beat}");
+        }
+    }
+}
+
+#[test]
 fn groovebox_keys_follow_the_selected_pattern_across_beat_wrap() {
     let mut s = show::by_name("groovebox").unwrap();
     s.build();

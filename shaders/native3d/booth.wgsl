@@ -146,11 +146,15 @@ fn waveform(uv: vec2<f32>, pos: f32, looping: f32, playing: f32) -> vec3<f32> {
         let hat = exp(-fract(b*2.0+0.5)*9.0)*0.25;
         let nz = hash1(floor(b*48.0))*0.22;
         let audio = f.g[1];
-        let live = playing*exp(-abs(b-pos)*0.42);
+        let live = playing*exp(-abs(b-pos)*0.18);
         let shape = 0.22+0.55*k+hat+nz;
-        let amp = saturate(mix(shape,0.12+nz*0.6,quiet)+live*(0.25*audio.x+0.16*audio.y+hat*audio.z+0.24*audio.w-0.14))*step(0.0,b);
+        // Bass fills the body, transients pull out the lobes at the
+        // beat marks. Paused players retain a stationary overview.
+        let body = 0.26*audio.x+0.21*audio.y+hat*audio.z;
+        let lobes = exp(-fract(b)*2.6)*audio.w;
+        let amp = saturate(mix(shape,0.12+nz*0.6,quiet)+live*(body+0.59*lobes-0.11))*step(0.0,b);
         let y = abs(uv.y-0.62)/0.26;
-        let wc = mix(vec3<f32>(0.1,0.32,1.0),vec3<f32>(0.85,0.92,1.0),saturate(k*0.8+(amp-y)*0.5));
+        let wc = mix(vec3<f32>(0.04,0.35,1.45),vec3<f32>(0.69,1.26,1.75),saturate(k*0.8+(amp-y)*0.75));
         c += wc*step(y,amp)*select(0.75,1.0,uv.x>=0.5);
         let grid = (1.0-smoothstep(0.0,0.02,abs(fract(b+0.5)-0.5)))*step(0.775,y);
         let bar = step(abs(fract(b*0.25+0.5)-0.5),0.0625);
@@ -192,7 +196,10 @@ fn fs_main(i: V) -> @location(0) vec4<f32> {
         var c = vec3<f32>(0.15,1.0,0.25);
         if (seg>=9.0) { c = vec3<f32>(1.0,0.6,0.05); }
         if (seg>=13.0) { c = vec3<f32>(1.0,0.1,0.06); }
-        return hdr(c*mix(0.012,2.2*i.p.z,on));
+        let peak = step(0.5,i.p.w*15.0)*step(abs(seg-min(14.0,floor(i.p.w*15.0))),0.4);
+        let lens = 1.0-smoothstep(0.26,0.51,abs(i.uv.x-0.5));
+        let level = max(on,peak*0.88);
+        return hdr(c*(0.012+level*(1.45+2.65*lens)*i.p.z));
     }
     if (mode==5) { return hdr(ink(5,i.uv,dx,dy)*i.p.y+0.004); }
     if (mode==6) { return hdr(jog(q,i.p.z,saturate(i.p.w/1024.0))*i.p.y+0.002); }

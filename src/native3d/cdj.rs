@@ -325,11 +325,14 @@ impl Show for Cdj {
         let (look, offset) = match shot {
             1 | 7 => (at(165., 185., 20.), [-1.1 - 0.3 * sw, 1.1, -2.]),
             2 if pads => (at(130., 270., 2.), [0.4 * sw - 0.3, 1.3, -1.5]),
-            2 | 4 => (at(170., 345., 30.), [0.25 * sw, 1.35, -1.75]),
+            2 => (at(170., 345., 30.), [0.19 * sw, 1.23, -0.89]),
+            // The incoming player is still cued at zero here. Stay on
+            // the running waveform until we cut to the pitch slider.
+            4 => (cj(mc.playing, 170., 345., 30.), [-0.17 * sw, 1.17, -0.92]),
             3 | 8 => mixer_shot(shot == 8, sw),
             5 => (at(290., 150., 0.), [-0.6 - 0.2 * sw, 1.2, -1.6]),
             6 => (at(45., 70., 0.), [0.5 + 0.2 * sw, 1., -1.3]),
-            _ => ([0., 1., 0.3], [0.6 * sw, 3.3, -7.7 + 0.4 * u * drift]),
+            _ => ([0., 1.1, -0.27], [0.38 * sw, 5.94, -4.64 + 0.23 * u * drift]),
         };
         self.booth.camera(out, look, offset, 1.92);
     }

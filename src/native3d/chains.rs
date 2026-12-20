@@ -206,9 +206,12 @@ impl Show for Chains {
 
         let down = [0.0, -1.0, 0.0];
         for i in 0..N {
-            let tw = self.twist * if i % 2 == 0 { 1.0 } else { -0.7 } + i as f32 * 40.0;
+            // The pendulum carries the follow-through. Show the tension wave now,
+            // with both ends pinned and neighbouring chains bowing apart.
+            let bow = rx.kick * if i % 4 < 2 { 0.19 } else { -0.19 };
+            let tw = bow * 106.0 + self.twist * if i % 2 == 0 { 1.0 } else { -0.7 } + i as f32 * 40.0;
             let top = [self.x[i], TOP, 0.0];
-            let at = |s: f32, depth: f32| add(top, [self.sw[i] * bend(s), -depth, self.zw[i] * bend(s)]);
+            let at = |s: f32, depth: f32| add(top, [self.sw[i] * bend(s) + bow * (PI * s).sin(), -depth, self.zw[i] * bend(s)]);
             if is_wire(i) {
                 // Barbs along it, then the strand in 12 segments following the bend.
                 for k in 0..24 {

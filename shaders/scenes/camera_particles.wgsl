@@ -253,12 +253,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ink = mix(vec3<f32>(0.66, 0.84, 1.0), pc * pc + 0.08, clamp(u.roto5.x, 0.0, 1.0));
     let kick = rx_kick() * u.roto4.y;
     let warp = sin(uv.y * 14.0 - u.clock4.z * 0.26);
-    let dx = vec2<f32>((0.012 + kick * 0.15) * (0.87 + 0.22 * warp + seed * 0.23) / aspect(), 0.0);
+    let dx = vec2<f32>((0.012 + kick * 0.29) * (0.91 + 0.13 * warp + seed * 0.15) / aspect(), 0.0);
     let flank = max(body(uv + dx, 1.5), body(uv - dx, 1.5));
     let me = smoothstep(0.32, 0.67, body(uv, 0.0));
     let rim = me * (1.0 - smoothstep(0.45, 0.94, body(uv, 2.8)));
     let core = me * (0.19 + 0.97 * grain) + 0.9 * rim;
-    col += ink * (core + (1.0 - me) * flank * grain * (0.27 + 0.65 * u.roto4.x));
+    col += ink * (core + (1.0 - me) * flank * grain * (0.42 + 1.08 * u.roto4.x));
     col += vec3<f32>(0.002, 0.002, 0.005);
     return vec4<f32>(finite(col), 1.0);
 }

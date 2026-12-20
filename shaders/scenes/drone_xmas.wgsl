@@ -6,7 +6,7 @@
 // snowman, a snowflake, a bell, the DJ's name (or HAPPY HOLIDAYS), a
 // present, and Santa on his sleigh pulled by three reindeer (Rudolph in
 // front) galloping a stride a beat, trailing stardust. Each figure turns,
-// swings, gallops or pumps with the music (shape and motion), each change is a flight with every drone on its own arc, a hop
+// swings, gallops or pumps with the music (shape and motion), each change sweeps across the sky, a hop
 // runs along the words on the beat, and snow falls. Seasonal (config.rs).
 // Two-line title (gfx.rs).
 
@@ -48,20 +48,28 @@ fn h2(c: vec2<f32>, s: u32) -> f32 {
     return f32(pcg(u32(ci.x) * 7919u ^ pcg(u32(ci.y) * 104729u + s * 31337u)) & 0xFFFFu) / 65535.0;
 }
 
-// Colours ride in pos.w as 8-bit rgb (exact in an f32's 24-bit mantissa).
+// sim.wgsl respawns anything above 1e6, including packed colour.
+// A power-of-two scale keeps all 24 bits and leaves the velocity intact.
 fn pack_rgb(c: vec3<f32>) -> f32 {
     let q = floor(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + 0.5);
-    return q.x * 65536.0 + q.y * 256.0 + q.z;
+    return (q.x * 65536.0 + q.y * 256.0 + q.z) / 32.0;
 }
 
 fn unpack_rgb(w: f32) -> vec3<f32> {
-    let v = u32(max(w, 0.0));
+    let v = u32(max(w, 0.0) * 32.0);
     return vec3<f32>(f32((v >> 16u) & 255u), f32((v >> 8u) & 255u), f32(v & 255u)) / 255.0;
 }
 
 // The bar count (0..1023; the beat count wraps at 4096), on the downbeat.
 fn bar_now() -> u32 {
-    return u32(max(floor((u.beat - u.bar_phase * 4.0) / 4.0 + 0.5), 0.0)) % 1024u;
+    return u32(floor(rx_beat() * 0.25)) % 1024u;
+}
+
+// A travelling crest, continuous through the wrap of the beat clock.
+fn flight_wave(r: f32, width: f32) -> f32 {
+    let ph = fract(rx_beat());
+    let x = (r - ph * 1.35) / width;
+    return exp(-x * x) * smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(0.68, 1.0, ph)) * rx_bass();
 }
 
 // A drone's place in a formation, its colour and whether it's lit.
@@ -143,8 +151,8 @@ fn text_form(i: u32, l: u32, maxw: f32, maxh: f32) -> Form {
     let wpx = li.share * 2048.0;
     let s = min(maxw / wpx, maxh / li.hpx);
     var p = vec3<f32>((hit.x - 0.5) * wpx * s, (0.5 - hit.y) * li.hpx * s, 0.0);
-    p *= 1.0 + 0.08 * kick_swell();
-    let hop = beat_ring(hit.x, 0.14);
+    p *= 1.0 + 0.08 * rx_kick();
+    let hop = flight_wave(hit.x, 0.14);
     p.y += 0.3 * hop;
     p.z -= 1.0 * hop;
     p.z += 0.35 * sin(hit.x * 7.0 - u.flow * 1.2) * (0.25 + 0.75 * u.calm);
@@ -162,7 +170,7 @@ fn abs_form(k: u32, i: u32) -> Form {
     let r0 = sim_rand(i, 12u);
     let r1 = sim_rand(i, 13u);
     let r2 = sim_rand(i, 14u);
-    let ks = kick_swell();
+    let ks = rx_kick();
     let cl = u.clock4.x;
     var p = vec3<f32>(0.0);
     var t = 0.0;
@@ -188,7 +196,7 @@ fn abs_form(k: u32, i: u32) -> Form {
                 yy = (floor(q * 30.0) + 0.5) / 30.0;
             }
             let y = (yy - 0.5) * 4.6;
-            let ang = yy * TAU * 2.4 + cl * 0.18 + y * 0.6 * u.lvl4.y;
+            let ang = yy * TAU * 2.4 + cl * 0.18 + y * 0.6 * rx_mids();
             let rad = 1.15 * (1.0 + 0.25 * ks);
             if strand < 2u {
                 let c = ring(ang + f32(strand) * PI, rad);
@@ -205,7 +213,7 @@ fn abs_form(k: u32, i: u32) -> Form {
             let arm = f32(i % 3u);
             let tt = sqrt(r0);
             let ang = arm * TAU / 3.0 + tt * 4.2 + cl * 0.12 + (r1 - 0.5) * 0.35;
-            let rad = tt * 2.7 * (1.0 + 0.3 * beat_ring(tt, 0.25)) + 0.05;
+            let rad = tt * 2.7 * (1.0 + 0.3 * flight_wave(tt, 0.25)) + 0.05;
             p = vec3<f32>(cos(ang) * rad, (r2 - 0.5) * 0.2 * (1.0 - tt), sin(ang) * rad);
             let wt = rot(-1.0) * p.yz;
             p = vec3<f32>(p.x, wt.x, wt.y);
@@ -218,7 +226,7 @@ fn abs_form(k: u32, i: u32) -> Form {
             let gz = f32((i / 100u) % 80u) / 79.0;
             let x = (gx - 0.5) * 7.5;
             let z = (gz - 0.5) * 3.2;
-            let h = 1.6 * spec(0.03 + 0.55 * gx) * (1.0 - 0.4 * abs(gz - 0.5) * 2.0) + 0.35 * sin(x * 1.1 - cl * 0.6 + z * 1.3);
+            let h = 1.6 * spec_eased(0.03 + 0.55 * gx) * (1.0 - 0.4 * abs(gz - 0.5) * 2.0) + 0.35 * sin(x * 1.1 - cl * 0.6 + z * 1.3);
             p = vec3<f32>(x, h - 0.6, z);
             let wt = rot(-0.5) * p.yz;
             p = vec3<f32>(p.x, wt.x, wt.y);
@@ -255,7 +263,7 @@ fn abs_form(k: u32, i: u32) -> Form {
             let yy = 1.0 - 2.0 * (f32(ray) + 0.5) / 40.0;
             let c = ring(f32(ray) * 2.39996, sqrt(max(0.0, 1.0 - yy * yy)));
             let dir = vec3<f32>(c.x, yy, c.y);
-            let len = 2.4 * (0.55 + 0.35 * ks) * (1.0 + 0.4 * beat_ring(r0, 0.3));
+            let len = 2.4 * (0.55 + 0.35 * ks) * (1.0 + 0.4 * flight_wave(r0, 0.3));
             p = dir * (0.15 + r0 * len);
             let w = rot(cl * 0.08) * p.xz;
             p = vec3<f32>(w.x, p.y, w.y);
@@ -294,30 +302,37 @@ fn abs_form(k: u32, i: u32) -> Form {
 
 // ---- The show: a formation per slot, flown between ------------------------
 
-// From formation a to b over a couple of beats after the bar line, each
-// drone setting off a little after the last and swinging out on its own
-// arc, so the change reads as a flight, not a morph.
-fn fly(i: u32, a: Form, b: Form, into: f32) -> Form {
-    let d = sim_rand(i, 6u) * 0.8;
-    let e = ease((into - d) / 1.8);
-    let rd = vec3<f32>(sim_rand(i, 9u), sim_rand(i, 10u), sim_rand(i, 11u)) - 0.5;
+// Peel one edge at a time, then land in destination order. Sorting
+// the two ends independently also works for the title texture, where
+// consecutive particle indices have no spatial relationship.
+fn fly(a: Form, b: Form, into: f32) -> Form {
+    let depart = 0.39 * smoothstep(-3.0, 3.0, a.p.x);
+    let arrive = 0.61 + 0.39 * smoothstep(-3.0, 3.0, b.p.x);
+    let e = ease((into - depart) / (arrive - depart));
+    let span = sin(PI * e);
     var o: Form;
-    o.p = mix(a.p, b.p, e) + sin(PI * e) * (rd * 2.4 + vec3<f32>(0.0, 0.4, -1.4));
+    o.p = mix(a.p, b.p, e);
+    // Route the crossing points through one narrow rising wave.
+    let lane = vec3<f32>(o.p.x, CENTRE.y + 0.52 + 0.35 * sin(o.p.x * 1.45 - into * PI), -0.6);
+    o.p = mix(o.p, lane, 0.94 * span);
     o.col = mix(a.col, b.col, e);
-    o.lit = mix(a.lit, b.lit, e);
+    o.lit = mix(a.lit, b.lit, e) * (1.0 - 0.70 * span);
     return o;
 }
 
 fn home(i: u32) -> Form {
     let bar = bar_now();
-    let pbar = (bar + 1023u) % 1024u;
     let cur = slot(bar);
-    let prv = slot(pbar);
-    let b = slot_form(cur, i);
-    if cur == prv {
-        return b;
+    let prv = slot((bar + 1023u) % 1024u);
+    let into = rx_beat() % 4.0;
+    var f = slot_form(cur, i);
+    if cur != prv && into < 1.0 {
+        f = fly(slot_form(prv, i), f, into);
     }
-    return fly(i, slot_form(prv, i), b, u.bar_phase * 4.0);
+    // Move the formation forward as a unit without eating the margins
+    // on long names. Every point arrives on the same continuous clock.
+    f.p.z -= 0.85 * rx_kick();
+    return f;
 }
 
 fn sim_spawn(i: u32) -> Particle {
@@ -325,26 +340,13 @@ fn sim_spawn(i: u32) -> Particle {
     return Particle(vec4<f32>(f.p, pack_rgb(f.col)), vec4<f32>(0.0, 0.0, 0.0, f.lit));
 }
 
-// Drones are free on a spring to their place in the show: the spring is
-// their inertia, and the kick knocks the whole formation out a little.
 fn sim_step(i: u32, p: Particle, dt: f32) -> Particle {
-    let f = home(i);
-    var x = p.pos.xyz;
-    var v = p.vel.xyz;
-    let calm = u.calm;
-    let k = 60.0 * (1.0 - 0.35 * calm);
-    v += ((f.p - x) * k - v * (1.7 * sqrt(k))) * dt;
-    let r = f.p - CENTRE;
-    v += r / max(length(r), 0.4) * simc.onset.x * 0.9 * (1.0 - 0.85 * calm);
-    x += v * dt;
-    return Particle(vec4<f32>(x, pack_rgb(f.col)), vec4<f32>(v, f.lit));
-}
-
-// On each beat about one drone in eight flashes white and fades.
-fn sparkle(i: u32) -> f32 {
-    let b = u32(max(floor(u.beat), 0.0));
-    let h = f32(pcg(i * 9781u + b * 6271u) & 1023u) / 1023.0;
-    return select(0.0, exp(-5.0 * fract(u.beat)), h < 0.12) * (1.0 - 0.7 * u.calm);
+    // A second spring carried loose points into the hold. Sample the
+    // flight directly and keep just a short trace of the actual path.
+    var o = sim_spawn(i);
+    let d = o.pos.xyz - p.pos.xyz;
+    o.vel = vec4<f32>(d / max(max(dt, 0.001), length(d) / 2.5), o.vel.w);
+    return o;
 }
 
 @vertex
@@ -363,7 +365,7 @@ fn vs_particles(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     o.pos = s.pos;
     o.q = s.q;
     let c = unpack_rgb(pp.pos.w);
-    o.col = (c * DRONE_BRIGHT + vec3<f32>(0.5 * sparkle(ii))) * lit * s.dim;
+    o.col = c * DRONE_BRIGHT * lit * s.dim;
     return o;
 }
 
@@ -399,7 +401,7 @@ fn stars(p: vec2<f32>) -> f32 {
 // bass stirs it), darker with distance from the shore.
 fn water(p: vec2<f32>) -> vec3<f32> {
     let dy = p.y - HORIZON;
-    let wav = sin(p.y * 170.0 + u.time * 1.6 + sin(p.x * 3.0) * 2.0) * (0.002 + 0.025 * dy) * (1.0 + 0.8 * u.lvl4.x);
+    let wav = sin(p.y * 170.0 + u.time * 1.6 + sin(p.x * 3.0) * 2.0) * (0.002 + 0.025 * dy) * (1.0 + 0.8 * rx_bass());
     let m = vec2<f32>(p.x + wav, HORIZON - dy * 1.15);
     let refl = prev(uncentred(m)) * (0.55 - 0.35 * smoothstep(0.0, 0.6, dy));
     return vec3<f32>(0.003, 0.005, 0.012) + refl;
@@ -457,7 +459,7 @@ fn leg_dir(a: f32) -> vec2<f32> {
 // Where reindeer k is (its body's middle): in single file ahead of the
 // sleigh, bobbing with its own stride.
 fn deer_at(k: u32) -> vec2<f32> {
-    let ph = fract(fract(u.beat) + f32(k) * 0.17);
+    let ph = fract(rx_beat() + f32(k) * 0.5);
     return vec2<f32>(-0.4 + 1.7 * f32(k), 0.1 + 0.09 * abs(sin(PI * ph)));
 }
 
@@ -474,7 +476,7 @@ fn sleigh(i: u32, r: vec4<f32>) -> Form {
         let k = min(u32(r.y / 0.14), 2u);
         let sub = fract(r.y / 0.14);
         let o = deer_at(k);
-        let ph = fract(fract(u.beat) + f32(k) * 0.17);
+        let ph = fract(rx_beat() + f32(k) * 0.5);
         col = vec3<f32>(0.85, 0.52, 0.26);
         if sub < 0.4 {
             q = ell(o, vec2<f32>(0.5, 0.21), r.x, r.z);
@@ -611,7 +613,7 @@ fn yaw(p: vec3<f32>, a: f32) -> vec3<f32> {
 
 fn slot_form(s: u32, i: u32) -> Form {
     let r = vec4<f32>(sim_rand(i, 12u), sim_rand(i, 13u), sim_rand(i, 14u), sim_rand(i, 15u));
-    let ks = kick_swell();
+    let ks = rx_kick();
     let cl = u.clock4.x;
     var p = vec3<f32>(0.0);
     var col = WHITE;
@@ -622,13 +624,16 @@ fn slot_form(s: u32, i: u32) -> Form {
         }
         case 0u: {
             // A tree: a cone of drones hung with coloured bulbs, a gold star
-            // on top, turning; the kick shakes the bulbs bright.
+            // on top. A bass wave runs down the spiral garland.
             if r.y < 0.9 {
                 let h = 1.0 - sqrt(r.x);
                 let q = ring(r.z * TAU, 1.0 * (1.0 - h));
                 p = vec3<f32>(q.x, -1.3 + 2.6 * h, q.y);
                 col = GREEN;
-                if r.w < 0.18 {
+                if r.w < 0.26 {
+                    let crest = 0.5 + 0.5 * cos(TAU * (2.5 * h + rx_beat() * 0.5));
+                    let bulb = ring(TAU * (3.5 * h + 0.035 * r.z), (1.0 - h) * (1.1 + 0.27 * crest * rx_bass()));
+                    p = vec3<f32>(bulb.x, p.y, bulb.y);
                     let li = u32(r.w * 40.0) % 4u;
                     col = select(select(RED, GOLD, li == 1u), select(vec3<f32>(0.3, 0.5, 1.0), vec3<f32>(1.0, 0.3, 0.8), li == 3u), li >= 2u);
                 }
@@ -679,7 +684,7 @@ fn slot_form(s: u32, i: u32) -> Form {
                 p = select(vec3<f32>(0.0, 0.3 - 0.25 * (f32(k) - 2.0), 0.53), vec3<f32>(sgn(k == 0u) * 0.13, 0.95, 0.31), k < 2u) + (vec3<f32>(r.z, r.w, 0.5) - 0.5) * 0.06;
                 col = select(GOLD, vec3<f32>(0.3, 0.6, 1.0), k < 2u);
             }
-            p.y += 0.12 * kick_swell();
+            p.y += 0.12 * rx_kick();
             p = yaw(p, 0.4 * sin(TAU * u.flow / 32.0));
         }
         case 4u: {
@@ -695,7 +700,7 @@ fn slot_form(s: u32, i: u32) -> Form {
                 let l = select(0.7, 0.5, b >= 2u);
                 q = vec2<f32>(at, 0.0) + vec2<f32>(0.5, 0.866 * sgn((b % 2u) == 0u)) * r.x * l;
             }
-            q *= 1.0 + 0.3 * beat_ring(length(q) / 2.1, 0.3);
+            q *= 1.0 + 0.3 * flight_wave(length(q) / 2.1, 0.3);
             let w = rot(arm / 6.0 * TAU + cl * 0.06) * q;
             p = vec3<f32>(w.x, w.y, (r.w - 0.5) * 0.1);
             col = mix(WHITE, vec3<f32>(0.45, 0.75, 1.0), r.x);
@@ -712,7 +717,7 @@ fn slot_form(s: u32, i: u32) -> Form {
                 p = vec3<f32>(0.0, -1.45, 0.0) + sph(r.x, r.z) * 0.22;
                 col = vec3<f32>(1.0, 0.9, 0.6);
             }
-            let sw = 0.35 * sin(PI * u.flow) * (1.0 - 0.6 * u.calm);
+            let sw = 0.35 * sin(PI * rx_beat()) * (1.0 - 0.6 * u.calm);
             let q = rot(sw) * (p.xy - vec2<f32>(0.0, 1.6));
             p = vec3<f32>(q.x, q.y + 1.6, p.z);
         }
@@ -821,6 +826,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(vec3<f32>(0.05, 0.06, 0.085), vec3<f32>(0.025, 0.03, 0.05), smoothstep(gy, 1.0, p.y));
         col += vec3<f32>(0.6, 0.7, 1.0) * step(0.997, h2(floor(p * 300.0), 70u)) * 0.3;
     }
-    col += vec3<f32>(0.75, 0.8, 0.95) * snow(p) * 0.12;
+    col += vec3<f32>(0.75, 0.8, 0.95) * snow(p) * mix(0.012, 0.095, smoothstep(0.48, 0.92, length((p + vec2<f32>(0.0, 0.28)) * vec2<f32>(0.5, 1.0))));
     return vec4<f32>(finite(col), 1.0);
 }

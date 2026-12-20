@@ -714,10 +714,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - **Drone shows** (`drone_show`, `drone_title`, `drone_xmas`, generated
   by `tools/drone_scenes.py` so their shared code stays identical (edit
   there, not the .wgsl): formations, text,
-  flight, draw, water). 8,000 lit points on a spring (k 60) to a formation
-  per slot (`slot(bar)` -> `slot_form`); a change of slot is a *flight*
-  over ~2 beats (`fly`: per-drone delay and arc), not a morph. Colours ride
-  in `pos.w` as packed 8-bit rgb, lit in `vel.w` (spare drones park dark).
+  flight, draw, water). 8,000 points fly directly between formations on
+  `rx_beat()`. Order departures by source x and arrivals by destination x
+  over one beat. A second spring leaves dust in the hold. Colours ride in
+  `pos.w` as packed RGB divided by 32, lit in `vel.w` (spares park dark).
+  The scale is exact and important. `cs_sim` respawns a particle if **any**
+  component reaches 1e6, including packed metadata in the w channels.
   Text drones take the first of 14 fixed random tries that lands in a
   letter, so they need no stored state until the text changes. The water
   is last frame mirrored (`prev`), so the show reflects for free; keep the

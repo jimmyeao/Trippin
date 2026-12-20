@@ -647,6 +647,32 @@ mod tests {
     }
 
     #[test]
+    fn drone_transfer_survives_mid_flight_tracker_correction() {
+        // Both two- and four-bar shows start a transfer at beat 16.
+        // Check the earliest and latest paths as well as a centre point.
+        for correction in [-0.5, 0.5] {
+            let mut rx = Rx::default();
+            let mut previous = [0.0; 3];
+            for frame in 0..570 {
+                let mut f = feed(frame as f32 * DT, 0.0);
+                if frame >= 493 {
+                    f.beat += correction;
+                    f.bar_phase = repeat(f.beat, 4.0) * 0.25;
+                }
+                rx.tick_beat(&f, DT);
+                let into = rx.beat_s - 16.0;
+                for (j, (depart, arrive)) in [(0.0, 0.61), (0.39, 0.61), (0.39, 1.0)].into_iter().enumerate() {
+                    let t = ((into - depart) / (arrive - depart)).clamp(0.0, 1.0);
+                    let phase = t * t * (3.0 - 2.0 * t);
+                    assert!((0.0..0.4).contains(&(phase - previous[j])));
+                    previous[j] = phase;
+                }
+            }
+            assert_eq!(previous, [1.0; 3]);
+        }
+    }
+
+    #[test]
     fn beat_s_wraps_with_trippin() {
         let (mut rx, mut d, mut p) = (Rx::default(), Drops::default(), SpecPeak::default());
         let start = 4094.0 / 2.0; // seconds before the 4096-beat wrap

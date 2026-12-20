@@ -1,5 +1,5 @@
 // Fly down a corridor of neon polygon portals over a wet, reflective floor in
-// blue haze. One portal passes per beat. Shape (triangle / square / hexagon)
+// blue haze. A little under two portals per bar. Shape (triangle / square / hexagon)
 // and twist change with each cut via the seed.
 
 const SPACING: f32 = 3.0;
@@ -56,20 +56,21 @@ fn neon(ang: f32, k: f32) -> vec3<f32> {
     // long as the bass is heavy; the snare lights a short arc opposite.
     let a01 = fract((ang + k * 0.7) / TAU - u.flow * 0.125);
     let off = abs(a01 - 0.5) * 2.0;
-    let cov = 0.3 + 0.6 * rx_bass();
+    let cov = 0.19 + 0.39 * rx_bass() + 0.32 * rx_kick();
     let lit = smoothstep(cov, cov - 0.06, off);
     let opp = smoothstep(0.16, 0.08, 1.0 - off) * rx_snare();
     return mix(pink, cyan, m) * (0.3 + 0.9 * lit + 1.4 * opp);
 }
 
 // March `ro`,`rd` up to `tmax`, accumulating neon glow; returns glow.
-fn march_glow(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> vec3<f32> {
+fn march_glow(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32, travelled: f32) -> vec3<f32> {
     var t = 0.05;
     var glow = vec3<f32>(0.0);
     for (var i = 0; i < steps; i++) {
         let pos = ro + rd * t;
         let f = portal(pos);
-        let fog = exp(-t * 0.07);
+        let path = travelled + t;
+        let fog = exp(-path * 0.075) * smoothstep(0.86, 1.82, path) * (1.0 - smoothstep(19.0, 30.0, path));
         let pulse = 0.85 + 0.35 * u.intensity;
         glow += neon(f.ang, f.k) * (0.0016 / (0.0012 + f.d * f.d)) * fog * pulse * 0.05;
         if f.d < 0.002 {
@@ -88,17 +89,17 @@ fn march_glow(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> vec3<f32> 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    let travel = u.clock4.x * SPACING;
+    let travel = u.clock4.x * 0.4375 * SPACING;
     let ro = vec3<f32>(0.0, 0.05, travel);
     // Direction: a slow roll that swings one way, then the other.
-    let pr = rot(0.45 * sin(u.clock4.x * 0.02)) * vec2<f32>(p.x, -p.y);
+    let pr = rot(0.12 * sin(u.clock4.x * 0.02)) * vec2<f32>(p.x, -p.y);
     let rd = normalize(vec3<f32>(pr, 1.7));
 
     let haze = mix(vec3<f32>(0.005, 0.008, 0.03), vec3<f32>(0.04, 0.05, 0.15), exp(-abs(rd.y) * 5.0));
     var col = haze;
 
     let t_floor = select(1e9, (-R - 0.06 - ro.y) / rd.y, rd.y < 0.0);
-    col += march_glow(ro, rd, min(t_floor, 40.0), 90);
+    col += march_glow(ro, rd, min(t_floor, 30.0), 90, 0.0);
 
     if t_floor < 40.0 {
         // Wet floor: rippled mirror of the portals, fading with distance.
@@ -109,8 +110,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let n = normalize(vec3<f32>(rip.x * 0.025, 1.0, rip.y * 0.012));
         let rd2 = reflect(rd, n);
         let fres = 0.25 + 0.6 * pow(1.0 - max(-rd.y, 0.0), 3.0);
-        let refl = march_glow(hit, rd2, 30.0, 60);
-        col = mix(col, vec3<f32>(0.01, 0.012, 0.03), 0.6) + refl * fres * exp(-t_floor * 0.05);
+        let refl = march_glow(hit, rd2, 30.0, 60, t_floor);
+        // Fade only the ground contribution. Tinting the direct light
+        // below the horizon drew a line through every portal in a bank.
+        col += (refl * fres - haze * 0.65) * (1.0 - smoothstep(5.0, 29.0, t_floor));
     }
     col += prev(in.uv) * 0.12;
     return vec4<f32>(col, 1.0);

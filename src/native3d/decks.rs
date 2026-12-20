@@ -322,13 +322,17 @@ impl Show for Decks {
                 let look = lerp3(stylus, tt(deck, 375., 265., 30.), 0.35);
                 (look, sub(add(stylus, [-1.75 - 0.25 * sw, 0.55, -0.85 + 0.15 * sw]), look))
             }
-            2 | 5 => (centre, [0.6 + 0.3 * sw, 4., -1.9]),
+            2 | 5 => {
+                // Follow the signal from the record across to the live strip.
+                let look = lerp3(centre, [0., 1.1, 0.45], 0.47);
+                (look, [0.38 * sw, 4.05, -1.85])
+            }
             3 | 7 => mixer_shot(shot == 7, sw),
             6 => {
                 let rim = add(centre, mul(norm(sub(tt(deck, 26., 72., 0.), centre)), 1.66));
                 (add(rim, [0.2, 0., 0.15]), [0.25 + 0.15 * sw, 0.38, -1.30])
             }
-            _ => ([0., 1.1, 0.3], [0.7 * sw, 4.7, -10.5 + 0.5 * u * drift]),
+            _ => ([0., 1.1, -0.42], [0.43 * sw, 7.15, -5.55 + 0.28 * u * drift]),
         };
         self.booth.camera(out, look, offset, if shot == 6 { 1.62 } else { 1.92 });
     }
