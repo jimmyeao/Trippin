@@ -63,69 +63,84 @@ const CLEAR_ROWS: array<u32, 24> = array<u32, 24>(
 );
 // ---- END GENERATED ----
 
-// cos/sin of k*th for k = 0..8 by the Chebyshev recurrence (one sincos).
+// cos/sin of k*th for k = 0..8 by the Chebyshev recurrence (one sincos),
+// held in vectors and read with constant indices or selects. A per-pixel
+// array indexed by a run-time k spilled to memory on Apple GPUs: the scene
+// took 47.8 ms on the M2 Pro against 1.0 ms on the 5070 Ti (AGENTS §6).
 struct Harm {
-    c: array<f32, 9>,
-    s: array<f32, 9>,
+    c0: vec4<f32>, // cos k*th, k = 0..3
+    c1: vec4<f32>, // k = 4..7
+    s0: vec4<f32>,
+    s1: vec4<f32>,
+    c8: f32,
+    s8: f32,
 };
 
 fn harm(th: f32) -> Harm {
-    var h: Harm;
     let c1 = cos(th);
     let s1 = sin(th);
-    h.c[0] = 1.0;
-    h.s[0] = 0.0;
-    h.c[1] = c1;
-    h.s[1] = s1;
-    for (var k = 2; k < 9; k++) {
-        h.c[k] = h.c[k - 1] * c1 - h.s[k - 1] * s1;
-        h.s[k] = h.s[k - 1] * c1 + h.c[k - 1] * s1;
-    }
-    return h;
+    let c2 = c1 * c1 - s1 * s1;
+    let s2 = 2.0 * s1 * c1;
+    let c3 = c2 * c1 - s2 * s1;
+    let s3 = s2 * c1 + c2 * s1;
+    let c4 = c2 * c2 - s2 * s2;
+    let s4 = 2.0 * s2 * c2;
+    let c5 = c4 * c1 - s4 * s1;
+    let s5 = s4 * c1 + c4 * s1;
+    let c6 = c4 * c2 - s4 * s2;
+    let s6 = s4 * c2 + c4 * s2;
+    let c7 = c4 * c3 - s4 * s3;
+    let s7 = s4 * c3 + c4 * s3;
+    let c8 = c4 * c4 - s4 * s4;
+    let s8 = 2.0 * s4 * c4;
+    return Harm(vec4<f32>(1.0, c1, c2, c3), vec4<f32>(c4, c5, c6, c7),
+                vec4<f32>(0.0, s1, s2, s3), vec4<f32>(s4, s5, s6, s7), c8, s8);
 }
 
-// Track centreline and its derivative dC/dth.
+fn pick4(v: vec4<f32>, j: i32) -> f32 {
+    return select(select(v.w, v.z, j == 2), select(v.y, v.x, j == 0), j < 2);
+}
+
+// (cos k*th, sin k*th) for k = 0..8, no array.
+fn hk(h: Harm, k: i32) -> vec2<f32> {
+    let lo = k < 4;
+    let c = pick4(select(h.c1, h.c0, lo), k & 3);
+    let s = pick4(select(h.s1, h.s0, lo), k & 3);
+    return select(vec2<f32>(c, s), vec2<f32>(h.c8, h.s8), k == 8);
+}
+
+// One harmonic term (k, a, b): a cos k th + b sin k th, and its d/dth.
+fn ht(e: vec3<f32>, h: Harm) -> f32 {
+    let cs = hk(h, i32(e.x));
+    return e.y * cs.x + e.z * cs.y;
+}
+
+fn hd(e: vec3<f32>, h: Harm) -> f32 {
+    let cs = hk(h, i32(e.x));
+    return e.x * (-e.y * cs.y + e.z * cs.x);
+}
+
+// Track centreline and its derivative dC/dth. The terms are written out
+// with constant indices (TX 2, TY 4, TZ 3, BANK 8 entries): if
+// tools/coaster_track.py changes a table's length, change these to match.
 fn track(h: Harm) -> vec3<f32> {
-    var p = vec3<f32>(0.0, TY0, 0.0);
-    for (var i = 0; i < 2; i++) {
-        let k = i32(TX[i].x);
-        p.x += TX[i].y * h.c[k] + TX[i].z * h.s[k];
-    }
-    for (var i = 0; i < 4; i++) {
-        let k = i32(TY[i].x);
-        p.y += TY[i].y * h.c[k] + TY[i].z * h.s[k];
-    }
-    for (var i = 0; i < 3; i++) {
-        let k = i32(TZ[i].x);
-        p.z += TZ[i].y * h.c[k] + TZ[i].z * h.s[k];
-    }
-    return p;
+    return vec3<f32>(
+        ht(TX[0], h) + ht(TX[1], h),
+        TY0 + ht(TY[0], h) + ht(TY[1], h) + ht(TY[2], h) + ht(TY[3], h),
+        ht(TZ[0], h) + ht(TZ[1], h) + ht(TZ[2], h),
+    );
 }
 
 fn track_d(h: Harm) -> vec3<f32> {
-    var d = vec3<f32>(0.0);
-    for (var i = 0; i < 2; i++) {
-        let k = i32(TX[i].x);
-        d.x += TX[i].x * (-TX[i].y * h.s[k] + TX[i].z * h.c[k]);
-    }
-    for (var i = 0; i < 4; i++) {
-        let k = i32(TY[i].x);
-        d.y += TY[i].x * (-TY[i].y * h.s[k] + TY[i].z * h.c[k]);
-    }
-    for (var i = 0; i < 3; i++) {
-        let k = i32(TZ[i].x);
-        d.z += TZ[i].x * (-TZ[i].y * h.s[k] + TZ[i].z * h.c[k]);
-    }
-    return d;
+    return vec3<f32>(
+        hd(TX[0], h) + hd(TX[1], h),
+        hd(TY[0], h) + hd(TY[1], h) + hd(TY[2], h) + hd(TY[3], h),
+        hd(TZ[0], h) + hd(TZ[1], h) + hd(TZ[2], h),
+    );
 }
 
 fn bank(h: Harm) -> f32 {
-    var b = BANK0;
-    for (var i = 0; i < 8; i++) {
-        let k = i32(BANK[i].x);
-        b += BANK[i].y * h.c[k] + BANK[i].z * h.s[k];
-    }
-    return b * 0.56;
+    return (BANK0 + ht(BANK[0], h) + ht(BANK[1], h) + ht(BANK[2], h) + ht(BANK[3], h) + ht(BANK[4], h) + ht(BANK[5], h) + ht(BANK[6], h) + ht(BANK[7], h)) * 0.56;
 }
 
 // Lap fraction -> track parameter (physical timing), and d(th)/d(phi).
@@ -137,11 +152,12 @@ fn warp(phi: f32) -> vec2<f32> {
     for (var n = 0; n < 6; n++) {
         var p = th / TAU + WARP0;
         dp = 1.0 / TAU;
-        for (var i = 0; i < 8; i++) {
-            let k = WARP[i].x;
-            p += WARP[i].y * cos(k * th) + WARP[i].z * sin(k * th);
-            dp += k * (-WARP[i].y * sin(k * th) + WARP[i].z * cos(k * th));
-        }
+        // WARP's 8 terms, constant indices (see track()).
+        let h = harm(th);
+        p += ht(WARP[0], h) + ht(WARP[1], h) + ht(WARP[2], h) + ht(WARP[3], h)
+            + ht(WARP[4], h) + ht(WARP[5], h) + ht(WARP[6], h) + ht(WARP[7], h);
+        dp += hd(WARP[0], h) + hd(WARP[1], h) + hd(WARP[2], h) + hd(WARP[3], h)
+            + hd(WARP[4], h) + hd(WARP[5], h) + hd(WARP[6], h) + hd(WARP[7], h);
         // Wrap the error so phi near 0/1 converges the short way round.
         let e = fract(p - phi + 0.5) - 0.5;
         // Clamped step: plain Newton overshoots where the ride is slow
@@ -168,7 +184,34 @@ fn cleared(c: vec2<f32>) -> bool {
     if i < 0 || j < 0 || i >= CLEAR_GRID || j >= CLEAR_GRID {
         return false;
     }
-    return ((CLEAR_ROWS[j] >> u32(i)) & 1u) == 1u;
+    // Constant reads only (a run-time index into a const array is copied to
+    // memory per call on Metal, and this runs at every march step).
+    var r = 0u;
+    r = select(r, CLEAR_ROWS[0], j == 0);
+    r = select(r, CLEAR_ROWS[1], j == 1);
+    r = select(r, CLEAR_ROWS[2], j == 2);
+    r = select(r, CLEAR_ROWS[3], j == 3);
+    r = select(r, CLEAR_ROWS[4], j == 4);
+    r = select(r, CLEAR_ROWS[5], j == 5);
+    r = select(r, CLEAR_ROWS[6], j == 6);
+    r = select(r, CLEAR_ROWS[7], j == 7);
+    r = select(r, CLEAR_ROWS[8], j == 8);
+    r = select(r, CLEAR_ROWS[9], j == 9);
+    r = select(r, CLEAR_ROWS[10], j == 10);
+    r = select(r, CLEAR_ROWS[11], j == 11);
+    r = select(r, CLEAR_ROWS[12], j == 12);
+    r = select(r, CLEAR_ROWS[13], j == 13);
+    r = select(r, CLEAR_ROWS[14], j == 14);
+    r = select(r, CLEAR_ROWS[15], j == 15);
+    r = select(r, CLEAR_ROWS[16], j == 16);
+    r = select(r, CLEAR_ROWS[17], j == 17);
+    r = select(r, CLEAR_ROWS[18], j == 18);
+    r = select(r, CLEAR_ROWS[19], j == 19);
+    r = select(r, CLEAR_ROWS[20], j == 20);
+    r = select(r, CLEAR_ROWS[21], j == 21);
+    r = select(r, CLEAR_ROWS[22], j == 22);
+    r = select(r, CLEAR_ROWS[23], j == 23);
+    return ((r >> u32(i)) & 1u) == 1u;
 }
 
 // (centre x, centre z, half-size, height); height 0 = no tower.
