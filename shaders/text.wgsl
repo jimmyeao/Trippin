@@ -248,7 +248,9 @@ fn fs_neon(in: VsOut) -> @location(0) vec4<f32> {
     let rgb = clamp((light * (2.51 * light + 0.03)) / (light * (2.43 * light + 0.59) + 0.14),
                     vec3<f32>(0.0), vec3<f32>(1.0));
     let halo = max(glow.r, max(glow.g, glow.b));
-    let shade = 0.88 * (1.0 - exp(-2.55 * halo));
+    // Keep bright bars and trim behind the tubes. Only attenuate the
+    // destination, so the light profile over black stays unchanged.
+    let shade = 0.95 * (1.0 - exp(-3.65 * halo));
     let coverage = max(rgb.r, max(rgb.g, rgb.b));
     return vec4<f32>(rgb, mix(coverage, 1.0, shade)) * u.master;
 }

@@ -1295,7 +1295,7 @@ pub fn run(args: &[String]) -> Result<()> {
                     }
                 }
                 if let Some(layer) = &neon {
-                    layer.composite(&mut pass, present_bg, false);
+                    layer.composite(&mut pass, present_bg, (w, h), false);
                 }
             }
             queue.submit([enc.finish()]);

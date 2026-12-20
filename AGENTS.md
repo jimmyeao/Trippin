@@ -1567,7 +1567,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   active Neon cue on its own depth and bloom targets. Composite once in
   each present pass, outside scene feedback. Other styles and unsupported
   glyphs use SDF. `neon_wall_3d` owns its words and clears even the outgoing
-  tubes. No Unity link is required. Check both orientations with
+  tubes. No Unity link is required. When streaming, fit the narrower of
+  the window and stream aspects even on skipped capture frames, or the
+  lettering changes size at the capture rate. Check both orientations with
   `--snap-words "IN THIS|WHITE WAVE|OF SILENCE" --snap-words-pos 1`
   (−1 top, 0 middle, 1 bottom). See `docs/design/native-neon-text.md`.
 - **Whisper word starts run early after a pause** (`lyrics::refine_starts`,

@@ -4379,8 +4379,8 @@ fn hold_cap(
     added
 }
 
-/// The Unity show that spells timeline text on a neon sign (main.rs sends
-/// the text over the link and holds the overlay off while it's on air).
+/// The native scene that spells timeline text on its own sign. While it is
+/// on air main.rs holds both text overlays off.
 pub const NEON_SIGN: &str = "neon_wall_3d";
 /// Beats a sign block holds at least (the words write in).
 const SIGN_MIN: f64 = 8.0;

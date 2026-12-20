@@ -88,6 +88,7 @@ struct Letter {
     pos: V3,
     delay: f32,
     colour: f32,
+    emission: V3,
 }
 
 struct Sign {
@@ -131,6 +132,7 @@ impl Sign {
                         pos: [x, y, 0.],
                         delay: n as f32 * 0.035 + i as f32 * 0.12,
                         colour: i as f32 / gaps.max(1.),
+                        emission: [0.; 3],
                     });
                 }
                 x += ADV;
@@ -213,19 +215,32 @@ impl Show for Words {
                 self.leaving = None;
             }
         }
-        for sign in self.current.iter_mut().chain(&mut self.leaving) {
+        if let Some(sign) = &mut self.current {
             sign.age += dt;
-            let block = sign.transform(out.aspect, self.sway);
-            for (id, l) in sign.letters.iter().enumerate() {
+            for (id, l) in sign.letters.iter_mut().enumerate() {
+                let mut level = 2.6 + 1.2 * self.kick;
+                if !self.safe && sign.age - l.delay < 0.3 && lit::h(self.frame, id as i32 * 7 + 3) < 0.35 {
+                    level *= 0.12;
+                }
+                l.emission = lit::scale3(lit::mix3(a, b, l.colour), level);
+            }
+        }
+        // Release the strokes that were actually lit. Advancing the strike or
+        // resampling flicker on an interrupted lyric can relight it mid-fade.
+        for sign in self.current.iter().chain(&self.leaving) {
+            let mut block = sign.transform(out.aspect, self.sway);
+            if sign.fade < 1. {
+                // Separate overlapping tubes in the depth prepass. Scale about
+                // the camera so moving back a diameter leaves the image fixed.
+                let dz = 2. * RADIUS;
+                block = Xf::trs([0., 0., dz], super::xf::I3, [1. + dz / DIST; 3]).then(&block);
+            }
+            for l in &sign.letters {
                 let t = sign.age - l.delay;
                 if t <= 0. || out.draws.len() >= MAX_DRAWS {
                     continue;
                 }
-                let mut level = (2.6 + 1.2 * self.kick) * sign.fade;
-                if !self.safe && t < 0.3 && lit::h(self.frame, id as i32 * 7 + 3) < 0.35 {
-                    level *= 0.12;
-                }
-                let [r, g, b] = lit::scale3(lit::mix3(a, b, l.colour), level);
+                let [r, g, b] = lit::scale3(l.emission, sign.fade);
                 let mut pos = l.pos;
                 let x = 0.5 + pos[0] / sign.width;
                 pos[1] += HOP * self.kick * ((x * 0.8 - rx.beat_s.fract()) * TAU).sin().max(0.);
@@ -274,6 +289,20 @@ impl Target {
         });
         Self { size: (w, h), view, bloom, bg }
     }
+}
+
+// One strike and bloom for both presents. Fit the narrower aspect, at the
+// taller output's pixel density. Use the configured stream size even between
+// captures so a 30 Hz stream cannot change the window's layout every frame.
+pub fn shared_size((w, h): (u32, u32), stream: Option<(u32, u32)>) -> (u32, u32) {
+    let Some((sw, sh)) = stream else { return (w, h) };
+    let height = h.max(sh);
+    let width = (w * height / h).min(sw * height / sh).max(1);
+    (width, height)
+}
+
+fn viewport_width((w, h): (u32, u32), (tw, th): (u32, u32)) -> f32 {
+    (tw as f32 * h as f32 / th as f32).min(w as f32)
 }
 
 pub struct Layer {
@@ -373,20 +402,46 @@ impl Layer {
         target.bloom.encode(device, enc, &target.view);
     }
 
-    pub fn composite(&self, pass: &mut wgpu::RenderPass<'_>, frame: &wgpu::BindGroup, output: bool) {
+    pub fn composite(&self, pass: &mut wgpu::RenderPass<'_>, frame: &wgpu::BindGroup, size: (u32, u32), output: bool) {
         if !self.visible {
             return;
         }
+        let target = self.target.as_ref().unwrap();
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let width = viewport_width(size, target.size);
+        // Keep the vertical anchor and centre the unstretched sign. Restore
+        // the full viewport for any SDF text in the other timeline lane.
+        if width < w {
+            pass.set_viewport((w - width) * 0.5, 0., width, h, 0., 1.);
+        }
         pass.set_pipeline(if output { self.output.as_ref().unwrap_or(&self.pipe) } else { &self.pipe });
         pass.set_bind_group(0, frame, &[]);
-        pass.set_bind_group(1, &self.target.as_ref().unwrap().bg, &[]);
+        pass.set_bind_group(1, &target.bg, &[]);
         pass.draw(0..3, 0..1);
+        if width < w {
+            pass.set_viewport(0., 0., w, h, 0., 1.);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_and_stream_share_a_sign_without_stretching_or_cropping() {
+        let stream = (1920, 1080);
+        for window in [(540, 960), (1080, 1920), (2560, 1080), (1024, 768), (1280, 720)] {
+            assert_eq!(shared_size(window, None), window);
+            let target = shared_size(window, Some(stream));
+            assert_eq!(target.1, window.1.max(stream.1));
+            for size in [window, stream] {
+                let width = viewport_width(size, target);
+                assert!(width <= size.0 as f32);
+                assert!((width / size.1 as f32 - target.0 as f32 / target.1 as f32).abs() < 1e-6);
+            }
+        }
+    }
 
     #[test]
     fn only_complete_neon_cues_use_the_tubes() {
@@ -451,6 +506,57 @@ mod tests {
                         assert!(if pos == TextPos::Top { centre > 0.25 } else { centre < -0.25 });
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted_strike_only_fades_the_visible_strokes() {
+        let mut words = Words::default();
+        let mut f = Frame::default();
+        let rx = Rx::default();
+        let pal = Pal(vec![[1.; 3]; 8]);
+        words.set(Some(("SILENCE", TextPos::Center)));
+        words.frame(&rx, &pal, 0.05, &mut f);
+        let mut last: Vec<_> = f.draws.iter().map(|d| d.e).collect();
+        assert_eq!(last.len(), 2);
+        words.set(None);
+        words.kick = 1.;
+        for i in 1..8 {
+            f.begin();
+            words.frame = i;
+            words.frame(&rx, &pal, 0.05, &mut f);
+            assert_eq!(f.draws.len(), last.len());
+            for (draw, prev) in f.draws.iter().zip(&mut last) {
+                assert_eq!(draw.e[3], prev[3]);
+                assert!((0..3).all(|j| draw.e[j] < prev[j]));
+                *prev = draw.e;
+            }
+        }
+    }
+
+    #[test]
+    fn replacement_is_in_front_without_moving_the_old_sign_on_screen() {
+        let mut words = Words::default();
+        let meshes = words.build();
+        let mut f = Frame::default();
+        let rx = Rx::default();
+        let pal = Pal(vec![[1.; 3]; 8]);
+        words.set(Some(("O", TextPos::Bottom)));
+        words.frame(&rx, &pal, 0.05, &mut f);
+        let before = f.draws[0].xf;
+        words.set(Some(("I", TextPos::Bottom)));
+        words.sway = 0.;
+        f.begin();
+        words.frame(&rx, &pal, 0.05, &mut f);
+        let [new, old] = f.draws.as_slice() else { panic!("expected both signs") };
+        let far = meshes[new.mesh].verts.iter().map(|v| new.xf.point(v.pos)[2]).fold(f32::MIN, f32::max);
+        for v in &meshes[old.mesh].verts {
+            let a = before.point(v.pos);
+            let b = old.xf.point(v.pos);
+            assert!(b[2] > far);
+            for i in 0..2 {
+                assert!((a[i] / (DIST + a[2]) - b[i] / (DIST + b[2])).abs() < 1e-6);
             }
         }
     }

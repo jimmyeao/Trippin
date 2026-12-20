@@ -1,6 +1,28 @@
 # Native neon text
 
-**Round 2** — The app and headless renderer share a wgpu tube layer. Unity can stay off. The engine and its optional link are still available.
+**Round 3** — The app and headless renderer share a wgpu tube layer. Unity can stay off. The engine and its optional link are still available.
+
+## Round 3 review
+
+All three lines stayed inside the frame in all 30 supplied frames. The white centre and magenta, rose and amber halos held up on Void. Spectrum’s bars and the frames in Neon Hall still competed with the first line. The composite now absorbs more of the background just around the strokes. The same synthetic frame on Void was byte-identical before and after. I also checked the revised sign on Clouds and rerendered Spectrum, Neon Hall, Fluid, Pressure Lock, Club Lasers and Void with the supplied track and timing.
+
+Two handoff details differ from `NeonTextLayer.cs`. The engine continues the strike and flicker while fading. An interrupted native sign now holds its last stroke lengths and fades from each letter’s last colour and intensity. A kick cannot light more of the outgoing word. The outgoing tubes move one diameter behind the new glass, scaled about the camera so their screen positions stay fixed. This prevents intersecting letters from cutting through their replacements in the depth pass. Entrance timing and the 150/400 ms fades are unchanged.
+
+The window and stream now share one render at the narrower aspect and the taller pixel height. The wider display centres the sign at full viewport height. A portrait window can therefore make a long line smaller on the 16:9 stream. Its letters keep their proportions and the same vertical anchor. The stream’s configured size participates even on frames it skips.
+
+The automatic round 2 build and shader checks passed, with 370 tests passed and 3 ignored. Its benchmark used two lines. The paired timings below use the complete three-line lyric.
+
+### Round 3 verification
+
+Paired 480-frame runs on the RTX 5070 Ti at 1920×1080, synthetic groove and sunset palette, in ms/frame. All three differences are below the 0.3 ms overlay budget.
+
+| Scene | Without words | With words | Added |
+| --- | ---: | ---: | ---: |
+| `spectrum_3d` | 0.380 | 0.443 | 0.063 |
+| `fluid_3d` | 0.200 | 0.279 | 0.079 |
+| `void` | 0.059 | 0.175 | 0.116 |
+
+Inspected the final 1080p Spectrum render and 540×960 top placement on Laser Show and Void. Neon Wall showed just its own sign. The release build and shader validation passed locally with cached Whisper libraries. 366 tests passed including all seven neon tests, 3 were ignored and 7 socket tests were filtered out for the sandbox. The new tests check interrupted strikes, projected geometry and depth on replacement, and mixed window and stream sizes. Live timeline playback, stream capture and M2 timing still need hardware checks.
 
 ## Round 2 review
 
@@ -24,7 +46,7 @@ Club Lasers includes CPU clip decoding and uploads. Across three 360-frame pairs
 
 The automatic reactivity command omitted `--snap-words`, so its zero on Void measures the empty scene. With the lyric enabled on Void, a 12-second check on the same track at 320×180 measured motion 0.0017, beat ×1.97 and kick r 0.61 before the final end-cap polish. The kick mapping stayed unchanged.
 
-Local release build and shader validation passed with cached Whisper libraries. 363 tests passed including all four neon tests, 3 were ignored and 7 local socket tests were excluded due to sandbox restrictions. Full-suite confirmation is pending the automatic run. Live timeline playback, stream capture and M2 timing remain unverified.
+The round 2 local release build and shader validation passed with cached Whisper libraries. 363 tests passed including all four neon tests, 3 were ignored and 7 local socket tests were excluded due to sandbox restrictions.
 
 ## What to check
 

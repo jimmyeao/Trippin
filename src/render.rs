@@ -2684,8 +2684,10 @@ impl Renderer {
             o.burst[0] > 0.0 && o.layers[crate::overlay::L_LOGO].uvx[2] > 0.004
         });
 
+        let window_size = (self.config.width, self.config.height);
         if let Some(words) = &mut self.words {
-            words.encode(&self.device, &self.queue, &mut enc, (self.config.width, self.config.height),
+            let size = crate::native3d::neon_text::shared_size(window_size, self.out.as_ref().map(|o| (o.width, o.height)));
+            words.encode(&self.device, &self.queue, &mut enc, size,
                          &uu, &self.native_pal, self.safe, self.frame as u64);
         }
 
@@ -2742,7 +2744,7 @@ impl Renderer {
             }
             // Text rides on top of the finished frame — post FX can't distort it.
             if let Some(words) = &self.words {
-                words.composite(&mut pass, present_bg, false);
+                words.composite(&mut pass, present_bg, window_size, false);
             }
             if let (Some(_), Some(text), Some(text_bg)) =
                 (text, self.text.pipeline.as_ref(), self.text_bg.as_ref())
@@ -2798,7 +2800,7 @@ impl Renderer {
                     }
                 }
                 if let Some(words) = &self.words {
-                    words.composite(&mut pass, &o.bind_groups[out_src], true);
+                    words.composite(&mut pass, &o.bind_groups[out_src], (o.width, o.height), true);
                 }
                 if let (Some(_), Some(tp), Some(tbg)) =
                     (text, self.out_text.as_ref(), self.text_bg.as_ref())
