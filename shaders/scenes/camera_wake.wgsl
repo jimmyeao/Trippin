@@ -22,6 +22,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let p1 = palette(0.79-0.08*sweep);
     let ink = p0*p0;
     let glaze = p1*p1;
+    let live_uv = vec2f(1.0-in.uv.x,in.uv.y);
+    let live = textureSampleLevel(cam_tex,samp,live_uv,0.0);
+    let mask = smoothstep(0.16,0.62,live.a);
+    var subject = vec3f(0.0);
+    if mask > 0.0 {
+        let bevel = vec2f(0.004/aspect(),0.005);
+        let edge = max(0.0,mask-wake_mask(live_uv+bevel));
+        subject = untonemap(live.rgb)+(glaze+0.19)*edge*0.77;
+        // No backing texture or extra camera fetches under the live DJ.
+        if mask >= 1.0 { return vec4f(finite(subject),1.0); }
+    }
 
     // Raked light on the backing sheet keeps the print moving even
     // when the performer steps out of view. Quiet behind the face.
@@ -36,7 +47,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     // A repaired shirt can have steps in confidence inside the silhouette.
     // Polish only the transition to paper, so those steps don't catch light.
     let pivot = vec2f(0.0,1.0);
-    let bevel = vec2f(0.004/aspect(),0.005);
     for (var layer=3; layer>0; layer--) {
         let k = f32(layer);
         let scale = 1.0-0.035*k;
@@ -62,10 +72,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
         }
     }
     col *= 0.93+0.14*grain;
-    let uv = vec2f(1.0-in.uv.x,in.uv.y);
-    let live = textureSampleLevel(cam_tex,samp,uv,0.0);
-    let mask = smoothstep(0.16,0.62,live.a);
-    let edge = max(0.0,mask-wake_mask(uv+bevel));
-    let subject = untonemap(live.rgb)+(glaze+0.19)*edge*0.77;
     return vec4f(finite(mix(col,subject,mask)),1.0);
 }

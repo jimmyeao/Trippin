@@ -75,39 +75,68 @@ pub struct Mask {
 }
 
 impl Mask {
+    fn follow(&mut self, next: &Mask, wake: bool) {
+        if self.w != next.w || self.h != next.h || self.v.len() != next.v.len() {
+            self.clone_from(next);
+            return;
+        }
+        // A moving hand used to leave 40% coverage at its previous
+        // position. Wake Print repeated that ghost six times. Follow
+        // decisive changes quickly, retaining the damping on soft edges.
+        for (p, &v) in self.v.iter_mut().zip(&next.v) {
+            let delta = v - *p;
+            let rate = if wake {
+                0.6 + 0.31 * ((delta.abs() - 0.42) / 0.48).clamp(0., 1.)
+            } else {
+                0.6
+            };
+            *p += delta * rate;
+        }
+    }
+
     // A single piece of background mistaken for a hand turns into six
     // floating scraps in Wake Print. Keep separate people and anything
     // joined even diagonally to a substantial silhouette.
     fn remove_scraps(&mut self) {
         let (w, h) = (self.w, self.h);
         let threshold = w * h / 550;
-        let mut seen = vec![false; self.v.len()];
+        // Walk horizontal runs. A solid shirt needs one queue entry
+        // per row instead of a nine-neighbour search at every pixel.
+        let mut pending: Vec<bool> = self.v.iter().map(|&a| a >= 0.16).collect();
         let mut region = Vec::new();
         for seed in 0..self.v.len() {
-            if seen[seed] || self.v[seed] < 0.16 {
+            if !pending[seed] {
                 continue;
             }
             region.clear();
-            region.push(seed);
-            seen[seed] = true;
+            let mut area = 0;
+            let first = take_run(&mut pending, seed, w);
+            region.push(first);
             let mut cursor = 0;
             while cursor < region.len() {
-                let i = region[cursor];
+                let (start, end) = region[cursor];
                 cursor += 1;
-                let (x, y) = (i % w, i / w);
-                for row in y.saturating_sub(1)..(y + 2).min(h) {
-                    for col in x.saturating_sub(1)..(x + 2).min(w) {
-                        let j = row * w + col;
-                        if !seen[j] && self.v[j] >= 0.16 {
-                            seen[j] = true;
-                            region.push(j);
+                area += end - start;
+                let y = start / w;
+                let left = (start % w).saturating_sub(1);
+                let right = (end - y * w + 1).min(w);
+                for row in [y.wrapping_sub(1), y + 1] {
+                    if row >= h { continue; }
+                    let mut i = row * w + left;
+                    while i < row * w + right {
+                        if pending[i] {
+                            let run = take_run(&mut pending, i, w);
+                            region.push(run);
+                            i = run.1;
+                        } else {
+                            i += 1;
                         }
                     }
                 }
             }
-            if region.len() < threshold {
-                for &i in &region {
-                    self.v[i] = 0.;
+            if area < threshold {
+                for &(start, end) in &region {
+                    self.v[start..end].fill(0.);
                 }
             }
         }
@@ -181,6 +210,17 @@ impl Mask {
             }
         }
     }
+}
+
+// Consume the complete run containing i, including any overhang beyond
+// the run above or below it. End is exclusive and never wraps a row.
+fn take_run(pending: &mut [bool], i: usize, w: usize) -> (usize, usize) {
+    let row = i - i % w;
+    let (mut start, mut end) = (i, i + 1);
+    while start > row && pending[start - 1] { start -= 1; }
+    while end < row + w && pending[end] { end += 1; }
+    pending[start..end].fill(false);
+    (start, end)
 }
 
 pub struct Segmenter {
@@ -333,22 +373,12 @@ impl Segmenter {
     /// flickering, while a move still shows within a few frames.
     pub fn run(&mut self, rgb: &[u8]) -> Result<Mask> {
         let m = self.run_raw(rgb)?;
-        Ok(self.smooth(&m).clone())
+        self.prev.follow(&m, false);
+        Ok(self.prev.clone())
     }
 
     pub fn reset_history(&mut self) {
         self.prev.v.clear();
-    }
-
-    fn smooth(&mut self, m: &Mask) -> &Mask {
-        if self.prev.v.len() == m.v.len() {
-            for (p, &v) in self.prev.v.iter_mut().zip(&m.v) {
-                *p += (v - *p) * 0.6;
-            }
-        } else {
-            self.prev.clone_from(m);
-        }
-        &self.prev
     }
 
     /// Cut the person out of an RGBA image in place (blocking): the mask
@@ -366,8 +396,8 @@ impl Segmenter {
             }
             *cached = Some(raw);
         }
-        let m = self.smooth(cached.as_ref().unwrap());
-        mask_into_alpha(m, rgba, iw, ih);
+        self.prev.follow(cached.as_ref().unwrap(), wake);
+        mask_into_alpha(&self.prev, rgba, iw, ih);
         Ok(())
     }
 }
@@ -456,12 +486,13 @@ fn worker(
             return;
         }
         if let Ok(mut raw) = seg.run_raw(&rgb) {
-            if crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed) {
+            let wake = crate::camera::WANT_WAKE.load(std::sync::atomic::Ordering::Relaxed);
+            if wake {
                 raw.bridge_shirt(&rgb);
                 raw.remove_scraps();
             }
-            let m = seg.smooth(&raw);
-            if mtx.send(m.clone()).is_err() {
+            seg.prev.follow(&raw, wake);
+            if mtx.send(seg.prev.clone()).is_err() {
                 return;
             }
         }
@@ -614,6 +645,35 @@ pub fn downscale_rgb(rgba: &[u8], iw: usize, ih: usize, w: usize, h: usize) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_releases_old_hand_positions_without_changing_other_cutouts() {
+        let mut normal = Mask { w: 3, h: 1, v: vec![1., 0., 0.4] };
+        let mut wake = normal.clone();
+        let next = Mask { w: 3, h: 1, v: vec![0., 1., 0.5] };
+        normal.follow(&next, false);
+        wake.follow(&next, true);
+        assert!(wake.v[0] < 0.16 && wake.v[1] > 0.9);
+        assert_eq!(wake.v[2], normal.v[2]);
+        assert!((normal.v[0] - 0.4).abs() < 1e-6);
+        wake.v.clear();
+        wake.follow(&next, true);
+        assert_eq!(wake.v, next.v);
+    }
+
+    #[test]
+    fn wake_runs_keep_branches_linked_by_a_wider_row() {
+        let mut m = Mask { w: 100, h: 100, v: vec![0.; 10000] };
+        m.v[100] = 1.;
+        m.v[119] = 1.;
+        m.v[201..219].fill(0.7);
+        m.v[300] = 1.;
+        m.v[9998..].fill(1.);
+        m.remove_scraps();
+        assert_eq!(m.v[100] + m.v[119] + m.v[300], 3.);
+        assert_eq!(m.v[201], 0.7);
+        assert_eq!(m.v[9999], 0.);
+    }
 
     #[test]
     fn cutout_reuses_one_frame_and_keeps_the_latest_mask_while_busy() {

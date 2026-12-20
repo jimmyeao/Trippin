@@ -44,11 +44,13 @@ fn fs_main(i: V) -> @location(0) vec4f {
     let gold = vec3f(1.0,0.63,0.31);
     let scan = gleam(0.61*(p.x-8.3*f.g[0].y+0.64*p.z));
     if i.controls.x > 1.5 {
-        let d = max(abs(p.x)-9.91,abs(p.z)-4.9);
-        let pool = exp(-1.26*max(d,0.0));
+        let d = length(max(abs(p.xz)-vec2f(9.91,4.9),vec2f(0.0)));
+        let pool = exp(-1.26*d);
         return vec4f(ACES_MATCH*(vec3f(0.005,0.007,0.017)+steel*pool*(0.075+0.12*scan)),1.0);
     }
-    let edge = gleam(8.0*(ray.y-0.18))+0.45*gleam(14.0*(ray.x+0.6));
+    // A narrow reflection on the bevel was often smaller than one
+    // pixel. Use a larger, dimmer softbox to keep the glint continuous.
+    let edge = 0.74*gleam(5.0*(ray.y-0.18))+0.28*gleam(7.5*(ray.x+0.6));
     if i.controls.x > 0.5 {
         let rail = gleam(31.0*(p.y+0.255));
         let base = steel*(0.026+0.31*edge+0.042*scan)+gold*rail*(0.26+scan);
@@ -58,11 +60,11 @@ fn fs_main(i: V) -> @location(0) vec4f {
     let relief = i.controls.z;
     let wave = i.controls.w;
     let depth = i.controls.y-p.y;
-    let rim = gleam(36.0*(depth-0.083));
+    let rim = gleam(23.0*(depth-0.083));
     // Light drops away steeply between the shoulders. The caps share
     // one broad travelling reflection, so the terrain reads at phone size.
     var col = steel*(0.041+0.43*edge+0.073*scan);
-    col += dye*(0.16+0.39*wave+1.71*rim);
+    col += dye*(0.16+0.39*wave+1.13*rim);
     col *= (0.14+0.86*exp(-1.6*max(0.0,depth)))*smoothstep(0.0,0.24,p.y);
     if n.y > 0.98 {
         let radial = length(i.local.xz);
@@ -70,7 +72,7 @@ fn fs_main(i: V) -> @location(0) vec4f {
         col = dye*(0.34+0.74*relief+0.31*wave+0.21*i.dye.w)
             + steel*(0.029+0.24*scan)+gold*sheen*(0.27+0.73*scan);
     } else if n.y > 0.45 {
-        col += (gold+0.36*dye)*(0.13+0.74*edge+0.23*scan);
+        col += (gold+0.36*dye)*(0.12+0.56*edge+0.19*scan);
     }
     return vec4f(ACES_MATCH*col,1.0);
 }

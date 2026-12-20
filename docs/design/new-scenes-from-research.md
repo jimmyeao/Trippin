@@ -1,36 +1,60 @@
 # New scenes from the live visual research
 
+## Overnight summary
+
+**25 new scenes** are in the catalogue, including eight native 3D shows. The existing Laser Tunnel also got a new camera path. All 26 cleared the kick threshold on the test track.
+
+### What to watch first
+
+1. **Pressure Lock** on a drop, at phone size. The iris opens on the kick and you can still pick out individual notes moving inside it. This is my first pick for a stream.
+2. **Faultline** through a build. It had the strongest kick response (0.78). Watch the shape of the waveform between the two fracture edges as the track changes.
+3. **Pin Atlas** on a big system. The relief makes the bass travel across the table, and the camera leaves you enough room to follow it from corner to corner.
+4. **Sleeve Notes** with your own logo in OBS. The sleeve holds the artwork steady while the record moves. I’d pair it with **Night Press** for track changes.
+5. **Koi Current** into **Water Ballet** for a mobile set. The fins still articulate during a quiet passage, then the fountain crossings give the chorus a much larger scale.
+
+### Results and open checks
+
+Round 8 passed the build, shader validation and 358 tests, with three ignored. The table uses that run, before the final polish below. The 24 new scenes without camera input took **0.16–0.27 ms** per 1080p frame on the 5070 Ti. Kick correlation ranged from **0.35 to 0.78** across the full sheet. It measures how closely motion followed the kick on one trance track. The sunset previews sample 9, 20 and 31 seconds.
+
+**Wake Print is the one timing exception.** The offline clip took 28.92 ms per frame, including 27.86 ms of synchronous camera preparation. Upload and rendering together took 1.06 ms. Live segmentation runs on a worker. Check for mask lag on fast hands and dark clothing with a real webcam. The full offline path still exceeds the 1.3 ms target.
+
+The final changes to Wake Print, Pin Atlas and Breakwater await the next build, tests, renders and timings. Check pin sparkle in motion and the distant water under the lighthouse beam. Live OBS, alternative palettes and M2 performance remain unverified.
+
+**Returning scene · Laser Tunnel** (`laser_tunnel_3d`, fixed, 0.32 ms, kick r 0.35). The view stays head-on with slow drift and roll. The smoky outline morphs every four bars, bass opens it and a kick sends a bulge down the shell.
+
+### All 25 new scenes
+
 The [competitor review](competitor-research.md) suggests an audience test. Can a DJ tell what the kick moved from a phone preview, and is there something else worth watching up close for the next 32 bars? Rank favours instant readability, a distinct place in the current catalogue and usefulness with no extra setup. These are original compositions. The references identify an interaction or rendering technique.
 
-Times are planning estimates in milliseconds per 1080p frame on a 5070 Ti. Built means implemented and awaiting the overnight evidence. Fixed means revised after viewing it.
+Times are milliseconds per 1080p frame, with the original estimate in parentheses. **Built** means the first version stood up to review. **Fixed** means revised after seeing the renders. The status records edits, with the outstanding checks listed above.
 
-| Rank | Title and id | Pitch | Path | ms | Status |
-|---|---|---|---|---|---|
-| 1 | Pressure Lock · `pressure_lock` | A mechanical iris bites open to reveal a spinning spectrum turbine. | 2D WGSL | 0.25–0.55 | built |
-| 2 | Faultline · `faultline` | A live waveform splits a slab of obsidian and exposes its luminous cross section. | 2D WGSL | 0.30–0.65 | built |
-| 3 | Surface Tension · `surface_tension` | Two pools of interference colour meet, pull apart and swallow smaller lenses. | 2D WGSL | 0.30–0.75 | built |
-| 4 | Fold Theatre · `fold_theatre_3d` | A light show travels across the creases of a giant paper stage. | native 3D | 0.45–0.90 | built |
-| 5 | Wake Print · `camera_wake` | A live performer leaves trails like a stack of cut enamel portraits. | 2D WGSL | 0.25–0.60 | fixed |
-| 6 | Night Press · `night_press` | Two rollers emboss the track title into a foil strip. | 2D WGSL | 0.25–0.50 | fixed |
-| 7 | Pearl Diver · `pearl_diver_3d` | A great nacre shell opens over a field of swaying fans. | native 3D | 0.60–1.10 | fixed |
-| 8 | Reed Engine · `reed_engine_3d` | Long brass reeds pluck and bend above a pool of light. | native 3D | 0.50–0.90 | fixed |
-| 9 | Weather Map · `weather_map` | A satellite view turns a chorus into the eye of a storm. | 2D WGSL | 0.45–0.95 | fixed |
-| 10 | Silk Screen · `silk_screen` | Three passes of a printing press register a new poster every phrase. | 2D WGSL | 0.25–0.55 | fixed |
-| 11 | Switchyard · `switchyard_3d` | Light races through the points of a miniature night railway. | native 3D | 0.45–0.95 | built |
-| 12 | After Hours · `after_hours` | Blinds cast the city and the music across an empty room. | 2D WGSL | 0.30–0.65 | fixed |
-| 13 | Harbour Lights · `harbour_lights` | The DJ’s sign stands between two fans of light on a dark waterfront. | 2D WGSL | 0.30–0.65 | built |
-| 14 | Atlas Moth · `atlas_moth_3d` | A giant moth opens four stained-glass wings to the kick. | native 3D | 0.30–0.65 | built |
-| 15 | Crown Tide · `crown_tide_3d` | A splash hangs in midair with a different note on every tip. | native 3D | 0.40–0.90 | fixed |
-| 16 | Sonic Loom · `sonic_loom` | Coloured satin bands weave a moving spectrum into a dark cloth. | 2D WGSL | 0.25–0.55 | built |
-| 17 | Water Ballet · `water_ballet` | Concert fountains exchange volleys of light across a city lake. | 2D WGSL | 0.40–0.95 | fixed |
-| 18 | Koi Current · `koi_current` | Two long-finned koi chase each other through moonlit water. | 2D WGSL | 0.25–0.65 | built |
-| 19 | Glass Keys · `glass_keys` | A spectrum plays three octaves of smoked crystal piano keys. | 2D WGSL | 0.25–0.55 | fixed |
-| 20 | Sleeve Notes · `sleeve_notes` | A black vinyl record slides out of a sleeve bearing the DJ’s logo. | 2D WGSL | 0.20–0.45 | fixed |
-| 21 | Arc Furnace · `arc_furnace` | The waveform becomes a braid of electricity between copper electrodes. | 2D WGSL | 0.35–0.80 | fixed |
-| 22 | Hot Shop · `hot_shop_3d` | A spinning gather of hot glass twists into two fluted bulbs. | native 3D | 0.30–0.75 | built |
-| 23 | Pin Atlas · `pin_atlas_3d` | A table of hexagonal pins lifts a relief map of the music. | native 3D | 0.35–0.80 | built |
-| 24 | Breakwater · `breakwater` | A lighthouse sweeps across a moonlit sea as the kick lifts the surf. | 2D WGSL | 0.30–0.75 | built |
-| 25 | Velvet Bloom · `velvet_bloom` | Seven tiers of velvet petals open around a golden centre. | 2D WGSL | 0.35–0.85 | built |
+| Rank | Title and id | What moves with the music | Path | Kick r | ms (estimate) | Status |
+|---|---|---|---|---:|---|---|
+| 1 | Pressure Lock · `pressure_lock` | Kick opens a metal iris around a spinning turbine whose vane lengths follow the spectrum. | 2D WGSL | 0.67 | 0.20 (0.25–0.55) | built |
+| 2 | Faultline · `faultline` | The waveform splits obsidian, kick opens the gap and the spectrum cuts the glowing ledges. | 2D WGSL | 0.78 | 0.25 (0.30–0.65) | built |
+| 3 | Surface Tension · `surface_tension` | Kick swells two oil pools into contact as mids shear the interference colours. | 2D WGSL | 0.57 | 0.21 (0.30–0.75) | built |
+| 4 | Fold Theatre · `fold_theatre_3d` | Kick widens a light chase across fixed pleats and the spectrum sets its height. | native 3D | 0.62 | 0.27 (0.45–0.90) | built |
+| 5 | Wake Print · `camera_wake` | Kick fans out three pairs of enamel portraits behind the live DJ and snare tilts them. | 2D WGSL | 0.38 | 28.92 (0.25–0.60) | fixed |
+| 6 | Night Press · `night_press` | Kick deepens the foil impression around the track title and the spectrum serrates its margins. | 2D WGSL | 0.58 | 0.22 (0.25–0.50) | fixed |
+| 7 | Pearl Diver · `pearl_diver_3d` | Kick opens a shell around a pearl as the spectrum bends the sea fans behind it. | native 3D | 0.51 | 0.27 (0.60–1.10) | fixed |
+| 8 | Reed Engine · `reed_engine_3d` | Kick bends a brass comb, each tip following a different band as a plectrum sweeps past. | native 3D | 0.60 | 0.23 (0.50–0.90) | fixed |
+| 9 | Weather Map · `weather_map` | Kick opens a cyclone’s eye and the waveform scallops its inner cloud wall. | 2D WGSL | 0.55 | 0.25 (0.45–0.95) | fixed |
+| 10 | Silk Screen · `silk_screen` | Kick separates three ink stencils whose contours follow the spectrum and morph every four bars. | 2D WGSL | 0.61 | 0.23 (0.25–0.55) | fixed |
+| 11 | Switchyard · `switchyard_3d` | Kick forks the tails of light trains on fixed rails and the spectrum changes their length. | native 3D | 0.52 | 0.19 (0.45–0.95) | built |
+| 12 | After Hours · `after_hours` | Kick ripples the projected blind shadows around a room and mids widen the stripes of light. | 2D WGSL | 0.67 | 0.26 (0.30–0.65) | fixed |
+| 13 | Harbour Lights · `harbour_lights` | Kick stretches the waterfront lights flanking the DJ logo as the spectrum fills each arc. | 2D WGSL | 0.61 | 0.22 (0.30–0.65) | built |
+| 14 | Atlas Moth · `atlas_moth_3d` | Kick spreads the moth’s stained-glass wings and the spectrum fills the cells between veins. | native 3D | 0.51 | 0.16 (0.30–0.65) | built |
+| 15 | Crown Tide · `crown_tide_3d` | Kick lifts a liquid crown and separates the droplets as the spectrum raises individual tips. | native 3D | 0.62 | 0.27 (0.40–0.90) | fixed |
+| 16 | Sonic Loom · `sonic_loom` | Kick lifts a ridge in woven satin and bass gathers the threads beneath it. | 2D WGSL | 0.66 | 0.17 (0.25–0.55) | built |
+| 17 | Water Ballet · `water_ballet` | Kick throws crossing jets higher and wider over a lake while the spectrum shapes a curtain of spray. | 2D WGSL | 0.61 | 0.22 (0.40–0.95) | fixed |
+| 18 | Koi Current · `koi_current` | Kick fans the koi’s fins and widens their orbit as bass deepens each tail stroke. | 2D WGSL | 0.64 | 0.21 (0.25–0.65) | built |
+| 19 | Glass Keys · `glass_keys` | The spectrum depresses glass keys, kick strikes the low register and snare moves the black keys. | 2D WGSL | 0.35 | 0.23 (0.25–0.55) | fixed |
+| 20 | Sleeve Notes · `sleeve_notes` | Kick slides vinyl out of a branded sleeve as the spectrum shapes its foil sunburst. | 2D WGSL | 0.57 | 0.16 (0.20–0.45) | fixed |
+| 21 | Arc Furnace · `arc_furnace` | The waveform bends five electric arcs and kick spreads them between copper terminals. | 2D WGSL | 0.68 | 0.21 (0.35–0.80) | fixed |
+| 22 | Hot Shop · `hot_shop_3d` | Kick pinches the waist of spinning glass and the spectrum raises twelve flutes. | native 3D | 0.62 | 0.26 (0.30–0.75) | built |
+| 23 | Pin Atlas · `pin_atlas_3d` | Kick sends a ridge across 943 hexagonal pins while the spectrum lifts a mountain range. | native 3D | 0.68 | 0.24 (0.35–0.80) | fixed |
+| 24 | Breakwater · `breakwater` | Kick broadens the lighthouse beam and lifts the surf as the spectrum reshapes the crests. | 2D WGSL | 0.61 | 0.18 (0.30–0.75) | fixed |
+| 25 | Velvet Bloom · `velvet_bloom` | Kick opens the outer petals, mids open the inner tiers and the spectrum curls each edge. | 2D WGSL | 0.60 | 0.22 (0.35–0.85) | built |
 
 ## Direction and score
 
@@ -54,7 +78,7 @@ Three fixed fans of folded ivory panels surround a deep centre opening. Each pan
 
 ### 5 · Wake Print
 
-Use Trippin's existing person matte. Keep the live face sharp and stack three offset reliefs behind it with bevelled colour edges. Kick pushes the reliefs apart, snare tilts their registration and the energy clock swings the offset direction. Attenuate the older colour layers in calm sections. Resolume users' interest in performer echoes motivates this. Rank discounts the need for a camera.
+Use Trippin's existing person matte. Keep the live face sharp and stack three pairs of offset reliefs behind it with bevelled colour edges. Kick pushes the reliefs apart, snare tilts their registration and the energy clock swings the offset direction. Attenuate the older colour layers in calm sections. Resolume users' interest in performer echoes motivates this. Rank discounts the need for a camera.
 
 ### 6 · Night Press
 
@@ -86,7 +110,7 @@ A fixed late-night interior seen through blind shadows. Only reflections, airbor
 
 ### 13 · Harbour Lights
 
-Keep a square of the stage for the DJ’s artwork, with its own colours and aspect intact. Use the Logo Trip image setting and its fallbacks. The spectrum fills paired banks of curved lights, kick stretches the lit lengths and opens ripples in the reflection. Mid and high clocks carry a chase along the glass and move wind across the water. Serato’s branding and HeavyM’s mapped stage lights inspired the combination. It ranks last because it earns its place most readily with a personal logo.
+Keep a square of the stage for the DJ’s artwork, with its own colours and aspect intact. Use the Logo Trip image setting and its fallbacks. The spectrum fills paired banks of curved lights, kick stretches the lit lengths and opens ripples in the reflection. Mid and high clocks carry a chase along the glass and move wind across the water. Serato’s branding and HeavyM’s mapped stage lights inspired the combination. Try it with a personal logo to judge how well the lights frame the artwork.
 
 ### 14 · Atlas Moth
 
@@ -195,3 +219,11 @@ Reviewed all 23 rows. Kick correlations ranged from 0.35 to 0.78. Rounded the sh
 Wake Print spent 27.71 of 28.74 ms on synchronous preparation. Upload and rendering took 1.03 ms. Removed redundant mask copies and gave the live worker one reusable capture buffer. It skips the copy while the slot is busy. Full-resolution model inference remains the main offline cost. Recheck the inclusive timing separately from the render cost.
 
 Extended the ranking and built Pin Atlas (0.73 energy), Breakwater (0.36) and Velvet Bloom (0.43). Added tests for camera buffer reuse, pin clearance and 16:9 framing. Check the relief at the nearest corners, the beam against the horizon and the petal edges through a full opening. Render, cost and kick measurements are pending.
+
+## Overnight round 9
+
+Reviewed all 26 rows. Every kick correlation cleared 0.25. Built no new scenes. Marked Breakwater and Pin Atlas fixed and kept Wake Print marked fixed. The other 23 held up across the three frames, including Velvet Bloom’s outer petals.
+
+Blended Breakwater’s hard horizon into the haze and broke up the uniform foam. Softened small glints on Pin Atlas’s pin shoulders. Wake Print now follows decisive hand movements faster, cleans up connected mask regions a row at a time and skips shading hidden copies. Added tests for mask response and diagonal connections.
+
+Recheck those three in motion and time Wake Print’s camera preparation separately. The last full offline measurement was 28.92 ms including 27.86 ms of preparation. The new edits still need the automatic run.
