@@ -16,7 +16,8 @@ const H: f32 = 0.85;
 const ADV: f32 = neon_font::WIDTH * H + 0.20;
 const SPACE: f32 = 0.45;
 const GAP: f32 = 1.35;
-const RADIUS: f32 = 0.03;
+// Include the soft glass rim around the bright 0.03-radius stroke.
+const RADIUS: f32 = 0.036;
 const DIST: f32 = 12.;
 const FOV: f32 = 30.;
 const TILT: f32 = 1.2;
@@ -56,17 +57,29 @@ pub fn accepts(spec: &text::TextSpec) -> bool {
 }
 
 fn glyph(c: char) -> MeshData {
-    let parts = neon_font::strokes(c)
-        .iter()
-        .map(|stroke| {
-            let pts: Vec<V3> = stroke.iter().map(|p| [p[0] * H, p[1] * H, 0.]).collect();
-            if pts.len() == 2 {
-                mesh::lit_tube(&pts, RADIUS, 1, 10)
-            } else {
-                mesh::lit_tube(&mesh::fillet(&pts, 0.05, 3), RADIUS, 64, 10)
+    let mut parts = Vec::new();
+    for stroke in neon_font::strokes(c) {
+        let pts: Vec<V3> = stroke.iter().map(|p| [p[0] * H, p[1] * H, 0.]).collect();
+        parts.push(if pts.len() == 2 {
+            mesh::lit_tube(&pts, RADIUS, 1, 12)
+        } else {
+            mesh::lit_tube(&mesh::fillet(&pts, 0.05, 3), RADIUS, 64, 12)
+        });
+        // Round the exposed glass and seal the join on O, Q and 0. Keep
+        // the far tip dark until the strike travels to that end of the tube.
+        let end = pts[pts.len() - 1];
+        for (tip, along) in [(pts[0], 0.), (end, 0.985)] {
+            if along > 0. && mesh::len(mesh::sub(end, pts[0])) < 1e-5 {
+                continue;
             }
-        })
-        .collect();
+            let mut cap = mesh::sphere(RADIUS, 12, 8);
+            for v in &mut cap.verts {
+                v.pos = mesh::add(v.pos, tip);
+                v.uv[1] = along;
+            }
+            parts.push(cap);
+        }
+    }
     MeshData::combine(parts)
 }
 
@@ -220,7 +233,8 @@ impl Show for Words {
                     mesh: l.mesh,
                     xf: block.then(&Xf::t(pos)),
                     add: false,
-                    p: [lit::NEON, 0., 0., 0.],
+                    // Ask mode 4 for a separate core mask in the target's alpha.
+                    p: [lit::NEON, 0., 0., 1.],
                     e: [r, g, b, (t * 4.).min(1.)],
                 });
             }
@@ -347,6 +361,10 @@ impl Layer {
         s.safe = safe;
         s.frame = frame as i32;
         s.kick = follow(s.kick, u.kick.clamp(0., 1.), 18., 4., u.dt.clamp(0., 0.05));
+        // At small preview sizes a moving tube can be just one pixel wide.
+        // Four samples per output pixel, resolved by the composite sampler.
+        let (w, h) = size;
+        let size = if w.max(h) <= 960 && w.min(h) <= 540 { (2 * w, 2 * h) } else { size };
         if self.target.as_ref().is_none_or(|t| t.size != size) {
             self.target = Some(Target::new(device, &self.layout, size));
         }
@@ -380,6 +398,20 @@ mod tests {
         assert!(!can_spell("   "));
         assert!(!can_spell("ÉTÉ"));
         assert!(!can_spell(&"A".repeat(MAX_DRAWS + 1)));
+    }
+
+    #[test]
+    fn full_lyric_keeps_every_letter_across_three_palette_lines() {
+        let lyric = "THERE GOES MY MIND, THERE GOES MY ARMOR AND MY HEART";
+        let sign = Sign::new(lyric, TextPos::Bottom);
+        let lines: Vec<_> = sign.letters.chunk_by(|a, b| a.colour == b.colour).collect();
+        assert_eq!(lines.len(), 3);
+        for (i, line) in lines.iter().enumerate() {
+            assert_eq!(line[0].colour, i as f32 * 0.5);
+            assert_eq!(line[0].delay, i as f32 * 0.12);
+        }
+        let spelled: String = sign.letters.iter().map(|l| alphabet()[l.mesh]).collect();
+        assert_eq!(spelled, lyric.replace(' ', ""));
     }
 
     #[test]

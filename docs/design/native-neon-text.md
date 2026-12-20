@@ -1,6 +1,30 @@
 # Native neon text
 
-**Round 1** — The app and headless renderer share a wgpu tube layer. Unity can stay off. The engine and its optional link are still available.
+**Round 2** — The app and headless renderer share a wgpu tube layer. Unity can stay off. The engine and its optional link are still available.
+
+## Round 2 review
+
+The original three-line block fit all ten scenes. Spectrum’s vertical bars and highlights in Fluid and Club Lasers sometimes merged with the white strokes. The revised composite dims the background smoothly where the letters glow. It leaves the rest of the picture alone. Check `spectrum_3d` and `fluid_3d` at 9 seconds, `video_club_lasers` at 20 seconds and `void` for the isolated sign.
+
+The tubes now have rounded ends, including a cap over the join in O, Q and 0. The private pass opts into a mode 4 variant with `p.w = 1`. RGB carries coloured gas into bloom and inverted alpha carries the white centre from the curved surface into `fs_neon`. The width of the white centre stays stable on kicks. Keep the private target’s clear alpha at one. Other lit scenes keep their existing mode 4 shading. At 960×540 or smaller in either orientation, the layer renders at twice the dimensions and resolves four samples per pixel. Full HD stays at native resolution.
+
+Rendered the ten review scenes again at 9, 20 and 31 seconds with the same track, sunset palette and bottom lyric. Also inspected the strike and full lyric at 540×960, and tube joins at 1920×1080. A new regression test checks all letters, line delays and palette positions for the review lyric.
+
+### Round 2 measurements
+
+Three paired 720-frame runs at 1920×1080 on the RTX 5070 Ti, synthetic groove, with and without the full three-line review lyric. The table shows the median and range of the paired differences in ms/frame. Timing starts after warm-up. An earlier Spectrum pair taken while another track job was running spiked to +0.403 ms, so these repeats ran in isolation.
+
+| Scene | Median added | Range |
+| --- | ---: | ---: |
+| `void` | 0.086 | 0.080–0.108 |
+| `fluid_3d` | 0.080 | 0.075–0.083 |
+| `spectrum_3d` | 0.065 | 0.056–0.074 |
+
+Club Lasers includes CPU clip decoding and uploads. Across three 360-frame pairs it took 6.98–7.24 ms without words and 7.21–7.81 ms with them. The differences ranged from −0.029 to +0.656 ms. This timing is too variable to isolate the layer’s GPU cost.
+
+The automatic reactivity command omitted `--snap-words`, so its zero on Void measures the empty scene. With the lyric enabled on Void, a 12-second check on the same track at 320×180 measured motion 0.0017, beat ×1.97 and kick r 0.61 before the final end-cap polish. The kick mapping stayed unchanged.
+
+Local release build and shader validation passed with cached Whisper libraries. 363 tests passed including all four neon tests, 3 were ignored and 7 local socket tests were excluded due to sandbox restrictions. Full-suite confirmation is pending the automatic run. Live timeline playback, stream capture and M2 timing remain unverified.
 
 ## What to check
 
@@ -21,7 +45,7 @@ Use -1 for top, 0 for middle (default) and 1 for bottom. A pipe forces a line br
 - A 30° camera frames caps at about 12% of frame height. Scale also respects 86% width and 62% block height. Edge anchors move inward only as far as necessary to preserve a 5.5% vertical margin around the glass. The calculation reserves room for descenders, perspective, tilt, bob and kick motion. Recomputing from aspect keeps the block in frame on resize.
 - Line colours interpolate between palette positions 0.15 and 0.60. Strokes fill in 250 ms, staggered 35 ms per letter and 120 ms per line. Photosensitive mode suppresses strike flicker. Eased kicks raise emission and lift letters in a travelling wave. Tilt and bob take 32 and 16 beats. One outgoing sign fades over 150 ms on replacement or 400 ms on release.
 
-## Verification
+## Round 1 verification
 
 The layout test projects tube vertices at full kick over 32 sway phases for both edges at 16:9 and 9:16. It checks horizontal fit, vertical margins and that the block stays on the requested side. Other tests cover style selection, unsupported glyphs, repositioning and release timing.
 
@@ -35,4 +59,4 @@ Paired 480-frame runs at 1920×1080 on an RTX 5070 Ti (Vulkan), synthetic groove
 | `fluid_3d` | 0.202 | 0.274 | 0.072 |
 | `warehouse_haze` | 0.734 | 0.803 | 0.069 |
 
-Local release build and shader validation passed using cached Whisper libraries. All three new tests passed. Of the full suite, 362 passed, 3 were ignored and 7 socket tests failed under sandbox restrictions (remote, DDP and OSC). An unrestricted test run, live timeline and output capture checks, and M2 timing remain unverified.
+The automatic round 1 check passed the build, shader validation and 369 tests with 3 ignored.

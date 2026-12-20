@@ -9,7 +9,7 @@
 //  0 dark panel (matte, faint grain)       1 brushed steel (streaks along uv.x)
 //  2 chrome                                3 polished black (a mirror-dark floor)
 //  4 neon tube: e glows where uv.y <= e.w (the lit share of its length),
-//    white-hot in the core when bright
+//    p.w = 1 for isolated words with a separate white core in inverted alpha
 //  5 glass bulb: a glowing filament core in e, glass glints from the rest
 //  6 rubber cable (dark satin)             7 wet concrete (glossy patches)
 //  8 grey concrete (matte, mottled)        9 light wall: e, softly graded
@@ -392,6 +392,13 @@ fn fs_main(i: VOut) -> @location(0) vec4<f32> {
         let lv = max(max(em.r, em.g), em.b);
         var gas = em.rgb * lit * (0.55 + 0.45 * core);
         gas += lv * em.rgb / max(lv, 1e-3) * lit * core * core * lv * 0.08;
+        if (d.p.w > 0.5) {
+            // Only the coloured gas feeds bloom. Drive the white centre from
+            // the curved surface, so it stays narrow at peak kick and keeps
+            // the same profile across palette stops. Clear alpha is one.
+            let white = lit * smoothstep(0.0, 2.1, lv) * smoothstep(0.30, 0.94, core);
+            return vec4<f32>(gas * ACES_MATCH * smoothstep(0.0, 0.58, core), 1.0 - white);
+        }
         let glass = lights(p, n, v, vec3<f32>(0.0), vec3<f32>(0.04), 0.08) * 0.3 + em.rgb * 0.01;
         col = gas + glass * (1.0 - lit * 0.7);
     } else if (mode == 9) {

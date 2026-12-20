@@ -238,17 +238,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return over(out, vec4<f32>(0.0, 0.0, 0.0, v));
 }
 
-// Separate bindings for this entry point: HDR glass and its own bloom.
-// Keep a little contrast directly around the lettering on bright scenes.
+// Private HDR glass and bloom. Keep the hue around the white centre even
+// on bright footage by absorbing the scene locally under the halo.
 @fragment
 fn fs_neon(in: VsOut) -> @location(0) vec4<f32> {
-    let tube = textureSampleLevel(mask0, samp, in.uv, 0.0).rgb;
+    let tube = textureSampleLevel(mask0, samp, in.uv, 0.0);
     let glow = textureSampleLevel(mask1, samp, in.uv, 0.0).rgb;
-    let peak = max(tube.r, max(tube.g, tube.b));
-    let light = tube + 0.32 * glow + vec3<f32>(1.7 * smoothstep(0.95, 1.85, peak));
+    let light = tube.rgb + 0.245 * glow + vec3<f32>(1.7 * (1.0 - tube.a));
     let rgb = clamp((light * (2.51 * light + 0.03)) / (light * (2.43 * light + 0.59) + 0.14),
                     vec3<f32>(0.0), vec3<f32>(1.0));
-    // Attenuate the scene under the soft halo as well as the glass.
+    let halo = max(glow.r, max(glow.g, glow.b));
+    let shade = 0.88 * (1.0 - exp(-2.55 * halo));
     let coverage = max(rgb.r, max(rgb.g, rgb.b));
-    return vec4<f32>(rgb, coverage * (1.55 - 0.55 * coverage)) * u.master;
+    return vec4<f32>(rgb, mix(coverage, 1.0, shade)) * u.master;
 }
