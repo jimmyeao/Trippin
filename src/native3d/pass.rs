@@ -378,9 +378,9 @@ impl Screens {
     }
 }
 
-pub struct Native {
+pub struct Native<S: Show + ?Sized = dyn Show> {
     pub name: String,
-    show: Box<dyn Show>,
+    pub(super) show: Box<S>,
     geometry: Geometry,
     capacity: usize,
     rx: Rx,
@@ -410,7 +410,17 @@ pub struct Native {
 
 impl Native {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, statics: &crate::gfx::Statics, shader_dir: &Path, name: &str) -> Result<Self> {
-        let mut show = super::show::by_name(name).ok_or_else(|| anyhow!("no native show {name}"))?;
+        let show = super::show::by_name(name).ok_or_else(|| anyhow!("no native show {name}"))?;
+        Self::from_show(device, queue, statics, shader_dir, name, show)
+    }
+}
+
+impl<S: Show + ?Sized> Native<S> {
+    // A layer can keep its own typed show without registering a selectable scene.
+    pub(super) fn from_show(
+        device: &wgpu::Device, queue: &wgpu::Queue, statics: &crate::gfx::Statics,
+        shader_dir: &Path, name: &str, mut show: Box<S>,
+    ) -> Result<Self> {
         let path = shader_dir.join("native3d").join(show.shader());
         let src = std::fs::read_to_string(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
         let module = wgpu::naga::front::wgsl::parse_str(&src).map_err(|e| anyhow!(e.emit_to_string(&src)))?;

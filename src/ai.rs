@@ -3746,7 +3746,7 @@ fn expand_plan(
         pace_show(a, cues, scenes, &chosen, warnings);
         text_off_other_words(a, cues, warnings);
         // Sign blocks the model planned end after their words. The words
-        // themselves go to the engine's neon text layer over any scene; the
+        // themselves go to the native neon text layer over any scene; the
         // forced cuts to the sign wall (sign moments) started and ended
         // scenes off the phrase grid (owner: "the phrasing was way off").
         let in_stutter = |lo: f64, hi: f64| a.stutters.iter().any(|&(s, len, _)| s + len + 1.0 >= lo && s - 1.0 <= hi);

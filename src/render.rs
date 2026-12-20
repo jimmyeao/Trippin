@@ -681,6 +681,7 @@ pub struct Renderer {
     native_tweak: crate::showparams::Tweak,
     /// The sign line for a native sign show (main.rs, each frame).
     native_text: String,
+    words: Option<crate::native3d::neon_text::Layer>,
     /// External output (NDI) — Some(conf) mirrors the panel setting;
     /// `out` is Some only once the runtime loads and resources are built.
     out_conf: Option<output::Conf>,
@@ -1294,6 +1295,7 @@ impl Renderer {
             native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
             native_tweak: Default::default(),
             native_text: String::new(),
+            words: None,
             out_conf: None,
             out: None,
             out_err: None,
@@ -1516,6 +1518,28 @@ impl Renderer {
     /// The on-air native 3D show's controls (`showparams::tweak`).
     pub fn set_native_tweak(&mut self, t: crate::showparams::Tweak) {
         self.native_tweak = t;
+    }
+
+    /// Only allocate the tube renderer for a cue it can spell. A bad shader
+    /// or unsupported alphabet leaves the entire cue on the SDF path.
+    pub fn prepare_words(&mut self, spec: &crate::text::TextSpec) -> bool {
+        use crate::native3d::neon_text;
+        if !neon_text::accepts(spec) {
+            return false;
+        }
+        if self.words.is_none() {
+            match neon_text::Layer::new(&self.device, &self.queue, &self.statics, &self.shader_dir, &self.layout, self.config.format) {
+                Ok(layer) => self.words = Some(layer),
+                Err(e) => eprintln!("native neon text: {e:#}"),
+            }
+        }
+        self.words.is_some()
+    }
+
+    pub fn set_words(&mut self, cue: Option<(&str, crate::text::TextPos)>, wall: bool) {
+        if let Some(layer) = &mut self.words {
+            layer.set(cue, wall);
+        }
     }
 
     /// The line a native sign show spells (neon_wall_3d).
@@ -2660,6 +2684,11 @@ impl Renderer {
             o.burst[0] > 0.0 && o.layers[crate::overlay::L_LOGO].uvx[2] > 0.004
         });
 
+        if let Some(words) = &mut self.words {
+            words.encode(&self.device, &self.queue, &mut enc, (self.config.width, self.config.height),
+                         &uu, &self.native_pal, self.safe, self.frame as u64);
+        }
+
         // Photosensitive-safe: measure the frame present is about to draw
         // and update the limiter's gain (present.wgsl fs_lum).
         if let (true, Some(lp)) = (self.safe, self.lum_pipe.as_ref()) {
@@ -2712,6 +2741,9 @@ impl Renderer {
                 }
             }
             // Text rides on top of the finished frame — post FX can't distort it.
+            if let Some(words) = &self.words {
+                words.composite(&mut pass, present_bg, false);
+            }
             if let (Some(_), Some(text), Some(text_bg)) =
                 (text, self.text.pipeline.as_ref(), self.text_bg.as_ref())
             {
@@ -2764,6 +2796,9 @@ impl Renderer {
                         pass.set_pipeline(lp);
                         pass.draw(0..6, 0..LOGO_PARTICLES);
                     }
+                }
+                if let Some(words) = &self.words {
+                    words.composite(&mut pass, &o.bind_groups[out_src], true);
                 }
                 if let (Some(_), Some(tp), Some(tbg)) =
                     (text, self.out_text.as_ref(), self.text_bg.as_ref())

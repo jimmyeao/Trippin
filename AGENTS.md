@@ -1563,25 +1563,13 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   owner: "we should only hit things we have confidence in"): guessed lines
   went to the AI as timed in `by_block`, and this edit of Silence skips a
   verse the LRC has, so the model put it over the instrumental.
-- **The neon text layer** (engine v24, `NeonTextLayer.cs`): timeline text
-  is drawn in real neon tube (unity_neon_wall's `NeonFont` letters in
-  `HqLit` mode 4, no wall) over *any* scene, wrapped to at most 3 lines
-  (`text::wrap_lines`), sent as the link's `words`/`wordsPos` (main.rs,
-  from the newest live text slot). Layer 30 with its own camera, bloom and
-  ACES volume (the main camera culls the layer), added onto the output in
-  `LateUpdate` at order -40 (batchmode; `WaitForEndOfFrame` in a window).
-  On a wgpu scene the engine renders no show (`ShowManager`: Live with a
-  non-Unity scene -> output cleared to black), and text.wgsl adds the
-  engine frame over the scene (`TextUniforms::ext`) while words are up and
-  1.5 s after; the flat SDF overlay is held off (`neon_words`). Owner: the
-  shader-faked "sign" text style wasn't wanted (removed). `-words "A|B"
-  -wordsPos -1` on the player shows words without a feed for a recording.
-  It renders on Unity layer 29, which the main camera culls: on 30 it hid
-  unity_kaleido's full-screen pass (kaleido uses 30 to keep the pass out of
-  its chamber camera), and engine v24 drew kaleido black. A show that needs
-  a private layer must not share one, so grep for `layer =` first.
-  Gated by `engine::words_layer()` (ENGINE_VERSION >= 24 or
-  `TRIPPIN_ENGINE`): bump ENGINE_VERSION only when v24 is published.
+- **Native neon text** (`src/native3d/neon_text.rs`) renders the newest
+  active Neon cue on its own depth and bloom targets. Composite once in
+  each present pass, outside scene feedback. Other styles and unsupported
+  glyphs use SDF. `neon_wall_3d` owns its words and clears even the outgoing
+  tubes. No Unity link is required. Check both orientations with
+  `--snap-words "IN THIS|WHITE WAVE|OF SILENCE" --snap-words-pos 1`
+  (−1 top, 0 middle, 1 bottom). See `docs/design/native-neon-text.md`.
 - **Whisper word starts run early after a pause** (`lyrics::refine_starts`,
   applied in `with_ear`): it stamps a word from the end of the one before,
   so "In this white wave" came up ~1 s before Sarah McLachlan sang it.
@@ -1650,7 +1638,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (`fire_cue`): sung words come a quarter second apart, and the 0.5 s fade
   stacked "DON'T" on "YOU".
 - **The neon sign** (`neon_wall_3d`, once `unity_neon_wall`): while it's on air, timeline text
-  goes to the sign over the link's `text` and the text overlay is held off
+  goes to the sign via `Renderer::set_native_text` and the text overlay is held off
   (main.rs `NEON_SIGN_SCENE`); words outlive their cue by `SIGN_GRACE_S`
   (1.5 s) only, then the sign spells the title line again (held until the
   next text, a hook stayed lit where nothing was sung). During a timeline show the title

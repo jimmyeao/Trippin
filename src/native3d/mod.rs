@@ -44,6 +44,7 @@ pub mod murmuration;
 pub mod neon_font;
 pub mod neon_hall;
 pub mod neon_shapes;
+pub mod neon_text;
 pub mod neon_wall;
 pub mod ocean;
 pub mod pass;

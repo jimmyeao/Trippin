@@ -1,4 +1,5 @@
-//! Text overlays: `CueKind::Text` blocks rasterise their glyphs into a
+//! Neon cues use native3d::neon_text when the stroke font can spell them.
+//! Other `CueKind::Text` blocks rasterise their glyphs into a
 //! coverage mask (ab_glyph), upload it to a per-slot GPU texture, and
 //! `shaders/text.wgsl` colours/animates it in the present pass — after the
 //! scene, so whole-frame FX (mirror, kaleido) don't garble the lettering.
@@ -230,14 +231,13 @@ pub struct TextSlotU {
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TextUniforms {
     pub slots: [TextSlotU; TEXT_SLOTS],
-    /// x: add the engine's frame (the neon words, black elsewhere) over the
-    /// picture, 0 = off. yzw spare.
-    pub ext: [f32; 4],
 }
 
 /// Live overlay state on the render thread — one per text slot.
 pub struct TextState {
     pub spec: TextSpec,
+    /// The native tube layer owns this cue, including its release.
+    pub neon: bool,
     /// Mask aspect (w/h) at upload time.
     pub aspect: f32,
     /// Quad scale that keeps the letters their size inside the distance

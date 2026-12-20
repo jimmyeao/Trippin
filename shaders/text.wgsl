@@ -18,9 +18,6 @@ struct TS {
 
 struct T {
     slots: array<TS, 2>,
-    // x: add the engine's frame (NeonTextLayer: the words in neon tube,
-    // black elsewhere) over a wgpu scene; 0 = off.
-    ext: vec4<f32>,
 };
 
 @group(1) @binding(0) var mask0: texture_2d<f32>;
@@ -235,14 +232,23 @@ fn veil(slot: i32, p: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = centred(in.uv);
-    if t.ext.x > 0.0 {
-        // Neon light adds; a little dark behind the glow so it reads.
-        let w = clamp(textureSampleLevel(ext_tex, samp, in.uv, 0.0).rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * t.ext.x;
-        let lum = dot(w, vec3<f32>(0.2126, 0.7152, 0.0722));
-        return vec4<f32>(w * u.master, smoothstep(0.02, 0.35, lum) * 0.45 * t.ext.x * u.master);
-    }
     var out = shade(1, p);
     out = over(shade(0, p), out);
     let v = max(veil(0, p), veil(1, p));
     return over(out, vec4<f32>(0.0, 0.0, 0.0, v));
+}
+
+// Separate bindings for this entry point: HDR glass and its own bloom.
+// Keep a little contrast directly around the lettering on bright scenes.
+@fragment
+fn fs_neon(in: VsOut) -> @location(0) vec4<f32> {
+    let tube = textureSampleLevel(mask0, samp, in.uv, 0.0).rgb;
+    let glow = textureSampleLevel(mask1, samp, in.uv, 0.0).rgb;
+    let peak = max(tube.r, max(tube.g, tube.b));
+    let light = tube + 0.32 * glow + vec3<f32>(1.7 * smoothstep(0.95, 1.85, peak));
+    let rgb = clamp((light * (2.51 * light + 0.03)) / (light * (2.43 * light + 0.59) + 0.14),
+                    vec3<f32>(0.0), vec3<f32>(1.0));
+    // Attenuate the scene under the soft halo as well as the glass.
+    let coverage = max(rgb.r, max(rgb.g, rgb.b));
+    return vec4<f32>(rgb, coverage * (1.55 - 0.55 * coverage)) * u.master;
 }

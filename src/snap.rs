@@ -18,6 +18,8 @@
 //! at `--snap-accent-amt`, default 0.6), `--snap-echo <0..1>` (the echo
 //! post effect at that amount), `--snap-logo <png>` (the branding logo in
 //! the top-right corner, bursting with `--snap-burst`/`--snap-burst-at`).
+//! `--snap-words "ONE|TWO"` draws native neon (`|` forces a line break).
+//! `--snap-words-pos -1|0|1` selects top, centre (default) or bottom.
 //! `--snap-track <audio>` drives the scenes with that track run through the
 //! real analyser instead of the synthetic groove (from `--snap-track-from
 //! <s>`, default 60). `--snap-react <s>` (needs `--snap-track`) renders that
@@ -263,6 +265,16 @@ pub fn run(args: &[String]) -> Result<()> {
     let statics = gfx::Statics::new(&device, &queue);
     // Type scenes: a sample now-playing line (`--snap-title` to change it).
     let snap_line = arg(args, "--snap-title").unwrap_or("Daft Punk - One More Time").to_string();
+    let words = arg(args, "--snap-words").unwrap_or("").replace('|', "\n");
+    if !words.trim().is_empty() && !crate::native3d::neon_text::can_spell(&words) {
+        eprintln!("--snap-words exceeds the tube limit or contains unsupported characters. Only available strokes will render.");
+    }
+    let words_pos = match arg(args, "--snap-words-pos").unwrap_or("0") {
+        "-1" => crate::text::TextPos::Top,
+        "0" => crate::text::TextPos::Center,
+        "1" => crate::text::TextPos::Bottom,
+        other => anyhow::bail!("--snap-words-pos expects -1, 0 or 1, got {other}"),
+    };
     let mut title_text = snap_line.clone();
     let mut title_frac = statics.upload_title_text(&queue, &title_text);
     let bloom = gfx::Bloom::new(&device, w, h);
@@ -858,7 +870,7 @@ pub fn run(args: &[String]) -> Result<()> {
             Some(show) => match crate::native3d::Native::new(&device, &queue, &statics, &dir, &show) {
                 Ok(mut n) => {
                     // A sign show spells the sample now-playing line.
-                    n.set_text(&snap_line);
+                    n.set_text(if name == crate::ai::NEON_SIGN && !words.trim().is_empty() { &words } else { &snap_line });
                     Some(std::cell::RefCell::new(n))
                 }
                 Err(e) => {
@@ -869,6 +881,13 @@ pub fn run(args: &[String]) -> Result<()> {
             None => None,
         };
         let native_pal = crate::native3d::Pal(crate::link::palette_colours(pal_name));
+        let mut neon = if !words.trim().is_empty() && name != crate::ai::NEON_SIGN {
+            let mut layer = crate::native3d::neon_text::Layer::new(&device, &queue, &statics, &dir, &layout, OUT)?;
+            layer.set(Some((&words, words_pos)), false);
+            Some(layer)
+        } else {
+            None
+        };
         // Clear both feedback targets so scenes start from black.
         {
             let mut enc = device.create_command_encoder(&Default::default());
@@ -976,7 +995,7 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("{name}: no clip on disk (videos/ or TRIPPIN_VIDEOS) — it renders black");
         }
         // One full frame: scene → bloom → present.
-        let step = |t: f32, frame: u32, cur: &mut usize| {
+        let mut step = |t: f32, frame: u32, cur: &mut usize| {
             let mut u = groove(t, w, h, frame, bloom_amt, tonemap, calm);
             if let Some(x) = track_at(t) {
                 // The music from the track; the frame's own state from the groove.
@@ -1204,6 +1223,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 bloom.encode(&device, &mut enc, &view);
                 bloom.lens(&mut enc, &lens_pipe, &lens_bgs[next]);
             }
+            if let Some(layer) = &mut neon {
+                layer.encode(&device, &queue, &mut enc, (w, h), &u, &native_pal, safe, frame as u64);
+            }
             let mut present_bg = &bgs[next];
             if let Some(e) = &echo_snap {
                 let en = 1 - echo_cur.get();
@@ -1271,6 +1293,9 @@ pub fn run(args: &[String]) -> Result<()> {
                         pass.set_pipeline(&ls.particles);
                         pass.draw(0..6, 0..render::LOGO_PARTICLES);
                     }
+                }
+                if let Some(layer) = &neon {
+                    layer.composite(&mut pass, present_bg, false);
                 }
             }
             queue.submit([enc.finish()]);
