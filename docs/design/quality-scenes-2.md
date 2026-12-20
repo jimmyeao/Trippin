@@ -16,3 +16,22 @@ Two of ten scenes are ready for review. Start with **Malachite Coil** on a stead
 - Both scenes use fixed shader array indices. Each has tags, a catalogue entry and an energy rating from an isolated run of `--snap all --snap-energy` over the built-ins. Only the two new ratings were copied back.
 - Local checks used an RTX 5070 Ti on Vulkan, 120 frames at 1920×1080 for cost and 12 seconds at 320×180 for reactivity on *Silence* starting 90 seconds into the track. Inspected sunset frames at 9, 20 and 31 seconds and synthetic 9:16 previews including cut-in.
 - Release build and shader validation passed. The sandbox run passed 373 tests and ignored three. Seven localhost tests failed on socket access or timeouts and await the automatic run. M2 timing is unmeasured.
+
+## Round 2
+
+Four of ten scenes are ready for review. Start with **Gloaming Gill** to see light travel along the folds. Watch **Mercury Cadence** for a full eight beats. The 9, 20 and 31 second stills happen to catch the same end raised on this track.
+
+| Scene | Work and response | 1080p ms/frame | Kick r | Status |
+| --- | --- | ---: | ---: | --- |
+| `malachite_coil_3d` | Filtered the gold lip and fine growth lines over each pixel to reduce broken highlights at grazing angles. Kept the original bend and lift. | 0.19 | 0.48 | Refined, previewed |
+| `opal_narrows` | Added a displaced back edge, rough side bands and a narrow reflected gold line. The changing thickness makes the tilt easier to see while the quartz pocket opens. | 0.19 | 0.64 | Refined, previewed |
+| `gloaming_gill_3d` | Low-angle view of a luminous chanterelle. Kick and bass spread the cap, kick and three eased spectrum regions lift local folds. The mid-high clock carries a ripple around the rim while the full-band clock guides the camera and drifting spores. | 0.19 | 0.54 | Built, previewed |
+| `mercury_cadence` | Five polished weights on paired wires over black lacquer. The continuous beat grid passes the swing between ends. Bass and kick set the arc. Kick separates and counter-rotates the enamel inlays, with five eased frequency bins varying their width. | 0.26 | 0.41 | Built, previewed |
+
+### Review notes
+
+- The previous automatic run passed the build, all shaders and 380 tests with three ignored. Both original names stand. The third row, `laser_tunnel_3d`, is an existing scene. Its smoke outline is darkest in the blue square at 20 seconds but stays distinct. Left it unchanged and excluded it from the ten.
+- **Gloaming Gill** uses 112 pleats on one native 3D surface with alternating short and long ribs. Fixed the winding that left holes in the first preview, lowered the cap and softened the broad highlights. A test verifies that the kick and spectrum reach the geometry without changing the camera or fold count.
+- **Mercury Cadence** traces the neighbouring weight in each reflection and mirrors the assembly in the floor. Added visible support rails for portrait. Widening the bands alone left too little movement when the weights met. Opposing rotations and the coupled swing raised kick r from 0.20 to 0.41 without pulsing exposure.
+- Local timings and real-track measurements use the Round 1 setup. Checked both orientations and additional points in the swing. All four shaders use fixed array indices. M2 performance awaits hardware testing.
+- Both additions have catalogue entries and tags. An isolated built-in energy run rated Gloaming Gill 0.70 and Mercury Cadence 0.59. Local release build and shader checks passed, with 374 tests passing, three ignored and the seven localhost tests left for the automatic run.

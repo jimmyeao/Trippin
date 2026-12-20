@@ -73,6 +73,7 @@ mod lyra_cascade;
 mod vesper_quill;
 mod cinder_vault;
 mod pelagic_lace;
+mod gloaming_gill;
 mod malachite_coil;
 mod pin_atlas;
 mod switchyard;

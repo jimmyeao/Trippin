@@ -113,12 +113,16 @@ fn highlight(n:vec3f,eye:vec3f,l:vec3f,r:f32) -> f32 {
     }
     // Convex keratin with an enamel lip and fine parallel growth marks.
     let edge = min((1.-abs(y))*0.24,1.-x);
-    let roll = bell((edge-0.037)*56.);
-    let rim = 1.-smoothstep(0.021,0.043,edge);
+    // Filter the rolled gold lip as it turns edge-on. Preserve its energy
+    // across a pixel instead of sparkling at each passing scale.
+    let footprint = clamp(fwidth(edge),0.016,0.42);
+    let roll = bell((edge-0.037)/(0.018+0.23*footprint));
+    let rim = (1.-smoothstep(0.032-0.5*footprint,0.032+0.5*footprint,edge))
+        * min(1.,0.084/footprint);
     let tip = smoothstep(0.79,1.,x);
     let arch = x+0.13*y*y;
-    let lines = sin(164.*arch+2.*sin(y*9.+seed)+4.*seed);
-    let stria = sin(y*55.+5.*sin(arch*7.)+12.*seed);
+    let lines = sin(164.*arch+2.*sin(y*9.+seed)+4.*seed)*(1.-smoothstep(0.008,0.024,fwidth(arch)));
+    let stria = sin(y*55.+5.*sin(arch*7.)+12.*seed)*(1.-smoothstep(0.023,0.068,fwidth(y)));
     let rough = 0.5+0.24*lines+0.26*stria;
     let keel = bell(9.*y)*sin(3.14159*x);
     let tilt = 0.31*y+0.15*roll*y+0.78*y*keel;

@@ -119,6 +119,17 @@ fn on_quartz(uv:vec2f, key:vec3f, tint:vec3f, px:f32) -> vec3f {
     col += gilding*rim*(0.13+1.72*edge_light);
     let pane = 0.66*q.x+0.38*q.y-0.91*sin(t)+0.11*rock.b;
     col += vec3f(0.56,0.83,1.)*(0.076*on_bell(pane*7.)+0.17*on_bell((pane-0.12)*40.))*smoothstep(0.06,0.38,pocket);
-    let bg = vec3f(0.002,0.004,0.012)+vec3f(0.007,0.028,0.061)*on_bell(length(q-vec2f(-0.36,-0.23))*0.92);
-    return vec4f(mix(bg,col,smoothstep(-px,px,edge)),1.);
+    // Back edge of the same cut. Keep the grain continuous down the
+    // thickness of the slice as the face tilts past the light.
+    let back = q-vec2f(0.048+0.12*lean,0.085+0.026*cos(t));
+    let grain = tnoise(vec3f(back*0.45,0.66));
+    let chips = tnoise(vec3f(back*1.15+0.13*grain.gb,0.43));
+    let rear = 1.-length(back)-0.076*sin(5.*back.y+2.*back.x)
+        -0.28*(grain.b-0.5)-0.095*(chips.b-0.5)+0.027*(fleck.b-0.5);
+    let banding = 0.5+0.5*cos(171.*edge+4.*fleck.b);
+    let wall = mix(vec3f(0.014,0.021,0.041),rind,0.23+0.46*banding)
+        +gilding*(0.067+0.54*frost)*on_bell((rear-0.009)*92.);
+    let bg = vec3f(0.002,0.004,0.012)+vec3f(0.007,0.028,0.061)*on_bell(length(back-vec2f(-0.36,-0.23))*0.92);
+    let base = mix(bg,wall,smoothstep(-px,px,rear));
+    return vec4f(mix(base,col,smoothstep(-px,px,edge)),1.);
 }
