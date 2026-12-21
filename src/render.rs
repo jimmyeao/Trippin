@@ -338,6 +338,26 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "leviathan_engine_3d" | "liquid_god_3d" | "reactor_3d"
         | "shard_storm_3d" | "infinity_cathedral_3d" | "chrome_serpent_3d"
         | "singularity_3d" | "neon_downpour_3d" | "gravity_well_3d"
+        | "solar_scarab_3d"
+        | "night_watch_3d"
+        | "aeolian_harp_3d"
+        | "regal_steel_3d"
+        | "pearl_chamber_3d"
+        | "jet_intake_3d"
+        | "needle_drop_3d"
+        | "six_stroke_3d"
+        | "arc_rails_3d"
+        | "wide_open_3d"
+        | "grand_fan_3d"
+        | "panorama_3d"
+        | "crystal_ballroom_3d"
+        | "scissor_lasers_3d"
+        | "summit_array_3d"
+        | "endless_fold_3d"
+        | "heart_of_fire_3d"
+        | "trefoil_cable_3d"
+        | "borrowed_time_3d"
+        | "spine_garden_3d"
         | "flux_drive_3d" | "opal_drift"
         | "pelagic_lace_3d" | "cathode_orchard"
         | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
@@ -3325,6 +3345,26 @@ mod tests {
             "leviathan_engine_3d", "liquid_god_3d", "reactor_3d",
             "shard_storm_3d", "infinity_cathedral_3d", "chrome_serpent_3d",
             "singularity_3d", "neon_downpour_3d", "gravity_well_3d",
+            "solar_scarab_3d",
+            "night_watch_3d",
+            "aeolian_harp_3d",
+            "regal_steel_3d",
+            "pearl_chamber_3d",
+            "jet_intake_3d",
+            "needle_drop_3d",
+            "six_stroke_3d",
+            "arc_rails_3d",
+            "wide_open_3d",
+            "grand_fan_3d",
+            "panorama_3d",
+            "crystal_ballroom_3d",
+            "scissor_lasers_3d",
+            "summit_array_3d",
+            "endless_fold_3d",
+            "heart_of_fire_3d",
+            "trefoil_cable_3d",
+            "borrowed_time_3d",
+            "spine_garden_3d",
             "flux_drive_3d", "opal_drift",
             "pelagic_lace_3d", "cathode_orchard",
             "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",

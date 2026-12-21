@@ -10,8 +10,13 @@ use super::{
 };
 use std::f32::consts::{PI, TAU};
 
+mod arena;
+mod craft;
+mod curves;
+mod drive;
 mod fields;
 mod machines;
+mod relics;
 mod sculpture;
 #[cfg(test)]
 mod tests;
@@ -28,6 +33,26 @@ pub(super) enum Scene {
     Cube,
     Rain,
     Gravity = 9, // Preserve the shader ID used by running builds.
+    Scarab,
+    Owl,
+    Harp,
+    Crown,
+    Shell,
+    Jet,
+    Vinyl,
+    Pistons,
+    Rails,
+    Iris,
+    Fan,
+    Panorama,
+    Ballroom,
+    Scissor,
+    Summit,
+    Fold,
+    Heart,
+    Cable,
+    Time,
+    Spines,
 }
 impl Scene {
     pub fn show(self) -> Box<dyn Show> {
@@ -70,6 +95,9 @@ const DISK: f32 = 13.;
 const SCALE: f32 = 14.;
 const PLASMA: f32 = 15.;
 const HAZE: f32 = 16.;
+const ENAMEL: f32 = 17.;
+const VINYL: f32 = 18.;
+const OPTIC: f32 = 19.;
 const ZERO: V3 = [0.; 3];
 const STEEL_BLUE: V3 = [0.22, 0.57, 1.];
 const AMBER: V3 = [1., 0.29, 0.041];
@@ -200,7 +228,7 @@ impl Show for Impact {
         ];
         match self.scene {
             Scene::Face => meshes.push(sculpture::face()),
-            Scene::Shards => meshes.push(fields::shard()),
+            Scene::Shards | Scene::Crown | Scene::Heart => meshes.push(fields::shard()),
             Scene::Cube => meshes.push(mesh::rounded_box([1.; 3], 0.068, 1)),
             Scene::Gravity | Scene::Rain => meshes.push(mesh::sphere(1., 6, 4)),
             Scene::Serpent => meshes.push(sculpture::scale()),
@@ -234,6 +262,41 @@ impl Show for Impact {
         let cool = tint(pal, 0.62 + 0.11 * m.sin());
         let (a, c) = match self.scene {
             Scene::Engine | Scene::Gravity => (mix(AMBER, warm, 0.23), mix(STEEL_BLUE, cool, 0.27)),
+            Scene::Scarab => (mix([0., 0.82, 0.69], cool, 0.22), AMBER),
+            Scene::Owl => (mix(STEEL_BLUE, cool, 0.28), [1., 0.39, 0.02]),
+            Scene::Harp => (mix([1., 0.68, 0.26], warm, 0.45), cool),
+            Scene::Crown => (mix([1., 0.018, 0.077], warm, 0.18), AMBER),
+            Scene::Shell => (mix([0., 0.79, 0.92], cool, 0.36), [0.24, 0.22, 0.91]),
+            Scene::Jet => (mix(STEEL_BLUE, cool, 0.32), AMBER),
+            Scene::Vinyl => (warm, cool),
+            Scene::Pistons => (mix(AMBER, warm, 0.24), STEEL_BLUE),
+            Scene::Rails => (mix([0.31, 0.05, 1.], cool, 0.23), [0.38, 0.76, 1.]),
+            Scene::Iris => (mix(STEEL_BLUE, cool, 0.32), warm),
+            Scene::Fan => (mix(AMBER, warm, 0.21), mix(STEEL_BLUE, cool, 0.32)),
+            Scene::Panorama => (
+                mix([1., 0.018, 0.127], warm, 0.23),
+                mix(STEEL_BLUE, cool, 0.25),
+            ),
+            Scene::Ballroom => (
+                mix([1., 0.59, 0.23], warm, 0.22),
+                mix([0.41, 0.17, 1.], cool, 0.24),
+            ),
+            Scene::Scissor => (
+                mix([0., 1., 0.33], warm, 0.12),
+                mix([0.38, 0.025, 1.], cool, 0.22),
+            ),
+            Scene::Summit => (mix([1., 0.016, 0.014], warm, 0.16), mix(AMBER, cool, 0.25)),
+            Scene::Fold => (
+                mix([0., 0.81, 1.], cool, 0.38),
+                mix([0.62, 0.18, 1.], warm, 0.4),
+            ),
+            Scene::Heart => (mix([1., 0.006, 0.026], warm, 0.09), AMBER),
+            Scene::Cable => (mix([0., 1., 0.65], cool, 0.36), AMBER),
+            Scene::Time => (mix([1., 0.63, 0.14], warm, 0.29), STEEL_BLUE),
+            Scene::Spines => (
+                mix([0., 1., 0.41], cool, 0.24),
+                mix([1., 0.025, 0.29], warm, 0.21),
+            ),
             Scene::Serpent => (
                 mix([0.06, 1., 0.52], warm, 0.14),
                 mix([0.02, 0.28, 0.38], cool, 0.18),
@@ -281,7 +344,28 @@ impl Show for Impact {
             Scene::Shards => s.shards(),
             Scene::Cube => s.cube(),
             Scene::Rain => s.rain(),
+            Scene::Scarab => s.solar_scarab(),
+            Scene::Owl => s.night_watch(),
+            Scene::Harp => s.aeolian_harp(),
+            Scene::Crown => s.regal_steel(),
+            Scene::Shell => s.pearl_chamber(),
+            Scene::Jet => s.jet_intake(),
+            Scene::Vinyl => s.needle_drop(),
+            Scene::Pistons => s.six_stroke(),
+            Scene::Rails => s.arc_rails(),
+            Scene::Iris => s.wide_open(),
+            Scene::Fan => s.grand_fan(),
+            Scene::Panorama => s.panorama(),
+            Scene::Ballroom => s.crystal_ballroom(),
+            Scene::Scissor => s.scissor_lasers(),
+            Scene::Summit => s.summit_array(),
+            Scene::Fold => s.endless_fold(),
+            Scene::Heart => s.heart_of_fire(),
+            Scene::Cable => s.trefoil_cable(),
+            Scene::Time => s.borrowed_time(),
+            Scene::Spines => s.spine_garden(),
             Scene::Gravity => s.gravity(),
         }
+        self.scene.tracking(o, t, b, m);
     }
 }
