@@ -881,14 +881,14 @@ It applies to the window and to Spout/NDI alike. `--snap all --snap-flash 8
 --snap-size 320x180` counts each scene's flashes per second (`flash.tsv`);
 add `--snap-safe` to measure with the switch on.
 
-### Video output with Virtual Camera, Spout and NDI
+### Video output with Trippin Virtual Camera, Spout and NDI
 
 The finished frame goes out as a video source: scene, dancer, post FX,
 overlays, text and blackout.
 
-- **Virtual camera** (Windows). Install OBS Studio with its virtual camera
+- **Trippin Virtual Camera** (Windows). Install OBS Studio with its virtual camera
   driver. In Trippin open **Stream > Video output**, choose a size and
-  frame rate, then check **Virtual camera**. Select **OBS Virtual Camera**
+  frame rate, then enable **Trippin Virtual Camera**. Select **OBS Virtual Camera**
   as the camera in the receiving app. OBS can stay closed. If it's already
   sending its own picture, stop its virtual camera and Trippin will retry.
   This sends video only. Select your audio separately in the receiving app.

@@ -3285,7 +3285,7 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
         section_label(ui, "video output");
         for line in st.output.as_deref().unwrap_or("Video output off").lines() {
             #[cfg(windows)]
-            if let Some(state) = line.strip_prefix("Virtual camera — ") {
+            if let Some((crate::virtualcam::LABEL, state)) = line.split_once(" — ") {
                 if state != crate::virtualcam::LIVE {
                     ui.small(egui::RichText::new(line).color(MUTED));
                     continue;
@@ -3313,7 +3313,7 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
             #[cfg(windows)]
             grow(ui, "Webcam", |ui| {
                 let feedback = crate::camera::is_obs_input(&s.camera);
-                ui.add_enabled(!feedback, egui::Checkbox::new(&mut s.virtual_camera, "Virtual camera"))
+                ui.add_enabled(!feedback, egui::Checkbox::new(&mut s.virtual_camera, crate::virtualcam::LABEL))
                     .on_hover_text("Share the finished picture as OBS Virtual Camera for this session. Video only.")
                     .on_disabled_hover_text("Choose a different camera input or turn it off in Settings first.");
             });
@@ -3333,7 +3333,7 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
             });
         #[cfg(windows)]
         if s.virtual_camera {
-            ui.small("Select OBS Virtual Camera in your video app. Leave Start Virtual Camera off in OBS.");
+            ui.small("In your video app, select OBS Virtual Camera. OBS can stay closed.");
             if s.out_transparent {
                 ui.small("The virtual camera shows transparent areas as black.");
             }
@@ -4802,7 +4802,7 @@ fn settings_tab(
                                 for n in names {
                                     if s.virtual_camera && crate::camera::is_obs_input(&n) {
                                         ui.add_enabled(false, egui::Button::new(n))
-                                            .on_disabled_hover_text("Turn off virtual camera output on Stream first.");
+                                            .on_disabled_hover_text("Turn off Trippin Virtual Camera on Stream first.");
                                     } else {
                                         ui.selectable_value(&mut s.camera, n.clone(), n);
                                     }

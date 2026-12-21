@@ -17,6 +17,8 @@ use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RegGetV
 use windows::core::{PCWSTR, w};
 
 const DEVICE: PCWSTR = w!("OBSVirtualCamVideo");
+/// Trippin owns the control label. The installed Windows driver owns the device name.
+pub const LABEL: &str = "Trippin Virtual Camera";
 pub const LIVE: &str = "live as OBS Virtual Camera";
 
 fn installed() -> bool {
@@ -48,7 +50,7 @@ impl Status {
     pub fn message(&self) -> String {
         let msg = self.0.lock().unwrap_or_else(|e| e.into_inner());
         format!(
-            "Virtual camera — {}",
+            "{LABEL} — {}",
             if msg.is_empty() {
                 "starting"
             } else {
@@ -311,6 +313,17 @@ mod tests {
             CloseHandle(map).unwrap();
         }
         assert!(Queue::create(name, 1920, 1080, 60).is_ok());
+    }
+
+    #[test]
+    fn live_status_distinguishes_the_control_from_the_installed_device() {
+        let status = Status::default();
+        status.set(LIVE);
+        assert_eq!(
+            status.message(),
+            "Trippin Virtual Camera — live as OBS Virtual Camera"
+        );
+        assert!(!crate::camera::is_obs_input(LABEL));
     }
 
     #[test]
