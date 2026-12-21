@@ -13,25 +13,11 @@ fn scenes_survive_cut_drop_and_clock_wrap() {
         "chrome_serpent",
         "singularity",
         "neon_downpour",
-        "solar_scarab",
-        "night_watch",
-        "aeolian_harp",
-        "regal_steel",
-        "pearl_chamber",
-        "jet_intake",
-        "needle_drop",
-        "six_stroke",
-        "arc_rails",
-        "wide_open",
-        "grand_fan",
         "panorama",
-        "crystal_ballroom",
-        "scissor_lasers",
         "summit_array",
         "endless_fold",
         "heart_of_fire",
         "trefoil_cable",
-        "borrowed_time",
         "spine_garden",
         "gravity_well",
     ] {
@@ -87,23 +73,7 @@ fn scenes_survive_cut_drop_and_clock_wrap() {
 
 #[test]
 fn tracking_follows_the_long_axis_and_loops_without_a_cut() {
-    for scene in [
-        Scene::Scarab,
-        Scene::Owl,
-        Scene::Harp,
-        Scene::Crown,
-        Scene::Shell,
-        Scene::Jet,
-        Scene::Vinyl,
-        Scene::Pistons,
-        Scene::Rails,
-        Scene::Iris,
-        Scene::Fold,
-        Scene::Heart,
-        Scene::Cable,
-        Scene::Time,
-        Scene::Spines,
-    ] {
+    for scene in [Scene::Fold, Scene::Heart, Scene::Cable, Scene::Spines] {
         for aspect in [16. / 9., 9. / 16.] {
             let mut out = Frame {
                 aspect,
@@ -113,7 +83,7 @@ fn tracking_follows_the_long_axis_and_loops_without_a_cut() {
             let mut sample = |beat: f32| {
                 out.cam = cam;
                 let t = TAU * beat / 64.;
-                scene.tracking(&mut out, t, 2. * t, 2. * t);
+                scene.tracking(&mut out, 2. * t, 2. * t);
                 out.g[7]
             };
             let start = sample(0.);

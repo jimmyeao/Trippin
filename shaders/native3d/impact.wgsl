@@ -48,9 +48,6 @@ const SCALE=14.;
 const PLASMA=15.;
 const HAZE=16.;
 const ENAMEL=17.;
-const VINYL=18.;
-const OPTIC=19.;
-
 const TAU = 6.28318530718;
 const ICE = vec3f(0.19,0.51,1.);
 const FIRE = vec3f(1.,0.279,0.04);
@@ -114,7 +111,7 @@ fn sky(p:vec2f)->vec3f {
     let t=f.g[0].x;
     let m=f.g[0].y;
     let drift=vec2f(sin(t),cos(t));
-    let pan=select(vec2f(0.),f.g[7].xy,scene>=10. && (scene<20. || scene>=25.));
+    let pan=select(vec2f(0.),f.g[7].xy,scene>=25.);
     let q=p*vec2f(f.g[2].y,1.)-.28*pan;
     let smoke=cloud(2.15*q+.61*drift);
     let pool=bell(length(q*vec2f(.8,1.)-vec2f(.16,.18)));
@@ -122,19 +119,6 @@ fn sky(p:vec2f)->vec3f {
     let light=mix(ICE,f.g[4].rgb,.54);
     let fill=mix(FIRE,f.g[3].rgb,.64);
     var col=vec3f(.001,.002,.006)+light*(.01+.17*pool)*smoke*smoke;
-    // A backlit dust field behind the five reliquaries.
-    if scene>=10. && scene<=14. {
-        let ray=noise(vec2f(q.x*9.+q.y*3.+drift.x,drift.y));
-        let mist=select(f.g[4].rgb,vec3f(.08,.23,.61),scene==11.);
-        var air=mist*pool*(.023+.24*smoke*smoke+pow(ray,6.)*.076);
-        for(var layer=1.;layer<=2.;layer+=1.){
-            let st=q*9.*layer+vec2f(2.*cos(t),-sin(m)*layer);
-            let cell=hash(floor(st));
-            let r=length(fract(st)-.25-.5*vec2f(cell,hash(floor(st)+13.)));
-            air+=f.g[3].rgb*bell(14.*r)*smoothstep(.89,1.,cell)*.35;
-        }
-        return air+vec3f(.001,.002,.004);
-    }
     if scene>=20. && scene<25. {
         let fog=cloud(q*vec2f(1.5,3.)+.9*drift+.5*smoke);
         let row=bell((q.y+.38)*2.9);
@@ -344,21 +328,6 @@ fn plasma(p:vec3f,view:f32,tint:vec3f,solar:bool)->vec3f {
     let cool=mix(ICE,f.g[4].rgb,.51);
     let key=select(warm,cool,id==REACTOR || id==SHARD_STORM);
     let bounce=key*irrad*(.26*diffuse+1.8*spec);
-    if mat==VINYL {
-        let radius=length(local.xy);
-        let a=atan2(local.y,local.x+.00001);
-        let groove=.5+.5*cos(1512.*radius+2.*a);
-        let bands=.4+.6*smoothstep(.03,.12,abs(fract(6.*radius)-.5));
-        let comb=bell(6.*sin(a+1.11+f.g[0].x*6.));
-        let film=.5+.5*sin(radius*134.+vec3f(0.,2.,4.));
-        return vec4f(vec3f(.009,.012,.017)+bands*(.023+.27*comb)*(.18+.82*groove)*(.41+film),1.);
-    }
-    if mat==OPTIC {
-        let lens=studio(r,.07);
-        let streak=bell((r.x+.17*r.y-.34)*12.);
-        let iris=bell((nv-.79)*49.);
-        return vec4f(tint*(.017+.35*iris+.48*fres)+lens*.24+vec3f(.09,.56,.75)*streak*.36,1.);
-    }
     if mat==ENAMEL {
         let facing=1.-nv;
         let pearl=.5+.5*cos(10.*facing+vec3f(0.,2.1,4.2)+i.mat.y);

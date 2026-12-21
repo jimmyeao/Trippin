@@ -153,6 +153,11 @@ overlays.
   titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
+- **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,
+  Trefoil Cable, Spine Garden, Opal Eye, Quicksilver, Phase Stack, Prism Lance,
+  Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
+  Firebird and Final Approach were selected for revision. The other 33 are
+  retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and
