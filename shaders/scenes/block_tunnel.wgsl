@@ -63,17 +63,51 @@ fn blocks(p: vec3<f32>) -> Block {
     return best;
 }
 
-fn dist(p: vec3<f32>) -> f32 {
-    let wall = R0 - length(p.xy - centre(p.z));
-    return min(blocks(p).d, wall);
+// Compare squared distances for all nine boxes. Pack the three rows
+// together so columns share row hashes, and rows share the same axes.
+// Travel only needs the outside distance. For normal samples inside
+// boxes we also need the signed part of sd_box.
+fn dist(p: vec3<f32>, twist: mat2x2<f32>, signed_distance: bool) -> f32 {
+    let offset = p.xy - centre(p.z);
+    let q = twist * offset;
+    let col = floor((angle(q) / TAU + 0.5) * N);
+    let row = floor(p.z / L);
+    let rows = vec3<f32>(row - 1.0, row, row + 1.0);
+    let seeds = vec3<u32>(pcg(u32(i32(rows.x))), pcg(u32(i32(rows.y))), pcg(u32(i32(rows.z))));
+    let z = abs(p.z - (rows + 0.5) * L) - L * 0.485;
+    let dz = max(z, vec3<f32>(0.0));
+    var best = vec3<f32>(R0 * R0);
+    for (var i = -1; i <= 1; i++) {
+        let id = col + f32(i);
+        let a = ((id + 0.5) / N - 0.5) * TAU;
+        let radial = vec2<f32>(cos(a), sin(a));
+        let side = abs(dot(q, vec2<f32>(-radial.y, radial.x))) - PI * R0 / N * 0.97;
+        let dx = max(side, 0.0);
+        let x = u32(select(select(id, id + N, id < 0.0), id - N, id >= N));
+        let h = vec3<f32>(f32(pcg(x + seeds.x)), f32(pcg(x + seeds.y)), f32(pcg(x + seeds.z))) / 4294967295.0;
+        // Keep the same order of operations as sd_box at grazing edges.
+        let inner = R0 - DEPTH * h * 0.75;
+        let extent = (R0 + 0.3 - inner) * 0.5;
+        let y = abs(dot(q, radial) - (inner + extent)) - extent;
+        let dy = max(y, vec3<f32>(0.0));
+        var d2 = dx * dx + dy * dy + dz * dz;
+        if signed_distance {
+            let inside = min(max(max(y, z), vec3<f32>(side)), vec3<f32>(0.0));
+            d2 -= inside * inside;
+        }
+        best = min(best, d2);
+    }
+    let nearest = min(best.x, min(best.y, best.z));
+    let d = select(1.0, -1.0, nearest < 0.0) * sqrt(abs(nearest));
+    return min(R0 - length(offset), d);
 }
 
-fn normal_at(p: vec3<f32>) -> vec3<f32> {
+fn normal_at(p: vec3<f32>, twist: mat2x2<f32>) -> vec3<f32> {
     let e = vec2<f32>(0.002, 0.0);
     return normalize(vec3<f32>(
-        dist(p + e.xyy) - dist(p - e.xyy),
-        dist(p + e.yxy) - dist(p - e.yxy),
-        dist(p + e.yyx) - dist(p - e.yyx)));
+        dist(p + e.xyy, twist, true) - dist(p - e.xyy, twist, true),
+        dist(p + e.yxy, twist, true) - dist(p - e.yxy, twist, true),
+        dist(p + e.yyx, twist, true) - dist(p - e.yyx, twist, true)));
 }
 
 @fragment
@@ -91,8 +125,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var t = 0.0;
     var hit = false;
     var steps = 0.0;
+    let twist = rot(0.5 * sin(u.clock4.z * 0.02));
     for (var i = 0; i < 110; i++) {
-        let d = dist(ro + rd * t);
+        let d = dist(ro + rd * t, twist, false);
         steps = f32(i);
         if d < 0.001 * (1.0 + t) {
             hit = true;
@@ -112,7 +147,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     if hit {
         let pos = ro + rd * t;
-        let n = normal_at(pos);
+        let n = normal_at(pos, twist);
         let b = blocks(pos);
         // Warm light down the tunnel plus a dim headlight from the camera.
         let far_l = vec3<f32>(centre(z + 8.0), z + 8.0) - pos;

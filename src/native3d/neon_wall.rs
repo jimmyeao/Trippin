@@ -319,7 +319,14 @@ impl Show for NeonWall {
         // gentle three-quarter views from the left and from low right.
         let sb = self.lit.shot(b);
         let dolly = (self.lit.travel / 64.0 * PI * 2.0).sin();
-        let wide_z = ((self.half_w + 0.9) / (25.0f32.to_radians().tan() * out.aspect)).max(5.0);
+        // Far enough back for the width *and* the height (50 degree
+        // vertical lens): 4 lines are ~4.9 m tall, and fitting the width
+        // alone cut the bottom line in half (M2 run, "8 DAYS OF CHRISTMAS").
+        // The margin covers the three-quarter shots' offsets and the dolly.
+        let tan_v = 25.0f32.to_radians().tan();
+        let fit_w = (self.half_w + 0.9) / (tan_v * out.aspect);
+        let fit_h = ((self.top - self.bottom) * 0.5 + 1.1) / tan_v;
+        let wide_z = fit_w.max(fit_h).max(5.0);
         let mid_y = (self.top + self.bottom) * 0.5;
         let look = [0.0, mid_y, 0.0];
         let pos = match wrap(sb, 3) {

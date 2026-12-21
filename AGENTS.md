@@ -1732,7 +1732,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   nothing, by design. `Track` equality ignores `pos`/`duration`, so the
   now-playing thread copies them onto the shown track every poll. The
   trippin-agent doesn't send a position yet (a remote track places by
-  ear).
+  ear). `TRIPPIN_LYRICS_DEBUG=1` logs each lookup/placement status change
+  (the panel shows the latest under Live lyrics).
 - **Editor File > Open… on audio starts a new set** (`Msg::LoadSong(p,
   true)`): the old show is saved first if it has changes, stopped, and
   the timeline replaced. Open and Add song once shared one pick slot and
