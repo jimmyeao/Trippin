@@ -335,6 +335,18 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "lyra_cascade_3d" | "ember_meridian"
         | "vesper_quill_3d" | "inner_weather"
         | "cinder_vault_3d"
+        | "leviathan_engine_3d" | "liquid_god_3d" | "reactor_3d"
+        | "shard_storm_3d" | "infinity_cathedral_3d" | "chrome_serpent_3d"
+        | "singularity_3d" | "neon_downpour_3d" | "gravity_well_3d"
+        | "panorama_3d"
+        | "summit_array_3d"
+        | "endless_fold_3d"
+        | "heart_of_fire_3d"
+        | "trefoil_cable_3d"
+        | "spine_garden_3d"
+        | "induction_hall_3d" | "suspended_mass_3d" | "light_tide_3d"
+        | "parallax_vault_3d" | "black_quarry_3d" | "blade_field_3d"
+        | "flux_drive_3d" | "opal_drift"
         | "pelagic_lace_3d" | "cathode_orchard"
         | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
         | "warehouse_haze" | "stage_rig") && lens[3] == 0.0 {
@@ -3318,6 +3330,18 @@ mod tests {
             "lyra_cascade_3d", "ember_meridian",
             "vesper_quill_3d", "inner_weather",
             "cinder_vault_3d",
+            "leviathan_engine_3d", "liquid_god_3d", "reactor_3d",
+            "shard_storm_3d", "infinity_cathedral_3d", "chrome_serpent_3d",
+            "singularity_3d", "neon_downpour_3d", "gravity_well_3d",
+            "panorama_3d",
+            "summit_array_3d",
+            "endless_fold_3d",
+            "heart_of_fire_3d",
+            "trefoil_cable_3d",
+            "spine_garden_3d",
+            "induction_hall_3d", "suspended_mass_3d", "light_tide_3d",
+            "parallax_vault_3d", "black_quarry_3d", "blade_field_3d",
+            "flux_drive_3d", "opal_drift",
             "pelagic_lace_3d", "cathode_orchard",
             "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",
         ] {

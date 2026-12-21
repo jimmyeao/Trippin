@@ -98,6 +98,11 @@ overlays.
   rising with the track). Brightness is the least important channel. Every
   new or reworked scene needs at least one audio→shape and one
   audio→motion mapping.
+- **Compose motion through the frame.** The owner wants the subject,
+  viewpoint or focus of attention to travel as well as react to sound.
+  Check a sequence across several beats in both landscape and portrait.
+  For hero subjects, `Scene::tracking` in `native3d/impact/craft.rs` and
+  `travel_frame` in `common.wgsl` put the long sweep on the long axis.
 - **Architecture never changes shape.** Buildings, walls, towers, bar
   baselines and floors stay put. Shape reactions belong on abstract objects,
   lights, screens and displays. (Past bugs: skyscraper tops bouncing, and
@@ -144,9 +149,22 @@ overlays.
   gimbal_rings_3d, beam_sweep, comets (the scene; the accent stays),
   dot_wave, ink_3d, light_trails, metaballs, sun_rays, synthwave
   (synthwave_3d stays), ribbons, scope and tide_lines, then breakwater ("the
-  lighthouse"), type_field, crystal_cave, now_playing and roche_choir;
+  lighthouse"), type_field, crystal_cave, now_playing, roche_choir and
+  titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
+- **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,
+  Trefoil Cable, Spine Garden, Opal Eye, Quicksilver, Phase Stack, Prism Lance,
+  Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
+  Firebird and Final Approach were selected for revision. The other 33 are
+  retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
+- **Native installations** (`native3d/hall.rs`) use the optional wet slab
+  material on `Floor`. Keep concrete, stone, hardware and ambient haze grey.
+  The artwork or palette colours belong on emitters (including luminous
+  screens), local halos and their reflections in metal and the wet floor.
+  Rebuild after changing `shaders/native3d/effects.wgsl`
+  as the renderer embeds it even though --check-shaders reads it from disk.
+  The individual show shaders such as `hall.wgsl` are read at runtime.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and
@@ -516,7 +534,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (`build` its meshes once, `frame` fills a `Frame`: camera, 128 vec4
   globals, up to 1024 draws, each with a full `Xf` transform), reading `native3d::Rx`, the Rust port of the Unity
   kit's `Rx`/`DropDirector`/`Eased` (same vocabulary: `beat_s`, `clk`,
-  `kick`, `spec_at`, `gain`, `tension`, `impact`). `pass.rs` renders HDR
+  `kick`, `spec_at`, `gain`, `tension`, `impact`). Check the native clock
+  names when choosing a band. `Rx::tick` assigns `clk_bass` the whole mix
+  (`clock4[0]`), `clk` the bass, `clk_mh` the mids and `clk_high` the
+  stronger of the two high bands. Synthetic snaps give all four the same
+  value, so use `--snap-track` to check independent motion.
+  `pass.rs` renders HDR
   into the scene target before the scene pass (whose `fs_main` stub is
   skipped), so bloom, tone mapping, the finish and the dancer apply as for
   any scene; the app, snaps and panel thumbnails all draw it, and
@@ -613,6 +636,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   formations that don't divide 4096 beats.
   `Frame::mirror_floor(y, fog, gain)` reflects only draws,
   beams and glows submitted **before** the call. Submit haze afterwards.
+  `fog` is a distance in scene units. Reflections fade completely at
+  that distance (`fs_ground` in effects.wgsl). A density like 0.03
+  blacked out Infinity Cathedral's entire floor. It uses 130.
+  `BeamStyle::core` controls the falloff across the beam. A low value
+  leaves hard edges on the billboard. Try 52 for shafts in haze or 86
+  for short lightning segments (`native3d/impact`).
   Stop opaque walls at the floor plane. A wall extending below it can
   overlap its reflected copy and flicker in horizontal bands.
   The reflected camera reuses the geometry and instance buffers. The
