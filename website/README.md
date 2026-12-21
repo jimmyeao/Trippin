@@ -12,7 +12,9 @@ Its English captions are in `site/img/launch.vtt`. The high-bitrate master,
 voice tracks and edit project live outside the public repo. Update the track
 timings in the captions whenever the edit changes.
 
-The homepage uses a separate muted 720p loop, `site/img/reel.mp4`.
+The homepage uses a separate muted loop, `site/img/reel.mp4` (720p) or
+`site/img/reel-1080p.mp4` on screens at least 1600 CSS pixels wide.
+Both versions use identical cuts and fill the full width of the viewport.
 Keep the scene names in `reel.json` aligned with the cuts in seconds.
 The loop opens on Blade Field. Its WebP still doubles as the poster and
 the reduced-motion background. The link preview uses `site/img/hero.jpg`.

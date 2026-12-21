@@ -25,7 +25,6 @@ function syncVideos() {
       video.pause();
       continue;
     }
-    if (video.dataset.src && !video.src) video.src = video.dataset.src;
     video.play().catch(() => {});
   }
 }

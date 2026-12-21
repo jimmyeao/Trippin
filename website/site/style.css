@@ -160,13 +160,13 @@ nav ul a.on{color:var(--text)}
   .page-hero{padding-top:110px}
 }
 
-/* The display stays visible beside the copy, including on wide screens. */
-.hero.reel{min-height:clamp(620px,51vw,880px);display:flex;align-items:center;text-align:left;isolation:isolate;padding:125px 0 98px}
+/* Only the copy is inset. Keep both the poster and the moving reel edge-to-edge. */
+.hero.reel{min-height:clamp(620px,51vw,94svh);display:flex;align-items:center;text-align:left;isolation:isolate;padding:125px 0 98px}
 .hero.reel::before{display:none}
-.hero.reel .wrap{width:100%;max-width:1280px;padding-inline:clamp(36px,5vw,84px)}
-.reel-bg{position:absolute;inset:0 0 0 12%;z-index:-1;background:#06060d url(img/showcase/blade-field.webp) center/cover}
+.hero.reel .wrap{width:100%;max-width:none;padding-inline:clamp(5vw,50% - 560px,14vw)}
+.reel-bg{position:absolute;inset:0;z-index:-1;background:#06060d url(img/showcase/blade-field.webp) center/cover}
 .reel-bg video{display:block;width:100%;height:100%;object-fit:cover}
-.reel-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg),rgba(7,6,13,.84) 16%,rgba(7,6,13,.4) 39%,transparent 68%),linear-gradient(0deg,var(--bg),transparent 24%,transparent 76%,#07060d88)}
+.reel-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,6,13,.4),rgba(7,6,13,.8) 18%,rgba(7,6,13,.66) 35%,transparent 64%),linear-gradient(0deg,var(--bg),transparent 22%,transparent 78%,#07060d88)}
 .kicker{display:flex;align-items:center;gap:13px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.17em}
 .kicker::before{content:"";height:3px;width:48px;background:var(--grad)}
 .hero.reel h1{font-size:clamp(68px,6.5vw,100px);line-height:.98;margin:21px 0 23px;max-width:none;letter-spacing:-.046em}
@@ -210,6 +210,9 @@ nav ul a.on{color:var(--text)}
 html:has(.screening[open]){overflow:hidden}
 :focus-visible{outline:3px solid #74f7ff;outline-offset:3px}
 @media (hover:hover) and (prefers-reduced-motion:no-preference){.scene:hover img{transform:scale(1.05)}}
+@media(min-width:861px) and (max-width:1279px){
+  .reel-bg::after{background:linear-gradient(90deg,rgba(7,6,13,.66),rgba(7,6,13,.72) 43%,transparent 76%),linear-gradient(0deg,var(--bg),transparent 22%,transparent 78%,#07060d88)}
+}
 @media(max-width:860px){
   .hero.reel{min-height:0;display:block;text-align:center;padding:calc(60px + 54vw) 0 36px}
   .reel-bg{inset:60px 0 auto;height:56.25vw}
