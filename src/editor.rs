@@ -198,9 +198,9 @@ impl Editor {
         let mut cmd = Vec::new();
         // Read before the timeline lock is taken (lock order: AGENTS.md);
         // a change goes back as a command.
-        let (accent_shows, lyrics_online) = {
+        let (accent_shows, lyrics_online, camera_enabled) = {
             let s = settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.accent_shows, s.lyrics_online)
+            (s.accent_shows, s.lyrics_online, !s.camera.trim().is_empty())
         };
 
         // Scene thumbnails rendered on the render thread land in the shared
@@ -852,7 +852,7 @@ impl Editor {
                 .size_range(200.0..=400.0)
                 .show(ui, |ui| {
                     inspector(
-                        ui, doc_opt, scenes, scene_titles, routines, clip_titles, thumbs,
+                        ui, doc_opt, scenes, scene_titles, camera_enabled, routines, clip_titles, thumbs,
                         *sel_cue, *sel_clip, *cursor_s, *snap, dirty, &mut cmd,
                     );
                 });
@@ -894,7 +894,7 @@ impl Editor {
                         .horizontal_scroll_offset(0.0)
                         .show(ui, |ui| match *lib_tab {
                             LibTab::Scenes => {
-                                for name in scenes.iter().filter(|n| show(n)) {
+                                for name in scenes.iter().filter(|n| crate::camera::scene_visible(n, camera_enabled) && show(n)) {
                                     let key = format!("scene:{name}");
                                     let tex = lib_thumb(
                                         ui, &key, thumbs, want_thumbs, None, &mut cmd,
@@ -2857,6 +2857,7 @@ fn inspector(
     doc_opt: &mut Option<Timeline>,
     scenes: &[String],
     scene_titles: &[String],
+    camera_enabled: bool,
     routines: &[String],
     clip_titles: &[String],
     thumbs: &HashMap<String, egui::TextureHandle>,
@@ -2970,6 +2971,7 @@ fn inspector(
                     &mut kind,
                     scenes,
                     scene_titles,
+                    camera_enabled,
                     routines,
                     clip_titles,
                     egui::Id::unique(("insp", i)),

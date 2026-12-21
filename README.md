@@ -785,8 +785,11 @@ test groove on one strip.
 
 ### Camera scenes
 
-Pick a webcam under **Settings > Camera** and these scenes join the
-rotation, all mirrored like a selfie:
+With **Settings > Camera** set to **Off**, camera-only scenes and effects
+are hidden. Picking an input restores them, including your favourites.
+Auto waits for live frames before playing camera scenes. Turning the
+camera layer off with Q leaves the input available for individual scenes.
+The camera scenes are mirrored like a selfie.
 
 - **Camera Outline**: you, traced in lines of light with trails streaming
   out from the centre. The lines thicken with the bass and ripple with the
@@ -878,11 +881,20 @@ It applies to the window and to Spout/NDI alike. `--snap all --snap-flash 8
 --snap-size 320x180` counts each scene's flashes per second (`flash.tsv`);
 add `--snap-safe` to measure with the switch on.
 
-### Video output: Spout and NDI
+### Video output with Virtual Camera, Spout and NDI
 
 The finished frame goes out as a video source: scene, dancer, post FX,
 overlays, text and blackout.
 
+- **Virtual camera** (Windows). Install OBS Studio with its virtual camera
+  driver. In Trippin open **Stream > Video output**, choose a size and
+  frame rate, then check **Virtual camera**. Select **OBS Virtual Camera**
+  as the camera in the receiving app. OBS can stay closed. If it's already
+  sending its own picture, stop its virtual camera and Trippin will retry.
+  This sends video only. Select your audio separately in the receiving app.
+  Transparent areas appear black. To avoid feedback, choose a different
+  camera input in Trippin or leave it off. Uncheck the box to stop sharing.
+  Sharing starts off each time Trippin opens.
 - **Spout** (Windows, same PC). This is GPU texture sharing, so there's no
   network and no runtime to install. In OBS, add *Spout2 Capture*, which
   comes from the free Spout2 OBS plugin. It also works with Resolume,

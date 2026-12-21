@@ -8,11 +8,12 @@ struct ScenesView: View {
 
     var body: some View {
         let names = conn.info.scenes
-        let shown = names.indices.filter { filter.isEmpty || names[$0].localizedCaseInsensitiveContains(filter) }
+        let available = names.indices.filter { conn.state.cameraSet != false || !names[$0].hasPrefix("camera_") }
+        let shown = available.filter { filter.isEmpty || names[$0].localizedCaseInsensitiveContains(filter) }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
-                TextField("Filter \(names.count) scenes", text: $filter)
+                TextField("Filter \(available.count) scenes", text: $filter)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .foregroundStyle(Theme.text)

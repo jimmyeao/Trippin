@@ -1,8 +1,8 @@
 //! External video output. When enabled, `Renderer::render` re-runs the
 //! present pass (post FX, overlays and text included) into an offscreen BGRA
 //! target at the output resolution, copies it to a staging buffer, and a
-//! worker thread ships each frame to the sinks: NDI (network) and Spout
-//! (Windows GPU texture sharing — OBS's Spout2 source). The render thread
+//! worker thread ships each frame to NDI and, on Windows, to Spout and
+//! the OBS Virtual Camera driver. The render thread
 //! never waits on a sink — if both staging buffers are still in flight the
 //! frame is just dropped. Frames carry alpha (transparent-background mode).
 
@@ -49,6 +49,7 @@ pub struct Conf {
     pub name: String,
     pub ndi: bool,
     pub spout: bool,
+    pub virtual_camera: bool,
     /// Transparent background: frames are un-premultiplied before sending
     /// (NDI and Spout receivers expect straight alpha).
     pub transparent: bool,
@@ -91,6 +92,8 @@ pub struct Output {
     /// Sinks that came up (for the status line), and why others didn't.
     ndi_on: bool,
     spout_name: Option<String>,
+    #[cfg(windows)]
+    virtual_status: Option<crate::virtualcam::Status>,
     errs: Vec<String>,
     interval: Duration,
     last: Instant,
@@ -117,7 +120,7 @@ impl Output {
                 Ok(s) => Some(s),
                 // With Spout also on, a missing NDI runtime shouldn't take
                 // Spout down with it.
-                Err(e) if conf.spout => {
+                Err(e) if conf.spout || conf.virtual_camera || conf.record => {
                     errs.push(format!("NDI: {e:#}"));
                     None
                 }
@@ -173,7 +176,11 @@ impl Output {
         // The Spout sender's D3D11 objects live on the worker thread; it
         // reports back whether the sender came up.
         let (up_tx, up_rx) = mpsc::channel::<Result<String, String>>();
+        #[cfg(windows)]
+        let virtual_status = conf.virtual_camera.then(crate::virtualcam::Status::default);
         let worker = {
+            #[cfg(windows)]
+            let camera_status = virtual_status.clone();
             let staging = staging.clone();
             let in_flight = in_flight.clone();
             let conns = conns.clone();
@@ -204,6 +211,8 @@ impl Output {
                     let _ = up_tx.send(Err("Spout is Windows-only (use NDI on macOS)".into()));
                 }
                 drop(up_tx);
+                #[cfg(windows)]
+                let mut camera = camera_status.map(|status| crate::virtualcam::Sender::new(width, height, fps, status));
                 let mut counted = Instant::now() - Duration::from_secs(10);
                 let mut sent = 0u64;
                 let mut logged = Instant::now();
@@ -213,6 +222,12 @@ impl Output {
                             let buf = &staging[i];
                             if let Ok(mapped) = buf.slice(..).get_mapped_range() {
                                 crate::rec::frame_in(width, height, row_bytes, &mapped);
+                                // NV12 has no alpha. The original premultiplied pixels
+                                // already give us a clean composite over black.
+                                #[cfg(windows)]
+                                if let Some(camera) = &mut camera {
+                                    camera.send(&mapped, row_bytes as usize);
+                                }
                                 let range: &[u8] = match &unpremul {
                                     Some(lut) => {
                                         scratch.clear();
@@ -281,7 +296,7 @@ impl Output {
                 Err(_) => errs.push("Spout: sender didn't start".into()),
             }
         }
-        if !ndi_on && spout_name.is_none() && !conf.record {
+        if !ndi_on && spout_name.is_none() && !conf.record && !conf.virtual_camera {
             drop(tx);
             let _ = worker.join();
             return Err(anyhow::anyhow!(errs.join(" · ")));
@@ -290,6 +305,8 @@ impl Output {
         Ok(Output {
             ndi_on,
             spout_name,
+            #[cfg(windows)]
+            virtual_status,
             errs,
             interval: Duration::from_secs_f64(1.0 / f64::from(conf.fps.max(1))),
             last: Instant::now() - Duration::from_secs(1),
@@ -427,6 +444,10 @@ impl Output {
         }
         if let Some(n) = &self.spout_name {
             parts.push(format!("Spout \"{n}\" — live"));
+        }
+        #[cfg(windows)]
+        if let Some(status) = &self.virtual_status {
+            parts.push(status.message());
         }
         parts.extend(self.errs.iter().cloned());
         if parts.is_empty() {
