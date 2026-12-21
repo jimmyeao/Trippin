@@ -1048,7 +1048,10 @@ fn perform_tab(
         Tristate::Off => false,
     };
     let q = filter.to_lowercase();
-    let shown: Vec<usize> = (0..scenes.len())
+    let camera_enabled = !s.camera.trim().is_empty();
+    let available = (0..scenes.len()).filter(|&i| crate::camera::scene_visible(&scenes[i], camera_enabled));
+    let total = available.clone().count();
+    let shown: Vec<usize> = available.clone()
         .filter(|&i| {
             let n = &scenes[i];
             if !q.is_empty() {
@@ -1068,11 +1071,13 @@ fn perform_tab(
             }
         })
         .collect();
-    let rotating: Vec<usize> = (0..scenes.len())
+    let camera_live = crate::camera::LIVE.load(std::sync::atomic::Ordering::Relaxed);
+    let rotating: Vec<usize> = available
         .filter(|&i| {
             // Video scenes rotate only with their clip on disk (the same
             // gate as the auto-pilot's).
-            crate::video::scene_ready(&scenes[i])
+            crate::camera::scene_visible(&scenes[i], camera_live)
+                && crate::video::scene_ready(&scenes[i])
                 && !s.disabled_scenes.contains(&scenes[i])
                 && if heavy.get(i).copied().unwrap_or(false) {
                     heavy_on
@@ -1106,7 +1111,7 @@ fn perform_tab(
         ui.add(
             egui::TextEdit::singleline(filter)
                 .desired_width((ui.available_width() * 0.5).min(320.0))
-                .hint_text(format!("filter {} scenes…", scenes.len())),
+                .hint_text(format!("filter {total} scenes…")),
         );
         for (c, l) in [
             (LibChip::All, "All"),
@@ -1179,7 +1184,7 @@ fn perform_tab(
     // Stats line: counts left, all on/off at the library's right edge.
     // They act on the scenes shown (the chip and the search), so "all off",
     // then Video, then "all on" leaves only the video scenes rotating.
-    let scope = if shown.len() == scenes.len() { "all" } else { "shown" };
+    let scope = if shown.len() == total { "all" } else { "shown" };
     // allocate_ui_with_layout pins the right edge to the real content width
     // (a panel doesn't shrink the parent's max_rect — right_to_left on the
     // parent would anchor into the inspector's gutter).
@@ -1192,7 +1197,7 @@ fn perform_tab(
                 "{} shown · {} of {} in rotation{} · click to preview · toggle to add/remove from rotation",
                 shown.len(),
                 in_rotation,
-                scenes.len(),
+                total,
                 style_note
             ))
             .size(10.5)
@@ -1809,10 +1814,10 @@ fn inspector_body(
         && !s.camera.is_empty()
         && !on_air.starts_with("camera_")
         && crate::camera::scene_params(on_air).is_empty();
-    if on_air == "camera_roto" || layer_roto {
+    if (on_air == "camera_roto" && !s.camera.is_empty()) || layer_roto {
         roto_controls(ui, s, if on_air == "camera_roto" { "Camera Rotoscope" } else { "camera layer · rotoscope" });
         ui.add_space(8.0);
-    } else if !crate::camera::scene_params(on_air).is_empty() {
+    } else if !s.camera.is_empty() && !crate::camera::scene_params(on_air).is_empty() {
         let title = st.scene_titles.get(st.scene).map(String::as_str).unwrap_or(on_air);
         camera_scene_controls(ui, s, on_air, title);
         ui.add_space(8.0);
@@ -3278,11 +3283,16 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
         card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         section_label(ui, "video output");
-        status_dot(
-            ui,
-            st.output.is_some(),
-            st.output.as_deref().unwrap_or("off — enable Spout or NDI"),
-        );
+        for line in st.output.as_deref().unwrap_or("Video output off").lines() {
+            #[cfg(windows)]
+            if let Some((crate::virtualcam::LABEL, state)) = line.split_once(" — ") {
+                if state != crate::virtualcam::LIVE {
+                    ui.small(egui::RichText::new(line).color(MUTED));
+                    continue;
+                }
+            }
+            status_dot(ui, st.output.is_some(), line);
+        }
         photo_safe_check(ui, s);
         egui::Grid::new("out_grid")
             .num_columns(2)
@@ -3300,6 +3310,13 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
                 ui.checkbox(&mut s.ndi_enabled, "NDI")
                     .on_hover_text("Over the network: OBS → NDI Source (needs the free NDI runtime / DistroAV plugin).");
             });
+            #[cfg(windows)]
+            grow(ui, "Webcam", |ui| {
+                let feedback = crate::camera::is_obs_input(&s.camera);
+                ui.add_enabled(!feedback, egui::Checkbox::new(&mut s.virtual_camera, crate::virtualcam::LABEL))
+                    .on_hover_text("Share the finished picture as OBS Virtual Camera for this session. Video only.")
+                    .on_disabled_hover_text("Choose a different camera input or turn it off in Settings first.");
+            });
             grow(ui, "Background", |ui| {
                 ui.selectable_value(&mut s.out_transparent, false, "Scenes");
                 ui.selectable_value(&mut s.out_transparent, true, "Transparent");
@@ -3314,13 +3331,19 @@ fn stream_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<Ui
                 }
             });
             });
+        #[cfg(windows)]
+        if s.virtual_camera {
+            ui.small("In your video app, select OBS Virtual Camera. OBS can stay closed.");
+            if s.out_transparent {
+                ui.small("The virtual camera shows transparent areas as black.");
+            }
+        }
         if s.out_transparent {
             ui.small("Scenes off: only the dancer, glow, overlays and text go out, with alpha — layer them over your camera in OBS.");
         }
         if st.output.is_none() {
             ui.small(
-                "Sends the finished frame (overlays included) to OBS or another display. \
-                 Spout for OBS on this PC, NDI across the network.",
+                "Send the finished picture, including overlays and text. The output name applies to Spout and NDI.",
             );
         }
         });
@@ -3364,13 +3387,9 @@ fn dancer_tab(
             ui.small("Silhouette layer, look and movement — one line only.");
             ui.add_space(4.0);
             ui.checkbox(&mut s.dancer_enabled, "Dancer layer on");
-            ui.checkbox(&mut s.dancer_camera, "Dance as me: my camera cut-out instead of a routine")
-                .on_hover_text(
-                    "The dancer layer becomes you: the camera's person cut-out (no green screen needed), \
-                     in whichever dancer look is on. Pick a camera on Settings first.",
-                );
-            if s.dancer_camera && s.camera.is_empty() {
-                ui.small("Pick a camera on the Settings page first.");
+            if !s.camera.trim().is_empty() {
+                ui.checkbox(&mut s.dancer_camera, "Dance as me: my camera cut-out instead of a routine")
+                    .on_hover_text("Use your camera cut-out in the current dancer look. No green screen needed.");
             }
             ctl_row(ui, "Dancer look", |ui| {
                 // A dropdown: six segmented buttons overflow the card.
@@ -3602,55 +3621,58 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
                 ui.add_enabled(s.echo != Tristate::Off, egui::Slider::new(&mut s.echo_amt, 0.0..=1.0));
             });
         });
-        ui.add_space(8.0);
-        let r2 = card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_label(ui, "camera layer");
-            // The webcam over every scene: behind it, or keyed in front.
-            ui.add_space(6.0);
-            {
-                use crate::config::{CamKey, CamLayer};
-                ctl_row(ui, "Camera", |ui| {
-                    segmented(
-                        ui,
-                        &mut s.camera_layer,
-                        &[(CamLayer::Off, "off"), (CamLayer::Behind, "behind"), (CamLayer::Front, "in front")],
+        let camera_height = if s.camera.trim().is_empty() {
+            0.0
+        } else {
+            ui.add_space(8.0);
+            let r2 = card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_label(ui, "camera layer");
+                // The webcam over every scene: behind it, or keyed in front.
+                ui.add_space(6.0);
+                {
+                    use crate::config::{CamKey, CamLayer};
+                    ctl_row(ui, "Camera", |ui| {
+                        segmented(
+                            ui,
+                            &mut s.camera_layer,
+                            &[(CamLayer::Off, "off"), (CamLayer::Behind, "behind"), (CamLayer::Front, "in front")],
+                        );
+                    });
+                    ui.small(if s.camera_layer == CamLayer::Front {
+                        "You over every scene, cut out by the key: Person needs no screen; or a green or blue screen, or a dark room."
+                    } else {
+                        "Behind: the camera shows through the scene's dark parts; lights and the dancer pass in front."
+                    });
+                    if s.camera_layer != CamLayer::Off {
+                        ctl_row(ui, "Key", |ui| {
+                            egui::ComboBox::from_id_salt("camera_key")
+                                .selected_text(s.camera_key.label())
+                                .show_ui(ui, |ui| {
+                                    for k in CamKey::ALL {
+                                        ui.selectable_value(&mut s.camera_key, k, k.label());
+                                    }
+                                });
+                        });
+                        ctl_row(ui, "Key tolerance", |ui| {
+                            ui.add_enabled(s.camera_key != CamKey::None, egui::Slider::new(&mut s.camera_tol, 0.0..=1.0));
+                        });
+                    }
+                    ctl_row(ui, "Camera amount", |ui| {
+                        ui.add_enabled(s.camera_layer != CamLayer::Off, egui::Slider::new(&mut s.camera_amt, 0.0..=1.0));
+                    });
+                    ui.add_enabled(
+                        s.camera_layer != CamLayer::Off,
+                        egui::Checkbox::new(&mut s.camera_roto, "Rotoscope: cartoon bands and ink outlines"),
                     );
-                });
-                ui.small(if s.camera.is_empty() {
-                    "Camera layer: pick a camera on Settings first."
-                } else if s.camera_layer == CamLayer::Front {
-                    "You over every scene, cut out by the key: Person needs no screen; or a green or blue screen, or a dark room."
-                } else {
-                    "Behind: the camera shows through the scene's dark parts; lights and the dancer pass in front."
-                });
-                if s.camera_layer != CamLayer::Off {
-                    ctl_row(ui, "Key", |ui| {
-                        egui::ComboBox::from_id_salt("camera_key")
-                            .selected_text(s.camera_key.label())
-                            .show_ui(ui, |ui| {
-                                for k in CamKey::ALL {
-                                    ui.selectable_value(&mut s.camera_key, k, k.label());
-                                }
-                            });
-                    });
-                    ctl_row(ui, "Key tolerance", |ui| {
-                        ui.add_enabled(s.camera_key != CamKey::None, egui::Slider::new(&mut s.camera_tol, 0.0..=1.0));
-                    });
+                    if s.camera_roto {
+                        ui.small("The rotoscope look's controls are on the Perform page, under the scene name.");
+                    }
                 }
-                ctl_row(ui, "Camera amount", |ui| {
-                    ui.add_enabled(s.camera_layer != CamLayer::Off, egui::Slider::new(&mut s.camera_amt, 0.0..=1.0));
-                });
-                ui.add_enabled(
-                    s.camera_layer != CamLayer::Off,
-                    egui::Checkbox::new(&mut s.camera_roto, "Rotoscope: cartoon bands and ink outlines"),
-                );
-                if s.camera_roto {
-                    ui.small("The rotoscope look's controls are on the Perform page, under the scene name.");
-                }
-            }
-        });
-        r1.response.rect.height() + 8.0 + r2.response.rect.height()
+            });
+            8.0 + r2.response.rect.height()
+        };
+        r1.response.rect.height() + camera_height
     };
     // The child uis didn't move the parent cursor — claim the row height.
     ui.add_space(h1.max(h2));
@@ -4187,6 +4209,7 @@ fn pick_named(
     cur: &mut String,
     ids: &[String],
     titles: &[String],
+    visible: impl Fn(&str) -> bool,
 ) -> bool {
     let mut changed = false;
     let cur_disp = ids
@@ -4199,7 +4222,7 @@ fn pick_named(
         .width(110.0)
         .selected_text(if cur.is_empty() { "pick…" } else { cur_disp })
         .show_ui(ui, |ui| {
-            for (i, o) in ids.iter().enumerate() {
+            for (i, o) in ids.iter().enumerate().filter(|(_, name)| visible(name)) {
                 let label = titles.get(i).map(String::as_str).unwrap_or(o);
                 changed |= ui.selectable_value(cur, o.clone(), label).changed();
             }
@@ -4231,13 +4254,14 @@ pub(crate) fn cue_param_ui(
     kind: &mut CueKind,
     scenes: &[String],
     scene_titles: &[String],
+    camera_enabled: bool,
     clips: &[String],
     clip_titles: &[String],
     id: egui::Id,
 ) -> bool {
     match kind {
-        CueKind::Scene(n) => pick_named(ui, id.with("sc"), n, scenes, scene_titles),
-        CueKind::Clip(n) => pick_named(ui, id.with("cl"), n, clips, clip_titles),
+        CueKind::Scene(n) => pick_named(ui, id.with("sc"), n, scenes, scene_titles, |name| crate::camera::scene_visible(name, camera_enabled)),
+        CueKind::Clip(n) => pick_named(ui, id.with("cl"), n, clips, clip_titles, |_| true),
         CueKind::Mode(m) => {
             ui.selectable_value(m, Mode::Auto, "auto").changed()
                 | ui.selectable_value(m, Mode::Static, "static").changed()
@@ -4776,7 +4800,12 @@ fn settings_tab(
                                     ui.label(egui::RichText::new("looking for cameras…").size(11.0));
                                 }
                                 for n in names {
-                                    ui.selectable_value(&mut s.camera, n.clone(), n);
+                                    if s.virtual_camera && crate::camera::is_obs_input(&n) {
+                                        ui.add_enabled(false, egui::Button::new(n))
+                                            .on_disabled_hover_text("Turn off Trippin Virtual Camera on Stream first.");
+                                    } else {
+                                        ui.selectable_value(&mut s.camera, n.clone(), n);
+                                    }
                                 }
                             });
                         // List the cameras while the picker is open and
@@ -5437,7 +5466,7 @@ fn midi_tab(
             0 => Action::ALL.iter().map(|a| (Target::Action(*a), a.label().to_string())).collect(),
             1 | 2 => scenes
                 .iter()
-                .filter(|n| *n != "void")
+                .filter(|n| *n != "void" && crate::camera::scene_visible(n, !s.camera.trim().is_empty()))
                 .map(|n| {
                     let t = if mu.kind == 1 { Target::Scene(n.clone()) } else { Target::QueueScene(n.clone()) };
                     (t, title(n))

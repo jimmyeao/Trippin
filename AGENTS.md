@@ -1861,6 +1861,16 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - **Transparent mode** (`Uniforms::misc4.x`): scenes are skipped, and
     present writes premultiplied alpha. The worker un-premultiplies, because
     NDI and Spout expect straight alpha.
+- **Camera scenes** use `camera::scene_visible` on the original indices.
+  Hide them with Settings > Camera off. Auto also requires live frames,
+  including when the playlist is empty. Keep saved cues and remote indices
+  stable. The camera layer and virtual output are independent of input.
+- **Virtual camera** (Windows, `virtualcam.rs`). Stream sends the output tap
+  to the registered OBS Virtual Camera driver for this session. Convert
+  before straight-alpha correction so transparent areas appear black.
+  The normal tests use a private queue. Only run the ignored
+  `obs_virtual_camera_bars` test with approval because it sends synthetic
+  bars to the actual virtual device for six seconds.
 - **Spout** (`spout.rs`): the `SpoutSenderNames` registry (256-byte slots,
   sorted), a 280-byte `SharedTextureInfo` per sender, and the mutexes
   `<name>_mutex` and `<name>_SpoutAccessMutex`. There's no Syphon on macOS

@@ -18,6 +18,17 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Pickers follow Settings > Camera, independent of the overlay switch or
+/// virtual output. Preserve the original indices for cues and remote commands.
+pub fn scene_visible(name: &str, camera_enabled: bool) -> bool {
+    camera_enabled || !name.starts_with("camera_")
+}
+
+/// Don't feed the output back into its own input.
+pub fn is_obs_input(device: &str) -> bool {
+    device.trim().eq_ignore_ascii_case("OBS Virtual Camera")
+}
+
 /// Frames are arriving from the picked camera.
 pub static LIVE: AtomicBool = AtomicBool::new(false);
 
@@ -422,6 +433,14 @@ fn run(_want: Arc<Mutex<String>>, _frame: Arc<Mutex<Frame>>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_picker_keeps_original_indices_and_restores_cameras() {
+        let names = ["camera_wake", "star_engine", "camera_future", "camera_flame", "camera_particles", "camera_roto", "panorama_3d"];
+        let visible = |on| (0..names.len()).filter(|&i| scene_visible(names[i], on)).collect::<Vec<_>>();
+        assert_eq!(visible(false), [1, 6]);
+        assert_eq!(visible(true), (0..names.len()).collect::<Vec<_>>());
+    }
 
     #[test]
     fn silhouette_scenes_share_a_cutout_but_only_particles_needs_flow() {

@@ -65,6 +65,8 @@ mod remote;
 mod rec;
 #[cfg(windows)]
 mod spout;
+#[cfg(windows)]
+mod virtualcam;
 mod output;
 mod palettes;
 mod panel;
@@ -285,7 +287,11 @@ fn director_scenes(r: &Renderer, s: &Settings, allowed: &[usize], calm: bool, di
 fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
     let names = r.scene_names();
     let heavy = r.scene_heavy();
-    let all = r.usable_scenes();
+    // Filter before the empty-playlist fallback too. Otherwise switching off
+    // all visible tiles could bring a camera scene back into rotation.
+    let mut all = r.usable_scenes();
+    let live = !s.camera.trim().is_empty() && camera::LIVE.load(Ordering::Relaxed);
+    all.retain(|&i| camera::scene_visible(&names[i], live));
     let date = today();
     // `@heavy` (raymarched) scenes need a GPU that can keep up; the user can
     // force them on or off regardless of the detected tier.
@@ -301,8 +307,6 @@ fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
         // via an explicit cue, never by autopilot or next/prev.
         .filter(|&i| names[i] != "void")
         .filter(|&i| !names[i].starts_with("unity_") || EXT_LIVE.load(Ordering::Relaxed))
-        // camera_* scenes: only while the picked webcam sends frames.
-        .filter(|&i| !names[i].starts_with("camera_") || camera::LIVE.load(Ordering::Relaxed))
         // video_* scenes (from effects packs): only with their clip on disk.
         .filter(|&i| video::scene_ready(&names[i]))
         .filter(|&i| !s.disabled_scenes.contains(&names[i]))
@@ -1327,6 +1331,7 @@ fn render_loop(
                             name: String::new(),
                             ndi: false,
                             spout: false,
+                            virtual_camera: false,
                             transparent: false,
                             record: true,
                             height: s.ndi_height,
@@ -1392,10 +1397,12 @@ fn render_loop(
                 }
             }
         }
-        r.set_output((s.ndi_enabled || s.spout_enabled || recorder.is_some()).then(|| output::Conf {
+        let virtual_camera = cfg!(windows) && s.virtual_camera && !camera::is_obs_input(&s.camera);
+        r.set_output((s.ndi_enabled || s.spout_enabled || virtual_camera || recorder.is_some()).then(|| output::Conf {
             name: s.ndi_name.clone(),
             ndi: s.ndi_enabled,
             spout: s.spout_enabled,
+            virtual_camera,
             transparent: s.out_transparent,
             record: recorder.is_some(),
             height: s.ndi_height,

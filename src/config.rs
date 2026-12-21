@@ -798,6 +798,9 @@ pub struct Settings {
     /// Spout output (Windows): GPU texture sharing with OBS's Spout2 source
     /// on the same PC — no network, no runtime to install.
     pub spout_enabled: bool,
+    /// Opt in each session so relaunching cannot unexpectedly broadcast.
+    #[serde(skip)]
+    pub virtual_camera: bool,
     /// Transparent background: scenes off, the dancer + overlays go out with
     /// alpha (NDI/Spout) to layer over a camera in OBS.
     pub out_transparent: bool,
@@ -965,6 +968,7 @@ impl Default for Settings {
             ndi_height: 1080,
             ndi_fps: 60,
             spout_enabled: false,
+            virtual_camera: false,
             out_transparent: false,
             rec_buffer: false,
             rec_keep_s: 60,
