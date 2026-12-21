@@ -52,6 +52,8 @@ pub(super) struct Floor {
     pub y: f32,
     pub fog: f32,
     pub gain: f32,
+    /// Optional wet slab tint in linear RGB and pool of light strength.
+    pub concrete: [f32; 4],
     pub draws: usize,
     pub beams: usize,
     pub glows: usize,

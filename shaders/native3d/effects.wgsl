@@ -8,6 +8,7 @@ struct Frame {
     g: array<vec4<f32>, 128>,
     ground: vec4<f32>, // floor y, fog distance, mirror gain, flow
     beam_depth: vec4<f32>, // optional start/end at centre and edge
+    concrete: vec4f, // wet slab tint and scatter, zero for the standard mirror
 };
 struct Beam {
     a: vec4<f32>, // start, width
@@ -142,6 +143,28 @@ fn vs_ground(@builtin(vertex_index) v: u32) -> Ground {
 @fragment
 fn fs_ground(i: Ground) -> @location(0) vec4<f32> {
     let p = i.wp.xz;
+    if (f.concrete.w > 0.) {
+        // Puddles interrupt the mirror image. Finer, anisotropic aggregate
+        // picks up the spill from the rig even outside its reflection.
+        let d = distance(i.wp, f.cam.xyz);
+        let v = normalize(i.wp - f.cam.xyz);
+        let path = length(p * vec2f(.078, .051));
+        let damp = fbm(vec3f(p * .49, 1.8));
+        // Filter subpixel grains along the receding axis to avoid a crawling floor.
+        let footprint = fwidth(p);
+        let coarse = noise2(p * vec2f(6., 3.)) - .5;
+        let fine = noise2(p * vec2f(28., 13.)) - .5;
+        let grit = .5 + .58*coarse/(1.+footprint.y*2.) + .42*fine/(1.+footprint.y*10.);
+        let pools = smoothstep(.32,.68, damp + .38*(grit-.5) + .24*(noise2(p*4.)-.5));
+        let light = exp(-path*path*1.55) * exp(-abs(v.x-.04)*3.2);
+        let joint = min(abs(fract(p.x/5.+.5)-.5),abs(fract(p.y/5.)-.5));
+        let seam = .45+.55*smoothstep(.0005,.003,joint);
+        let rough = pow(max(0., grit*1.32 + damp*.57), 4.);
+        let scatter = .009 + f.concrete.w*light*(.07+.63*rough)*(1.-.61*pools);
+        let visible = 1.-smoothstep(38.,f.ground.y,d);
+        let trans = f.ground.z*(.035+.55*pools)*visible*seam;
+        return vec4f(f.concrete.rgb*scatter*seam*visible,1.-trans);
+    }
     let wet = smoothstep(0.35, 0.65, fbm(vec3<f32>(p * 0.045, 1.7)));
     let grid = abs(fract(p / 6.0) - 0.5);
     let asphalt = vec3<f32>(0.008, 0.009, 0.012) + smoothstep(0.485, 0.5, max(grid.x, grid.y)) * 0.006;

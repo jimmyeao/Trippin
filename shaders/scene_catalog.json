@@ -1,4 +1,10 @@
 {
+  "induction_hall_3d": {"see": "nested white hoops opening into a gyroscope in a dark hangar", "mood": "hypnotic, precise", "colour": "ice white and blue steel"},
+  "suspended_mass_3d": {"see": "steel pendulums sweeping past a luminous cloud wall", "mood": "weighty, patient", "colour": "black chrome and frosted white"},
+  "light_tide_3d": {"see": "a ceiling of suspended pin lights rolling like an ocean", "mood": "dreamlike, spacious", "colour": "silver and midnight blue"},
+  "parallax_vault_3d": {"see": "a hall of nested industrial gates with light climbing the rails", "mood": "insistent, deep", "colour": "white neon and slate"},
+  "black_quarry_3d": {"see": "a floating slab of fractured basalt pulled apart in silhouette", "mood": "ominous, cinematic", "colour": "obsidian and glacial blue"},
+  "blade_field_3d": {"see": "banks of articulated light blades scissoring above wet concrete", "mood": "mechanical, driving", "colour": "white hot cores and blue haze"},
   "firebird": {"see": "a golden phoenix with sweeping flame feathers and a streaming tail", "mood": "exultant, fierce", "colour": "palette fire and gold"},
   "split_flap": {"see": "a kinetic wall of ceramic flaps turns to reveal moving fields of colour", "mood": "graphic, playful", "colour": "palette coral and aqua"},
   "star_engine": {"see": "a brilliant moving star with long fans of curved plasma and ejected sparks", "mood": "explosive, euphoric", "colour": "palette violet and electric blue"},

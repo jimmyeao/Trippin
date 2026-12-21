@@ -158,6 +158,10 @@ overlays.
   Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
   Firebird and Final Approach were selected for revision. The other 33 are
   retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
+- **Native installations** (`native3d/hall.rs`) use the optional wet slab
+  material on `Floor`. Rebuild after changing `shaders/native3d/effects.wgsl`
+  as the renderer embeds it even though --check-shaders reads it from disk.
+  The individual show shaders such as `hall.wgsl` are read at runtime.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
   big readable figure whose shape *is* the audio (bar heights are the
   spectrum; kicks send rings across a plate), moving on the smooth clocks. cymatics was "meh" and got reworked, and

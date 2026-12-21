@@ -1,4 +1,10 @@
 {
+  "induction_hall_3d": ["stage", "cold", "geometric"],
+  "suspended_mass_3d": ["stage", "cold", "slow"],
+  "light_tide_3d": ["stage", "cold", "organic"],
+  "parallax_vault_3d": ["stage", "cold", "geometric", "driving"],
+  "black_quarry_3d": ["stage", "dark", "abstract"],
+  "blade_field_3d": ["stage", "cold", "driving"],
   "firebird": ["character", "organic", "warm", "driving"],
   "split_flap": ["stage", "geometric", "neon"],
   "star_engine": ["space", "abstract", "driving"],

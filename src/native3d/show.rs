@@ -181,7 +181,7 @@ impl Frame {
     /// Basscore's shafts) afterwards. The reflections cost no extra slots.
     pub fn mirror_floor(&mut self, y: f32, fog: f32, gain: f32) {
         self.floor = Some(Floor {
-            y, fog, gain,
+            y, fog, gain, concrete: [0.; 4],
             draws: self.draws.len(),
             beams: self.beams.len(),
             glows: self.glows.len(),
@@ -300,6 +300,12 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "heart_of_fire" => Some(super::impact::Scene::Heart.show()),
         "trefoil_cable" => Some(super::impact::Scene::Cable.show()),
         "spine_garden" => Some(super::impact::Scene::Spines.show()),
+        "induction_hall" => Some(Box::new(super::hall::Hall::Induction)),
+        "suspended_mass" => Some(Box::new(super::hall::Hall::Mass)),
+        "light_tide" => Some(Box::new(super::hall::Hall::Tide)),
+        "parallax_vault" => Some(Box::new(super::hall::Hall::Vault)),
+        "black_quarry" => Some(Box::new(super::hall::Hall::Quarry)),
+        "blade_field" => Some(Box::new(super::hall::Hall::Blades)),
         "gravity_well" => Some(super::impact::Scene::Gravity.show()),
         "flux_drive" => Some(Box::new(super::flux_drive::FluxDrive)),
         "pelagic_lace" => Some(Box::new(super::pelagic_lace::PelagicLace)),

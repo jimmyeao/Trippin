@@ -36,6 +36,7 @@ struct FrameU {
     // Appended so existing shaders still see their original prefix.
     ground: [f32; 4],
     beam_depth: [f32; 4],
+    concrete: [f32; 4],
 }
 
 impl FrameU {
@@ -656,6 +657,7 @@ impl<S: Show + ?Sized> Native<S> {
             g: self.frame.g,
             ground: self.frame.floor.map_or([0.0, 1.0, 0.0, self.rx.flow], |m| [m.y, m.fog, m.gain, self.rx.flow]),
             beam_depth: self.frame.beam_depth,
+            concrete: self.frame.floor.map_or([0.; 4], |m| m.concrete),
         };
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&fu));
         if let Some(p) = &mut self.private { p.prepare(enc); }
@@ -852,6 +854,7 @@ mod tests {
             g: [[0.0; 4]; GLOBALS],
             ground: [0.0; 4],
             beam_depth: [0.0; 4],
+            concrete: [0.; 4],
         };
         let reflected = f.mirrored(2.0);
         assert_eq!(reflected.cam, [3.0, -5.0, -6.0, 1.0]);

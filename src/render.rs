@@ -344,6 +344,8 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "heart_of_fire_3d"
         | "trefoil_cable_3d"
         | "spine_garden_3d"
+        | "induction_hall_3d" | "suspended_mass_3d" | "light_tide_3d"
+        | "parallax_vault_3d" | "black_quarry_3d" | "blade_field_3d"
         | "flux_drive_3d" | "opal_drift"
         | "pelagic_lace_3d" | "cathode_orchard"
         | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
@@ -3337,6 +3339,8 @@ mod tests {
             "heart_of_fire_3d",
             "trefoil_cable_3d",
             "spine_garden_3d",
+            "induction_hall_3d", "suspended_mass_3d", "light_tide_3d",
+            "parallax_vault_3d", "black_quarry_3d", "blade_field_3d",
             "flux_drive_3d", "opal_drift",
             "pelagic_lace_3d", "cathode_orchard",
             "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",

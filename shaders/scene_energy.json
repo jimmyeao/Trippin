@@ -1,4 +1,10 @@
 {
+  "induction_hall_3d": 0.62,
+  "suspended_mass_3d": 0.39,
+  "light_tide_3d": 0.53,
+  "parallax_vault_3d": 0.74,
+  "black_quarry_3d": 0.66,
+  "blade_field_3d": 0.78,
   "firebird": 0.78,
   "split_flap": 0.72,
   "star_engine": 0.85,
