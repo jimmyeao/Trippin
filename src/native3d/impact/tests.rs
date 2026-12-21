@@ -86,6 +86,54 @@ fn scenes_survive_cut_drop_and_clock_wrap() {
 }
 
 #[test]
+fn tracking_follows_the_long_axis_and_loops_without_a_cut() {
+    for scene in [
+        Scene::Scarab,
+        Scene::Owl,
+        Scene::Harp,
+        Scene::Crown,
+        Scene::Shell,
+        Scene::Jet,
+        Scene::Vinyl,
+        Scene::Pistons,
+        Scene::Rails,
+        Scene::Iris,
+        Scene::Fold,
+        Scene::Heart,
+        Scene::Cable,
+        Scene::Time,
+        Scene::Spines,
+    ] {
+        for aspect in [16. / 9., 9. / 16.] {
+            let mut out = Frame {
+                aspect,
+                ..Default::default()
+            };
+            let cam = out.cam;
+            let mut sample = |beat: f32| {
+                out.cam = cam;
+                let t = TAU * beat / 64.;
+                scene.tracking(&mut out, t, 2. * t, 2. * t);
+                out.g[7]
+            };
+            let start = sample(0.);
+            let end = sample(4096.);
+            let axis = usize::from(aspect < 1.);
+            let mut lo = 0_f32;
+            let mut hi = 0_f32;
+            for i in 0..128 {
+                let shift = sample(i as f32 * 0.5);
+                assert!(shift[1 - axis].abs() < 0.1);
+                lo = lo.min(shift[axis]);
+                hi = hi.max(shift[axis]);
+            }
+            assert!(hi - lo > 0.39);
+            assert!(start.iter().zip(end).all(|(a, b)| (a - b).abs() < 0.001));
+        }
+    }
+}
+
+#[test]
 fn face_and_facets_have_consistent_normals() {
     let m = sculpture::face();
     assert!(m.outward_share() > 0.999);

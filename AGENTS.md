@@ -98,6 +98,11 @@ overlays.
   rising with the track). Brightness is the least important channel. Every
   new or reworked scene needs at least one audio→shape and one
   audio→motion mapping.
+- **Compose motion through the frame.** The owner wants the subject,
+  viewpoint or focus of attention to travel as well as react to sound.
+  Check a sequence across several beats in both landscape and portrait.
+  For hero subjects, `Scene::tracking` in `native3d/impact/craft.rs` and
+  `travel_frame` in `common.wgsl` put the long sweep on the long axis.
 - **Architecture never changes shape.** Buildings, walls, towers, bar
   baselines and floors stay put. Shape reactions belong on abstract objects,
   lights, screens and displays. (Past bugs: skyscraper tops bouncing, and
