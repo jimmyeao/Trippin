@@ -28,12 +28,9 @@ Download `Trippin-Setup-<version>.exe` from the GitHub **Releases** page and
 run it.
 Settings are saved to `%APPDATA%\Trippin\trippin.json`.
 
-To release a new version: **Actions → Build installer → Run workflow**, enter
-the version (e.g. `0.2.0`) — it bumps `Cargo.toml`, commits, tags `v<version>`,
-builds the installer and publishes the release. Or do it by hand: bump
-`version` in `Cargo.toml`, then `git tag v0.2.0 && git push origin v0.2.0`.
-The workflow only runs for `v*` tags and manual runs (pushes and PRs don't
-build, to save Actions minutes); run it with a blank version for a test build.
+Maintainers use the [release checklist](docs/windows-release.md). A version
+tag stages a draft for Windows signing and review. **Run workflow** builds
+test artifacts only. Branch pushes and pull requests do not run release CI.
 
 Build the installer locally (needs Inno Setup 6):
 

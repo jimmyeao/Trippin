@@ -84,7 +84,12 @@ Tick **Settings → Director → Unity engine link** in Trippin. That's all — 
 
 Users never install it: if no player is found, Trippin downloads this platform's zip from the `unity-engine-vN` GitHub release (checksum pinned in `engine.rs::ASSET`), unpacks it into `<data dir>/unity/` and launches it — about 36 MB on Windows, roughly 10 s. `TRIPPIN_ENGINE_FRESH=1` ignores local builds to test that path.
 
-**Publishing a new engine version** is part of every app release: `python tools/release.py X.Y.Z` (repo root) sees that the Unity project changed since the pinned engine, builds Windows and `-stageMac`, zips both (no `*_DoNotShip`, Mac `Contents/MacOS/*` executable), publishes `unity-engine-vN` with `--latest=false`, and bumps `RELEASE_BASE`, the `ASSET` names and checksums and `ENGINE_VERSION`. Don't publish one by hand. Existing installs update themselves: the download writes `ENGINE_VERSION` (the asset name) into `<data dir>/unity/`, and a folder whose stamp doesn't match `ASSET` is downloaded again.
+**New engine releases are on hold.** Trippin currently downloads the
+pinned engine. The app signing queue covers the app installer and portable
+Agent only. A changed Unity project stops the release helper before it
+pushes a tag. A separate reviewed pipeline must sign TrippinStage.exe,
+preserve vendor files, package both players, then verify the final archive
+hashes before changing the pins. See the [release checklist](../docs/windows-release.md).
 
 Trippin looks for the player next to itself (`unity/TrippinStage.exe`, or `Contents/Resources/unity/TrippinStage.app` on macOS), then in `<data dir>/unity/`, then this folder's `Build/` (`BuildMac/` on macOS).
 

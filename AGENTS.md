@@ -258,17 +258,16 @@ overlays.
 - **CI costs the owner money.** `release.yml` runs only on `v*` tags and
   manual dispatch; don't add push/PR triggers back. One release = one tag
   push = one run.
-- **Releases: one command, `python tools/release.py X.Y.Z`** (on the Windows
-  dev box, clean master; `--dry-run` first). It rebuilds and publishes the
-  Unity engine when `unity/` changed since the pinned one (and pins it in
-  engine.rs), fetches every pinned download (engine zips, lyrics-by-ear
-  models) against its SHA, bumps `Cargo.toml`, tags `vX.Y.Z` (which runs
-  release.yml for the installers), waits for CI and checks the release is
-  complete and GitHub's latest. Never bump and tag by hand: v0.32.1 went
-  out pinned to engine v23 while its code needed v24 (owner: "THE POINT IS
-  THIS SHOULD ALL BE 1 PIPELINE"). Side releases (engines, models) are
-  always `--latest=false`: the website and update check follow "latest".
-  Only when asked.
+- **Releases** follow [docs/windows-release.md](docs/windows-release.md).
+  Only when approved, run `python tools/release.py X.Y.Z --dry-run` first
+  on clean Windows master, then the same command without `--dry-run`.
+  It verifies pinned downloads and pushes the version and tag. CI creates
+  one Actions draft containing the Mac packages. Windows signing and
+  publication require separate approval. Never publish an unsigned fallback,
+  bump/tag by hand or use a manual dispatch for release. Changes to
+  `.github/workflows/release.yml` or `installer/trippin.iss` require a fresh
+  local pin review. Unity player changes block release until its separate
+  Windows archive can be signed before the app pins its checksum.
 - **The iOS remote archives on every push to master** (Xcode Cloud), even with no iOS change.
   Once a version is on App Store Connect, re-archiving it fails ("Preparing build for App Store
   Connect failed", the check shows action_required) until `MARKETING_VERSION` and
