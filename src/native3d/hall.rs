@@ -2,7 +2,7 @@
 //! The rig is permanent. Music moves the suspended objects and the active
 //! portions of the light strips, never the structure or the camera directly.
 use super::{
-    mesh::{self, MeshData, V3, add, cross, len, mul, norm, sub},
+    mesh::{self, MeshData, V3, add, cross, len, lerp3, mul, norm, sub},
     rx::Rx,
     show::{Cam, Draw, Frame, Geometry, Pal, Show},
     xf::{I3, Xf, euler, look_rotation, m3_apply, m3_mul},
@@ -29,6 +29,15 @@ const METAL: f32 = -2.;
 const SCREEN: f32 = -3.;
 const BASALT: f32 = -4.;
 const INK: f32 = -5.;
+
+// The native palette already includes album-art fades. Sample away from
+// the dark and white end stops. Keep lamp power independent of how dark
+// the cover is, and ease very dark samples towards neutral white.
+fn lamp(pal: &Pal, at: f32) -> V3 {
+    let c = pal.at(at);
+    let peak = c[0].max(c[1]).max(c[2]);
+    c.map(|x| ((x + 0.025) / (peak + 0.025)).powf(2.2))
+}
 
 fn shard() -> MeshData {
     // A cleaved mineral with hard normals and two skew fracture planes.
@@ -127,16 +136,20 @@ impl Show for Hall {
             look: [-0.15 * x * wide, aim, if deep { 5. } else { 0. }],
             fov: 43.,
         };
-        let light = add([0.44, 0.65, 0.99], mul(pal.hue(0.28), 0.066));
+        let key = lamp(pal, 0.32);
+        let accent = lamp(pal, 0.72);
         o.g[0] = [t, b, m, if backlit { 1. } else { 0. }];
-        o.g[1] = [light[0], light[1], light[2], if deep { 1. } else { 0. }];
+        o.g[1] = [key[0], key[1], key[2], 0.];
+        o.g[2] = [accent[0], accent[1], accent[2], 0.];
         let mut s = Stage {
             o,
             rx,
             t,
             b,
             m,
-            light,
+            key,
+            accent,
+            light: accent,
         };
         s.room(backlit, deep, tide);
         match self {
@@ -148,12 +161,9 @@ impl Show for Hall {
             Hall::Blades => s.blades(),
         }
         o.mirror_floor(0., 110., if backlit { 0.55 } else { 0.85 });
-        o.floor.as_mut().unwrap().concrete = [
-            light[0],
-            light[1],
-            light[2],
-            if backlit { 0.28 } else { 0.13 },
-        ];
+        // The mirror pass carries the actual lamp colours. Keep the diffuse
+        // slab neutral even when a saturated palette is on air.
+        o.floor.as_mut().unwrap().concrete = [0.64, 0.64, 0.64, if backlit { 0.19 } else { 0.085 }];
     }
 }
 struct Stage<'a> {
@@ -162,6 +172,8 @@ struct Stage<'a> {
     t: f32,
     b: f32,
     m: f32,
+    key: V3,
+    accent: V3,
     light: V3,
 }
 impl Stage<'_> {
@@ -170,7 +182,11 @@ impl Stage<'_> {
             mesh,
             xf,
             p: [mat, 0., 0., 0.],
-            e: [0.; 4],
+            e: if mat > 0. {
+                [self.light[0], self.light[1], self.light[2], 1.]
+            } else {
+                [0.; 4]
+            },
             add: false,
         });
     }
@@ -190,6 +206,9 @@ impl Stage<'_> {
         );
     }
     fn haze(&mut self, p: V3, size: f32, gain: f32) {
+        self.o.glow(p, size, [0.62 * gain; 3]);
+    }
+    fn halo(&mut self, p: V3, size: f32, gain: f32) {
         self.o.glow(p, size, mul(self.light, gain));
     }
     fn room(&mut self, backlit: bool, deep: bool, tide: bool) {
@@ -262,6 +281,7 @@ impl Stage<'_> {
         let centre = [0., 4.51, 0.];
         for i in 0..7 {
             let u = i as f32 / 6.;
+            self.light = lerp3(self.key, self.accent, u);
             let r = 3.67 - 2.61 * u;
             let yaw =
                 68. * (self.b - u * 2.8).sin() + 28. * self.t.sin() + 30. * u * self.rx.bass_fast;
@@ -275,7 +295,7 @@ impl Stage<'_> {
             for j in 0..8 {
                 let a = j as f32 * TAU / 8.;
                 let p = add(centre, m3_apply(&rot, [r * a.sin(), r * a.cos(), 0.]));
-                self.haze(p, r * 0.85, 0.11);
+                self.halo(p, r * 0.85, 0.11);
             }
         }
         self.haze(centre, 16., 0.23);
@@ -305,6 +325,7 @@ impl Stage<'_> {
     }
     fn tide(&mut self) {
         for j in 0..36 {
+            self.light = lerp3(self.key, self.accent, j as f32 / 35.);
             let z = j as f32 * 0.65 - 6.;
             for i in -20..=20 {
                 let x = i as f32 * 0.65;
@@ -318,7 +339,7 @@ impl Stage<'_> {
                 self.rod(p, [x, 14., z], 0.005, WALL);
                 let size = 0.038 + 0.023 * self.rx.spec_at((i + 20) as f32 / 40.) + 0.013 * cross;
                 self.part(BULB, Xf::trs(p, I3, [size; 3]), 2.85 + wave);
-                self.haze(p, 1.15, 0.07 + 0.032 * wave);
+                self.halo(p, 1.15, 0.07 + 0.032 * wave);
             }
         }
     }
@@ -326,6 +347,7 @@ impl Stage<'_> {
         for i in 0..19 {
             let z = -5. + i as f32 * 3.;
             let u = i as f32 / 18.;
+            self.light = lerp3(self.key, self.accent, u);
             let chase = 0.5 + 0.5 * (3. * self.b - 16. * u + 2. * self.t.sin()).cos();
             let lit = (0.09 + 0.83 * chase.powi(2) + 0.14 * self.rx.spec_at(u)).min(1.);
             for side in [-1., 1.] {
@@ -346,7 +368,7 @@ impl Stage<'_> {
                     [4.76, 0.082, 0.07],
                     0.2 + 2.85 * chase,
                 );
-                self.haze([x * 0.98, y, z - 0.52], 5., 0.19 * lit);
+                self.halo([x * 0.98, y, z - 0.52], 5., 0.19 * lit);
                 self.block([side * 2., 0.125, z], [0.35, 0.25, 2.98], METAL);
                 self.block([side * 2., 0.28, z], [0.064, 0.04, 2.85], 0.4 + chase * 2.);
             }
@@ -400,7 +422,7 @@ impl Stage<'_> {
         for sign in [-1., 1.] {
             let centre = add(p, m3_apply(&rot, [sign * (split * 0.75 + 0.85), 0., 0.]));
             self.part(ROCK, Xf::trs(centre, rot, [1.34, 2.48, 1.96]), BASALT);
-            self.haze(add(p, m3_apply(&rot, [0., sign * 0.35, 0.])), 4., 0.94);
+            self.halo(add(p, m3_apply(&rot, [0., sign * 0.35, 0.])), 4., 0.94);
         }
         self.haze([0., 0.94, 0.], 5., 0.41);
     }
@@ -408,6 +430,7 @@ impl Stage<'_> {
         for j in 0..12 {
             let z = -5. + j as f32 * 2.;
             let u = j as f32 / 11.;
+            self.light = lerp3(self.key, self.accent, u);
             for i in -4..=4 {
                 if i == 0 {
                     continue;
@@ -431,7 +454,7 @@ impl Stage<'_> {
                     0.055,
                     3.4,
                 );
-                self.haze(add(foot, mul(axis, 3.85 * on)), 3.7, 0.095);
+                self.halo(add(foot, mul(axis, 3.85 * on)), 3.7, 0.095);
             }
         }
     }
@@ -440,6 +463,31 @@ impl Stage<'_> {
 mod tests {
     use super::*;
     use crate::native3d::show::{MAX_INSTANCES, by_name};
+    #[test]
+    fn palette_changes_emitters_but_keeps_the_stage_neutral() {
+        let mut o = Frame::default();
+        let mut scene = Hall::Induction;
+        for channel in 0..3 {
+            let mut colour = [0.; 3];
+            colour[channel] = 0.65;
+            o.begin();
+            scene.frame(&Rx::default(), &Pal(vec![colour; 8]), 0., &mut o);
+            let floor = o.floor.unwrap().concrete;
+            assert_eq!(floor[0], floor[1]);
+            assert_eq!(floor[0], floor[2]);
+            assert!(o.draws.iter().any(|d| d.p[0] > 0.));
+            for d in &o.draws {
+                if d.p[0] > 0. {
+                    assert!(d.e[channel] > 0.99);
+                    assert!(d.e[(channel + 1) % 3] < 0.01);
+                } else {
+                    assert_eq!(d.e, [0.; 4]);
+                }
+            }
+        }
+        assert_eq!(lamp(&Pal(vec![[0.; 3]; 8]), 0.32), [1.; 3]);
+    }
+
     #[test]
     fn installations_have_continuous_travel_and_reactive_geometry() {
         for id in [

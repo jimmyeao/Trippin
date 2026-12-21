@@ -159,7 +159,10 @@ overlays.
   Firebird and Final Approach were selected for revision. The other 33 are
   retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
 - **Native installations** (`native3d/hall.rs`) use the optional wet slab
-  material on `Floor`. Rebuild after changing `shaders/native3d/effects.wgsl`
+  material on `Floor`. Keep concrete, stone, hardware and ambient haze grey.
+  The artwork or palette colours belong on emitters (including luminous
+  screens), local halos and their reflections in metal and the wet floor.
+  Rebuild after changing `shaders/native3d/effects.wgsl`
   as the renderer embeds it even though --check-shaders reads it from disk.
   The individual show shaders such as `hall.wgsl` are read at runtime.
 - **Unity shows the owner likes:** unity_spectrum and unity_basscore: one
