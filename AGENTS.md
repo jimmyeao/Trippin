@@ -1934,6 +1934,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   swiftc -typecheck -target arm64-apple-ios17.0-simulator` on `Sources/`
   still type-checks the app.
 - First enable pops the Windows firewall prompt once — expected.
+- After changing `src/nowplaying.rs` or `src/artfind.rs`, also run
+  `cargo build --release --locked --manifest-path agent/Cargo.toml` on
+  the affected platform. The agent compiles these files independently.
+  Its own Windows features must cover VLC's window APIs even when the
+  main app already enables them (the v0.37.0 Windows build failed here).
 - **trippin-agent:** never `match` on a `MutexGuard`'s contents
   (`match link.lock()…rigs.first()` kept the guard alive through the
   `None` arm, whose `set_status` re-locked it — self-deadlock; the first
