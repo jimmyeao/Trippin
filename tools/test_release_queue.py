@@ -61,10 +61,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(JOBS["windows"]["outputs"]["payload_id"], "${{ steps.payload.outputs.artifact-id }}")
         self.assertEqual(JOBS["draft"]["steps"][-1]["env"]["ARTIFACT_ID"], "${{ needs.windows.outputs.payload_id }}")
 
-    def test_changed_engine_blocks_release(self):
-        with patch.object(release, "engine_changed", return_value=("base", ["Assets/Scene.cs"])):
-            with self.assertRaisesRegex(SystemExit, "TrippinStage.exe"):
-                release.check_engine()
+    def test_release_checks_only_the_two_lyrics_models(self):
+        downloads = release.pinned_downloads()
+        self.assertEqual(len(downloads), 2)
+        self.assertEqual({url.rsplit("/", 1)[-1] for url, _ in downloads},
+                         {"htdemucs_vocals.onnx", "ggml-large-v3-turbo-q8_0.bin"})
+        for _, digest in downloads:
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
 
 
 class DraftTests(unittest.TestCase):

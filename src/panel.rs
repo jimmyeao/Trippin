@@ -182,7 +182,7 @@ pub enum UiCommand {
     DeleteLook(String),
     /// Put a Look on pad/key slot 1..=8, or clear it.
     LookSlot(String, Option<u8>),
-    /// Start (or cancel) the GPU baseline — heavy + unity scenes are
+    /// Start (or cancel) the GPU baseline — heavy scenes are
     /// stepped through and sub-30 fps ones deselected.
     PerfCheck,
 }
@@ -455,11 +455,7 @@ impl Panel {
                     egui::TextureOptions::LINEAR,
                 );
                 thumbs.insert(key.clone(), tex);
-                // Unity tiles come from the shipped stills; caching them
-                // would pin an old still over a newer install's.
-                if !engine_thumb(key) {
-                    cache_thumb_png(key, *w, *h, px);
-                }
+                cache_thumb_png(key, *w, *h, px);
             }
             changed |= build_ui(
                 ui,
@@ -1939,7 +1935,7 @@ fn inspector_body(
         });
     });
 
-    // Show controls (showparams.rs) while a unity_* or native show is on air.
+    // Show controls (showparams.rs) while a native show is on air.
     if let Some(name) = scenes.get(st.scene).filter(|n| crate::showparams::has_controls(n)) {
         let title = st.scene_titles.get(st.scene).map(String::as_str).unwrap_or(name);
         ui.add_space(8.0);
@@ -2666,9 +2662,7 @@ fn palette_column(ui: &mut egui::Ui, s: &mut Settings) {
 }
 
 /// A labelled control row for the inspector — tighter than `row`.
-/// Speed / Reactivity for the Unity show on air, plus the controls the
-/// show declares itself (`[TrippinParam]`, read from the engine's
-/// manifest). Values persist per show; Reset puts its defaults back.
+/// Speed, reactivity and the controls registered by the native show.
 fn show_controls(ui: &mut egui::Ui, s: &mut Settings, scene: &str, title: &str) {
     use crate::showparams as sp;
     use crate::ui_theme::*;
@@ -2723,7 +2717,7 @@ fn thumb_tex(
     if let Some(t) = thumbs.get(key) {
         return Some(t.id());
     }
-    if !want.contains_key(key) && !engine_thumb(key) {
+    if !want.contains_key(key) {
         // First time we've seen this key this run — try the disk cache
         // before paying for a GPU render.
         if let Some(t) = cached_thumb(ui.ctx(), key) {
@@ -2753,13 +2747,6 @@ fn thumb_file(key: &str) -> PathBuf {
     // frame); the "_v2" name leaves those behind.
     let v = if key.starts_with("scene:camera_") { "_v2" } else { "" };
     thumbs_dir().join(format!("{}{v}.png", key.replace(':', "_")))
-}
-
-/// Unity engine tiles are stills shipped in `shaders/thumbs` (the render
-/// thread loads them). They used to be grabbed from the engine's live frame,
-/// which showed whatever show was running, or nothing before frames came.
-fn engine_thumb(key: &str) -> bool {
-    key.starts_with("scene:unity_")
 }
 
 fn cached_thumb(ctx: &egui::Context, key: &str) -> Option<egui::TextureHandle> {
@@ -3594,7 +3581,7 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
             section_label(ui, "layers");
             ui.add_space(4.0);
             ui.checkbox(&mut s.accent_auto, "Accent layer — Auto adds a light scene on top")
-                .on_hover_text("On some cuts while the track drives, rising embers, light streaks, a swarm of motes, bokeh, light shafts, ripples, musical notes, sparkles, bubbles, fireflies, petals, comets, floor fog, a spectrum, the waveform or a halo of sparks play over the main scene. Never in breakdowns or over 3D, Unity, video or flight scenes.");
+                .on_hover_text("On some cuts while the track drives, rising embers, light streaks, a swarm of motes, bokeh, light shafts, ripples, musical notes, sparkles, bubbles, fireflies, petals, comets, floor fog, a spectrum, the waveform or a halo of sparks play over the main scene. Never in breakdowns or over 3D, video or flight scenes.");
             ctl_row(ui, "Accent", |ui| {
                 ui.add_enabled(s.accent_auto, egui::Slider::new(&mut s.accent_amt, 0.0..=1.0));
             });
@@ -4923,27 +4910,6 @@ fn settings_tab(
             ui.checkbox(&mut s.update_check, "Check for updates at startup").on_hover_text(
                 "Asks GitHub whether a newer Trippin is out and shows a download link at the top                  if so. Nothing installs by itself, and nothing about you is sent.",
             );
-            // External engine (the Unity shows in unity/): its unity_* scenes
-            // join the rotation while its frames are arriving.
-            ui.checkbox(&mut s.unity_link, "Unity engine link")
-                .on_hover_text(
-                    "Trippin runs the Unity engine in the background and adds its \
-                     festival scenes (unity_stage, unity_crystals, unity_flow) to the \
-                     rotation, driven by the music.",
-                );
-            if s.unity_link {
-                let st = crate::ENGINE_STATUS
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
-                ui.small(if crate::EXT_LIVE.load(std::sync::atomic::Ordering::Relaxed) {
-                    "Unity engine running.".to_string()
-                } else if st.is_empty() || st == "running" {
-                    "Starting the Unity engine…".to_string()
-                } else {
-                    format!("Unity engine: {st}")
-                });
-            }
         });
         ui.add_space(12.0);
         card().show(ui, |ui| {
@@ -4974,7 +4940,7 @@ fn settings_tab(
                 }
             } else {
                 ui.small(
-                    "Steps through the 3D and Unity scenes on the live output, \
+                    "Steps through the 3D scenes on the live output, \
                      and switches any that can't hold 30 fps out of rotation \
                      (they get a \"slow\" tag — re-tick them to force them back in).",
                 );

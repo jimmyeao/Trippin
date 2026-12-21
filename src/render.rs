@@ -85,8 +85,7 @@ pub struct Uniforms {
     /// x: 1 = transparent background (the renderer sets it — scenes are
     /// skipped and present writes real alpha for OBS/NDI/Spout); yzw spare.
     pub misc4: [f32; 4],
-    /// The Unity show's Brightness, Saturation and Hue shift (turns) for
-    /// `ext_look` (showparams::look); identity (1, 1, 0, 0) otherwise.
+    /// xyz reserved, w is the fraction of title_tex covered by text.
     pub look4: [f32; 4],
     /// The camera layer (present.wgsl): mode (0 off, 1 behind the scene,
     /// 2 in front, keyed), strength, key (0 none, 1 green, 2 blue, 3 dark
@@ -726,14 +725,6 @@ pub struct Renderer {
     pub transparent: bool,
 }
 
-/// The still shipped for a Unity show (`shaders/thumbs/<name>.png`, see
-/// tools/unity_thumbs.py), as RGBA at w x h.
-pub fn engine_thumb(name: &str, w: u32, h: u32) -> Option<Vec<u8>> {
-    let path = find_shader_dir().ok()?.join("thumbs").join(format!("{name}.png"));
-    let img = image::open(path).ok()?;
-    Some(img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8().into_raw())
-}
-
 pub fn find_shader_dir() -> Result<PathBuf> {
     let mut candidates = vec![PathBuf::from("shaders")];
     if let Ok(exe) = std::env::current_exe() {
@@ -1314,7 +1305,7 @@ impl Renderer {
             sim_at: 0,
             native: None,
             native_failed: None,
-            native_pal: crate::native3d::Pal(crate::link::palette_colours("rainbow")),
+            native_pal: crate::native3d::Pal(crate::feed::palette_colours("rainbow")),
             native_tweak: Default::default(),
             native_text: String::new(),
             words: None,
@@ -1595,7 +1586,7 @@ impl Renderer {
             },
         );
         self.pal_name = name.to_string();
-        self.native_pal = crate::native3d::Pal(crate::link::palette_colours(name));
+        self.native_pal = crate::native3d::Pal(crate::feed::palette_colours(name));
     }
 
     /// The palette on screen (a name, or the `ART` fade's key).
@@ -1731,7 +1722,6 @@ impl Renderer {
         upload_video(&self.queue, &self.statics.vid, slot, rgba);
     }
 
-    /// Upload an external frame (RGBA8, EXT_W x EXT_H) for `ext_tex`.
     /// Put a webcam frame into the camera texture (gfx::Statics::upload_cam).
     pub fn upload_cam(&self, rgba: &[u8]) {
         self.statics.upload_cam(&self.queue, rgba);
@@ -1751,32 +1741,6 @@ impl Renderer {
     /// (gfx::Statics::upload_title_text).
     pub fn upload_title_text(&self, text: &str) -> f32 {
         self.statics.upload_title_text(&self.queue, text)
-    }
-
-    pub fn upload_external(&self, rgba: &[u8]) {
-        use crate::gfx::{EXT_H, EXT_W};
-        if rgba.len() != (EXT_W * EXT_H * 4) as usize {
-            return;
-        }
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.statics.ext,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(EXT_W * 4),
-                rows_per_image: Some(EXT_H),
-            },
-            wgpu::Extent3d {
-                width: EXT_W,
-                height: EXT_H,
-                depth_or_array_layers: 1,
-            },
-        );
     }
 
     /// Indices of scenes that currently compile.
@@ -2952,9 +2916,7 @@ impl Renderer {
     /// Render one scene once into a small RGBA8 image — the editor's cue
     /// block thumbnails. Reuses the real scene+present pipelines on tiny
     /// offscreen targets with a lively canned frame of uniforms.
-    /// `look` is the scene's `Uniforms::look4` (a Unity show's colour
-    /// controls, so its live tile matches the output).
-    pub fn thumbnail(&mut self, scene: usize, w: u32, h: u32, look: [f32; 4]) -> Option<Vec<u8>> {
+    pub fn thumbnail(&mut self, scene: usize, w: u32, h: u32) -> Option<Vec<u8>> {
         let pipeline = self.scenes.get(scene)?.pipeline.clone()?;
         let parts = self.scenes.get(scene)?.parts.clone();
         let sim = self.scenes.get(scene)?.sim.clone();
@@ -3004,7 +2966,7 @@ impl Renderer {
             pres4: [0.6, 0.5, 0.45, 0.4],
             clock4: [8.0, 8.0, 8.0, 8.0],
             misc4: [0.0; 4],
-            look4: look,
+            look4: [1.0, 1.0, 0.0, 0.0],
             cam4: [0.0; 4],
             // Camera scenes' own controls at their defaults (camera.rs).
             roto4: crate::camera::scene_uniforms(&Default::default(), &self.scenes[scene].name).0,

@@ -45,8 +45,7 @@ struct U {
     clock4: vec4<f32>,
     // x: 1 = transparent background (present writes alpha); yzw spare.
     misc4: vec4<f32>,
-    // The Unity show's Brightness, Saturation, Hue shift (turns); w spare.
-    // Identity (1, 1, 0, 0) for every other scene. See ext_look.
+    // xyz reserved, w is the fraction of title_tex covered by text.
     look4: vec4<f32>,
     // The camera layer (present.wgsl): mode (0 off, 1 behind, 2 in front),
     // strength, key (0 none, 1 green, 2 blue, 3 dark), key tolerance.
@@ -86,8 +85,7 @@ struct U {
 @group(0) @binding(6) var rsamp: sampler;
 // Half-res bloom of the previous stage (present.wgsl adds it back).
 @group(0) @binding(7) var bloom_tex: texture_2d<f32>;
-// External frame (Spout in, e.g. the Unity stage) — black when nothing's
-// connected. Scenes sample it with ext_frame().
+// The accent or current frame for compositing, otherwise a placeholder.
 @group(0) @binding(8) var ext_tex: texture_2d<f32>;
 // Video clip frames for `video_*` scenes (src/video.rs): two frames stacked
 // (top/bottom halves). Sample through vid(), which blends them.
@@ -440,7 +438,7 @@ fn vid(uv: vec2<f32>) -> vec3<f32> {
 }
 
 // Undo present's exposure + ACES so footage comes out looking like itself
-// (same inverse as the unity_* scenes). y is display-referred 0..1.
+// y is display-referred 0..1.
 fn untonemap(c: vec3<f32>) -> vec3<f32> {
     let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.985));
     let a = 2.51 - 2.43 * y;
@@ -490,20 +488,6 @@ fn vid_grade(c: vec3<f32>, t: f32, amt: f32) -> vec3<f32> {
     let p = palette(t);
     let tinted = l * p * p * 2.2;
     return mix(c, tinted, amt * smoothstep(0.05, 0.6, l));
-}
-
-// The Unity show's Brightness, Saturation and Hue shift controls (u.look4,
-// showparams::look) on the frame the engine hands back (linear, after the
-// unity_* stub undoes present's tonemap). Identity for every other scene.
-fn ext_look(c: vec3<f32>) -> vec3<f32> {
-    var x = c * u.look4.x;
-    let l = dot(x, vec3<f32>(0.2126, 0.7152, 0.0722));
-    x = max(vec3<f32>(l) + (x - vec3<f32>(l)) * u.look4.y, vec3<f32>(0.0));
-    // Hue: rotate about the grey axis (Rodrigues), a turn per 1.0.
-    let a = u.look4.z * 6.2831853;
-    let k = vec3<f32>(0.57735027);
-    x = x * cos(a) + cross(k, x) * sin(a) + k * dot(k, x) * (1.0 - cos(a));
-    return max(x, vec3<f32>(0.0));
 }
 
 // ---- Eased audio (u.rx4 / u.rx5, from native3d::rx::ShaderRx) ------------

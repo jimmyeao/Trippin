@@ -1,6 +1,8 @@
 # Trippin Stage (Unity prototype)
 
-A Unity engine of festival-grade shows, driven live by Trippin and shown in Trippin as `unity_*` scenes. Each show is a child of the Engine object named after its Trippin scene. `ShowManager` switches to whichever one Trippin's feed names; with no feed it cycles them every 16 bars. `-show <name>` pins one.
+> Archived prototype. Trippin v0.38.1 and later render shows natively
+> with wgpu. The project below is historical reference material. Its
+> player and live link are no longer part of the application or releases.
 
 | Show / Trippin scene | What |
 |---|---|
@@ -74,26 +76,8 @@ Future standalone show ideas (not yet built):
 
 `ShowManager` ticks a shared `DropDirector` every frame, so any show can read `Tension` (0..1 slow integrator: climbs through breakdowns and rising `build`, drains otherwise), `Impact` (1 at the drop, gone after ~6 beats) and `Dropped` (one frame). `build` from the audio is only a fast-vs-slow energy trend, not a riser detector, so the drop itself is still "drums return after >4 s out"; Tension provides the anticipation before it. `unity_stage` and `unity_lightstorm` pull their beams to one point, thicken the fog and creep the camera in on Tension, then flare on Impact. Flight/tunnel shows may use these for shape and motion only, never strobes.
 
-## Following the music
+## Standalone historical prototype
 
-Tick **Settings → Director → Unity engine link** in Trippin. That's all — Trippin (`src/engine.rs`) launches the player headless (`-batchmode`; `ShowManager` renders the camera explicitly since batch mode doesn't), restarts it if it dies, and kills it when the link goes off or Trippin quits; the player also quits if Trippin's feed stops for 15 s.
-
-- **Feed:** show state (bands, kicks, beat/bar, palette, current scene) over UDP to the port passed as `-trippinPort`.
-- **Frames:** back through a memory-mapped file passed as `-trippinFrame` (`FrameExporter.cs`: async GPU readback, rows flipped to top-first, written under a seqlock). Works the same on Windows and macOS — no Spout/Syphon.
-- **Scenes:** the `unity_*` scenes join the auto-pilot rotation while frames arrive; when Trippin cuts to `unity_flow`, Unity switches to that show.
-
-Users never install it: if no player is found, Trippin downloads this platform's zip from the `unity-engine-vN` GitHub release (checksum pinned in `engine.rs::ASSET`), unpacks it into `<data dir>/unity/` and launches it — about 36 MB on Windows, roughly 10 s. `TRIPPIN_ENGINE_FRESH=1` ignores local builds to test that path.
-
-**New engine releases are on hold.** Trippin currently downloads the
-pinned engine. The app signing queue covers the app installer and portable
-Agent only. A changed Unity project stops the release helper before it
-pushes a tag. A separate reviewed pipeline must sign TrippinStage.exe,
-preserve vendor files, package both players, then verify the final archive
-hashes before changing the pins. See the [release checklist](../docs/windows-release.md).
-
-Trippin looks for the player next to itself (`unity/TrippinStage.exe`, or `Contents/Resources/unity/TrippinStage.app` on macOS), then in `<data dir>/unity/`, then this folder's `Build/` (`BuildMac/` on macOS).
-
-Music comes from Trippin's normal audio capture (system output, or the Audio in device on the Settings tab). With no feed, Unity plays a synthetic 126 BPM demo cycling its shows.
 
 Build from the CLI (Unity 6000.3.25f1):
 

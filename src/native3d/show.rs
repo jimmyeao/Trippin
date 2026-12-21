@@ -37,7 +37,7 @@ pub enum Screen {
     Alpha,
 }
 
-/// Trippin's palette as the 8 colours the engine gets (`link::palette_colours`).
+/// Trippin's palette as the 8 colours a show gets (`feed::palette_colours`).
 #[derive(Clone, Debug)]
 pub struct Pal(pub Vec<[f32; 3]>);
 

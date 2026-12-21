@@ -3,8 +3,7 @@
 //! Scripts/Kit.cs, DropDirector.cs, Eased.cs), so a show ported from C#
 //! reads the same eased vocabulary with the same numbers.
 //!
-//! Fed from Trippin's `Uniforms` (the same values `link.rs` sends the
-//! engine), once a frame. Rules as in the C#: eased fast signals (`*_fast`,
+//! Fed from Trippin's `Uniforms` once a frame. Eased fast signals (`*_fast`,
 //! `kick`, `lum`) go onto shape and luminance, never into a motion
 //! integrator; travel and spin use `clk`; anything on the beat uses
 //! `beat_s`.
@@ -23,7 +22,7 @@ pub struct Feed {
     /// Overall loudness (`u.energy`) and the smooth beat clock (`u.flow`).
     pub energy: f32,
     pub flow: f32,
-    /// Drums playing (link.rs sends `calm < 0.5`).
+    /// Drums playing (from `calm < 0.5`).
     pub drums: bool,
     pub lvl4: [f32; 4],
     pub hits4: [f32; 4],

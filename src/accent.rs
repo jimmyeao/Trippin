@@ -7,7 +7,7 @@
 //! read as odd. The renderer gives the accent its own feedback pair and
 //! screen-adds its lights into the scene target under the dancer
 //! (`Renderer::set_accent`, shaders/accent.wgsl). Keep each overlay cheap
-//! (<= 0.2 ms at 1080p on the dev 5070 Ti). Never over `@heavy`, Unity,
+//! (<= 0.2 ms at 1080p on the dev 5070 Ti). Never over `@heavy`,
 //! video or flight scenes.
 
 /// Share of cuts (while the track drives) that get an accent.

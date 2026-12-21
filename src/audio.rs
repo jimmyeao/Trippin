@@ -2013,18 +2013,15 @@ pub fn groove_test(path: &std::path::Path) -> anyhow::Result<()> {
 
 /// `--dump-feed track.flac out.jsonl [palette]`: run a file through the real
 /// analyser (the same tempo tracker, neural downbeat check, groove and
-/// breakdown detector the live app uses) and write the show-state feed it would
-/// have sent the Unity engine, one JSON line per 60 fps frame. The engine
-/// replays it with `-replayFeed out.jsonl`, so Unity shows can be tested on
-/// real music without audio capture. Intensity is a proxy (the director's
-/// own value needs the whole settings machinery).
+/// breakdown detector the live app uses) and write a JSON line per 60 fps
+/// frame for offline replay. Intensity is a proxy for the live director.
 pub fn dump_feed(path: &std::path::Path, out: &std::path::Path, palette: &str) -> anyhow::Result<()> {
     use std::io::Write;
-    let pal = crate::link::palette_colours(palette);
+    let pal = crate::feed::palette_colours(palette);
     let mut w = std::io::BufWriter::new(std::fs::File::create(out)?);
     let (name, frames) = track_uniforms(path)?;
     for u in &frames {
-        writeln!(w, "{}", crate::link::frame_json(u, "", &pal, false, u.calm < 0.5, &Default::default(), ""))?;
+        writeln!(w, "{}", crate::feed::frame_json(u, "", &pal, false, u.calm < 0.5, &Default::default(), ""))?;
     }
     w.flush()?;
     println!("{}: {} frames ({:.1} s) -> {}", name, frames.len(), frames.len() as f32 / 60.0, out.display());
@@ -2033,7 +2030,7 @@ pub fn dump_feed(path: &std::path::Path, out: &std::path::Path, palette: &str) -
 
 /// A track run through the real analyser, as the uniforms the render loop
 /// would build at 60 fps (no resolution, bloom or tone map: the caller sets
-/// those). `--dump-feed` writes them for the Unity engine; `--snap-track`
+/// those). `--dump-feed` writes them to JSONL and `--snap-track`
 /// drives scenes with them.
 pub fn track_uniforms(path: &std::path::Path) -> anyhow::Result<(String, Vec<crate::render::Uniforms>)> {
     let song = crate::song::load(path)?;

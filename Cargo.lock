@@ -5405,7 +5405,6 @@ dependencies = [
  "libloading 0.9.1",
  "lofty",
  "mdns-sd",
- "memmap2",
  "midir",
  "nokhwa",
  "objc2 0.6.5",

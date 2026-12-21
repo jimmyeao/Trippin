@@ -3,7 +3,7 @@
     python tools/release.py X.Y.Z --dry-run
     python tools/release.py X.Y.Z
 
-Check pinned downloads and the engine boundary before pushing the version
+Check pinned model downloads before pushing the version
 commit and tag. Wait for CI to stage a draft. Signing, inspection and
 publication require separate approval on the trusted Windows machine.
 """
@@ -20,7 +20,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "jimmyeao/Trippin"
-ENGINE_RS = ROOT / "src" / "engine.rs"
 
 
 def run(*cmd, cwd=ROOT, capture=True, check=True):
@@ -54,42 +53,11 @@ def preflight(version):
     print(f"master {git('rev-parse', '--short', 'HEAD')}, releasing v{version}")
 
 
-# ---------------------------------------------------------------- engine
-
-def engine_version():
-    return int(re.search(r"pub const ENGINE_VERSION: u32 = (\d+);", ENGINE_RS.read_text(encoding="utf-8")).group(1))
-
-
-def engine_changed():
-    """Has the Unity project changed since the pinned engine was published?"""
-    base = git("log", "-1", "--format=%H", "-G", r"pub const ENGINE_VERSION", "--", "src/engine.rs")
-    paths = [f"unity/TrippinStage/{d}" for d in ("Assets", "Packages", "ProjectSettings")]
-    changed = git("diff", "--name-only", base, "HEAD", "--", *paths)
-    return base, [l for l in changed.splitlines() if l]
-
-
-def check_engine():
-    """The separately downloaded Unity player is outside the app signing queue."""
-    step("Unity engine")
-    base, changed = engine_changed()
-    if changed:
-        sys.exit(
-            "Unity changed since the pinned player. Release blocked until a reviewed "
-            "engine pipeline signs TrippinStage.exe before zipping and updating the "
-            "download hash. Do not upload an unsigned player."
-        )
-    print(f"engine v{engine_version()} is current (no Unity changes since {base[:9]})")
-
-
 # ---------------------------------------------------------- downloads
 
 def pinned_downloads():
     """(url, sha256) for every release asset the app pins."""
     out = []
-    src = ENGINE_RS.read_text(encoding="utf-8")
-    base = re.search(r'const RELEASE_BASE: &str = "([^"]+)"', src).group(1)
-    for name, sha in re.findall(r'"(TrippinEngine-[^"]+\.zip)",\s*"([0-9a-f]{64})"', src):
-        out.append((f"{base}/{name}", sha))
     ear = (ROOT / "src" / "ear.rs").read_text(encoding="utf-8")
     for key in ("DEMUCS", "WHISPER"):
         url = re.search(rf'const {key}_URL: &str = "([^"]+)"', ear).group(1)
@@ -187,7 +155,6 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     preflight(a.version)
-    check_engine()
     check_downloads()
     bump_and_tag(a.version, a.dry_run)
     if not a.dry_run:

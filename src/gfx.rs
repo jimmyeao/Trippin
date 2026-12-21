@@ -22,15 +22,11 @@ pub struct Statics {
     _blue: wgpu::Texture,
     pub blue_view: wgpu::TextureView,
     pub repeat: wgpu::Sampler,
-    /// External frame (a Spout sender such as the Unity stage) — fixed
-    /// EXT_W x EXT_H so bind groups never need rebuilding; black until a
-    /// frame arrives. Sampled by `ext_tex` in common.wgsl.
-    pub ext: wgpu::Texture,
+    /// Placeholder for binding 8. Accent and echo supply their own views.
     pub ext_view: wgpu::TextureView,
     /// Video clip frames (`video.rs`): two VID_W x VID_H slots stacked
     /// vertically, so playback can blend between consecutive frames.
-    /// Sampled by `vid()` in common.wgsl. Its own texture, so the Unity
-    /// engine and a video scene never overwrite each other.
+    /// Sampled by `vid()` in common.wgsl.
     pub vid: wgpu::Texture,
     pub vid_view: wgpu::TextureView,
     /// The track playing now ("Artist - Title"), a coverage mask drawn
@@ -133,8 +129,6 @@ pub fn logo_pixels(img: &image::RgbaImage) -> Vec<u8> {
 }
 pub const TITLE_H: u32 = 160;
 
-pub const EXT_W: u32 = 1920;
-pub const EXT_H: u32 = 1080;
 pub const VID_W: u32 = 1280;
 pub const VID_H: u32 = 720;
 
@@ -220,17 +214,17 @@ impl Statics {
         });
         println!("Noise volumes baked in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0);
         let ext = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("external frame"),
+            label: Some("unused mix input"),
             size: wgpu::Extent3d {
-                width: EXT_W,
-                height: EXT_H,
+                width: 1,
+                height: 1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let vid = device.create_texture(&wgpu::TextureDescriptor {
@@ -297,7 +291,6 @@ impl Statics {
             _blue: blue,
             repeat,
             ext_view: ext.create_view(&Default::default()),
-            ext,
             vid_view: vid.create_view(&Default::default()),
             vid,
             title_view: title.create_view(&Default::default()),

@@ -49,7 +49,7 @@ Trippin checks GitHub for a newer release when it starts (Settings >
 "Check for updates at startup", on by default) and shows a **Download**
 link at the top of the control panel when there is one; it never installs
 anything by itself.
-Settings, timelines and the downloaded Unity engine in `~/Library/Application
+Settings and timelines in `~/Library/Application
 Support/Trippin` are kept. `Trippin-macOS-<version>.zip` (the bare app, drag
 to Applications) is still published.
 
@@ -445,112 +445,17 @@ an RTX 5070 Ti.
 When writing a scene, use `u.flow` for camera travel. `u.beat` gets phase
 corrections from the beat tracker, so motion driven by it stutters.
 
-### Unity engine scenes (experimental)
+### Native 3D shows
 
-Settings → **Unity engine link** adds three festival-screen scenes rendered
-by a separate Unity engine:
+Trippin renders its 3D shows directly in Rust with wgpu. Pick a show such
+as `spectrum_3d` or `neon_hall_3d` in the scene library. The sidebar's
+**Show controls** adjust travel speed, reactivity and the show's own
+parameters. Trippin remembers these settings per show. Beat-locked motion
+stays in time when you change speed.
 
-- `unity_stage`: a festival stage with lasers in haze, an LED rig, confetti and
-  phone lights;
-- `unity_crystals`: a flight through a chrome crystal tunnel. Each kick sends
-  a wave down it, and the speed follows the track's energy;
-- `unity_flow`: a particle cloud morphing between shapes, with kick
-  shockwaves.
-
-There's nothing to install or start: the first time you switch the link on,
-Trippin downloads the engine (about 40 MB, Windows and macOS). After that,
-Trippin runs it in the background and closes it when Trippin quits. The
-Settings tab shows its status. The auto-pilot only picks `unity_*` scenes
-while the engine is sending frames, and the AI show builder never uses them.
-Developer notes are in `unity/README.md`.
-
-**Show controls.** While a Unity show is on air, the sidebar's **Show
-controls** card adjusts it. Every show has:
-
-- **Speed:** how fast it travels, drifts and turns, camera included. Moves
-  locked to the beat stay on the beat, so mostly beat-locked shows such as
-  the sculpture change less.
-- **Reactivity:** how hard it answers the music. 0 leaves it nearly still;
-  above 1 shapes swing harder and kicks land more easily.
-- **Brightness**, **Saturation** and **Hue shift.**
-
-Most shows also get **Camera distance** (closer or further back), and every
-show has its own controls: three to seven of size, spin, twist, beam width,
-haze, lasers, how many bars a formation holds, and so on (`unity_marble`:
-swirl, drop size, comb, shine and relief). Values are remembered per show;
-**Reset** puts the show back to its defaults.
-
-`unity_fluid` is a real-time fluid simulation drawn as glossy liquid paint:
-three emitters pour and push with the bass, mids and highs, and every kick
-fires a burst that blooms into swirls. `unity_marble` is paper marbling,
-live: every kick drops a ring of thick glossy paint (black and gold between
-the palette's colours), and a vortex and a comb stir the rings into marbled
-swirls.
-
-**HQ shows** (engine v19) are high-quality versions of favourite 2D scenes,
-built with real geometry, GPU particles, ray-marched volumes, depth of field
-and AI-generated backdrops:
-
-- `unity_fireworks`: shells bursting over a harbour skyline, reflected in
-  the water.
-- `unity_chrome`: liquid-metal blobs in a softbox studio.
-- `unity_kaleido`: glass shards in a mirror chamber.
-- `unity_rain`: raindrops running down a window over a blurred neon street.
-- `unity_synthwave`: a neon terrain, sun and road.
-- `unity_neon_portals`: neon tube archways mirrored in a wet floor.
-- `unity_fire`: concert flame cannons with embers and smoke.
-- `unity_ink`: ink drops sinking and blooming through water.
-- `unity_fireflies`: a firefly swarm in a misty forest; kicks send flash
-  waves through it.
-- `unity_winter`: snow and strings of lights over an alpine village.
-- `unity_bubbles`: soap bubbles with rainbow film that pop on kicks.
-- `unity_halloween`: a haunted mansion, a bat flock, wisps and mist.
-- `unity_meteors`: a meteor shower over a lake that mirrors it.
-- `unity_lava`: three lava lamps on a glossy table.
-- `unity_jellyfish`: pulsing jellyfish with trailing tentacles and light
-  shafts (marine snow is off by default: the Snow control brings it back).
-
-`unity_decks` (engine v20) is close-ups of a real DJ setup: two direct-drive
-turntables and a four-channel club mixer, modelled on the real layouts. It
-plays a 32-bar mix on loop: both records play throughout while the faders
-cross with a bass swap. The platters run at the pitch the tempo needs (the strobe
-dots freeze on the matching row), the LED meters follow the music, and the
-filter rides each build.
-`unity_cdj` (engine v20) is the same booth with two media players: the
-waveform scrolls on the screen at the tempo, the jog display's playhead
-turns, the next track loads and cues before PLAY, a hot cue fires on the
-drop and a beat loop holds through breakdowns.
-`unity_movingheads` is a stage rig of moving-head beam fixtures on a truss
-and the stage front: every 4 bars the heads pan and tilt into a new
-formation (fan, cross, focus, wave, circles, sweep), their beams cutting
-through the haze, the zoom breathing with the bass.
-`unity_groovebox` is a classic 16-step drum machine on the booth table: the
-running light chases the steps on the 16ths, keys dip as their steps fire,
-the instrument select moves on every 4 bars, the decays follow the music
-and the bass drum drops out in breakdowns.
-`unity_lasers` is a laser show: thin saturated beams cutting through
-fog-machine smoke from projectors on a truss and the stage, morphing into a
-new formation every 4 bars (fan, rotating tunnel, a sheet rolling over the
-crowd, crossing beams, a scan, a starburst). The fan, tunnel, sheet and
-scan also draw the solid surface a fast-scanning laser seems to paint in
-smoke: a flat plane of light, or a cone for the tunnel. Every shot is
-from the audience facing the stage. The smoke drifts over the
-crowd in banks lit only by the beams, so the clouds glow in the laser
-colours where a formation cuts them; a build thickens it and the drop
-blasts more in.
-
-Four more shows (engine v21):
-
-- `unity_kinetic`: a kinetic light installation, a grid of glowing balls on
-  winch cables moving as one surface: the spectrum across it, ripples, a
-  turning plane, a dome the bass breathes, a ring through it on each kick.
-- `unity_mirrors`: a wall of mirror panels tilting in waves with the music,
-  two spotlights sweeping it, every panel throwing its own beam back into
-  the haze and glinting as it turns toward you.
-- `unity_pixelbars`: a stage wall of LED pixel bars on tilt mounts with
-  blinders above, running a VU wall, chases, waves, kick bursts and sparkle.
-- `unity_fibres`: a field of fibre-optic strands, gusts rolling across it
-  with the bass and the tips glowing with the spectrum.
+As of v0.38.1, Trippin ignores the old Unity link setting. It no longer
+downloads or launches a separate player. Saved cues that used built-in
+`unity_*` shows use their native replacements.
 
 ### Video scenes
 
@@ -720,7 +625,7 @@ editor's toolbar: an accent is then rolled on each of the show's scene
 changes. It's
 screen-blended: it shows over the dark parts of the scene and fades where
 the scene is bright, so it never washes a bright scene out. It fades away in
-breakdowns, and never plays over 3D (`@heavy`), Unity, video or flight scenes,
+breakdowns, and never plays over 3D (`@heavy`), video or flight scenes,
 in Manual mode or during timeline shows. The **Accent** slider sets how
 strongly it adds in. Preview one with `--snap <scene> --snap-accent swarm`.
 
@@ -734,8 +639,8 @@ about a third of the cuts; it stays off flight scenes and scenes that leave
 their own trails. It combines with the mirror and kaleido effects. Preview
 with `--snap <scene> --snap-echo 0.8`.
 
-**Lens & film** (FX page): a finishing pass over every scene, effect and
-Unity show, each slider 0 (off) to 1. The lights come from the frame's own
+**Lens & film** (FX page) finishes every scene and effect. Each slider
+runs from 0 (off) to 1. The lights come from the frame's own
 highlights, and the music changes their *shape*, not their brightness:
 
 | Slider | What it does |

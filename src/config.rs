@@ -724,17 +724,13 @@ pub struct Settings {
     /// Neural beat/downbeat tracking (Beat This!) for song grids — the
     /// model downloads on first use.
     pub beat_model: bool,
-    /// External engine link (the Unity stage): send the show-state feed
-    /// over UDP and take frames back from a Spout sender as the
-    /// `unity_stage` scene.
-    pub unity_link: bool,
     /// Effects packs switched off (ids; packs.rs). Read at startup.
     pub disabled_packs: Vec<String>,
     /// Where effects packs install ("" = `<data dir>/packs`): they're big,
     /// so users may keep them on another drive. Changed through
     /// `packs::move_packs_bg`, which moves the installed ones.
     pub packs_dir: String,
-    /// Per-show controls for the Unity shows (scene → control id → value;
+    /// Native per-show controls (scene → control id → value;
     /// missing = default). See showparams.rs.
     pub show_params: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// Lights follow the show (lights.rs): master switch, brightness
@@ -751,8 +747,6 @@ pub struct Settings {
     /// Bridge lights that can't stream (non-Hue bulbs): ids, driven a bar
     /// at a time with plain light commands (lights.rs::slow_worker).
     pub hue_slow: Vec<String>,
-    /// UDP port the show-state feed goes to (127.0.0.1).
-    pub link_port: u16,
     pub latency_ms: f32,
     /// Audio capture source: a device-name substring resolved like
     /// `--device`. "" = the platform default tap (ScreenCaptureKit output
@@ -934,7 +928,6 @@ impl Default for Settings {
             update_skip: String::new(),
             live_lyrics: Default::default(),
             beat_model: true,
-            unity_link: false,
             disabled_packs: Vec::new(),
             packs_dir: String::new(),
             show_params: Default::default(),
@@ -946,7 +939,6 @@ impl Default for Settings {
             hue_on: false,
             hue_lead_ms: 120.0,
             hue_slow: Vec::new(),
-            link_port: 9137,
             latency_ms: 30.0,
             audio_in: String::new(),
             camera: String::new(),
@@ -1346,8 +1338,8 @@ impl Settings {
 
     /// Parse trippin.json, keeping everything this build understands. A
     /// strict parse threw the whole file away on one unknown value (say, a
-    /// hotkey for an action a newer build added), so every setting,
-    /// including the Unity link, reset to its default. Now: hotkey and MIDI
+    /// hotkey for an action a newer build added), so every setting
+    /// reset to its default. Now: hotkey and MIDI
     /// entries for unknown actions are dropped, then each top-level field
     /// that still doesn't fit is skipped on its own.
     pub fn parse_lenient(text: &str) -> Settings {
@@ -1494,16 +1486,18 @@ mod tests {
     #[test]
     fn settings_from_a_newer_build_keep_what_this_build_knows() {
         // A newer build's hotkey and an unknown enum value used to throw the
-        // whole file away (unity_link silently back to off).
+        // whole file away. Obsolete external-player options must stay inert.
         let text = r#"{
             "unity_link": true,
+            "link_port": 9137,
             "phrase_bars": 8,
             "keys": { "NextScene": "J", "SomeFutureAction": "Q" },
             "mode": "SomeFutureMode",
             "a_field_from_the_future": 3
         }"#;
         let s = Settings::parse_lenient(text);
-        assert!(s.unity_link);
+        let saved = serde_json::to_value(&s).unwrap();
+        assert!(saved.get("unity_link").is_none() && saved.get("link_port").is_none());
         assert_eq!(s.phrase_bars, 8);
         assert_eq!(s.keys.get(&Action::NextScene).map(String::as_str), Some("J"));
         assert!(s.mode == Settings::default().mode);

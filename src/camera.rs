@@ -158,7 +158,7 @@ fn permit() {
 }
 
 /// One control of a camera scene (Perform > scene controls). Values are
-/// kept per scene in `Settings::show_params` (as the Unity show knobs are)
+/// kept per scene in `Settings::show_params` (as the native show knobs are)
 /// and reach the shader in `Uniforms::roto4`/`roto5.x`, in table order.
 pub struct SceneParam {
     pub id: &'static str,

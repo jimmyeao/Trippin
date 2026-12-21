@@ -57,13 +57,9 @@ Windows updater or a separate Windows checksum manifest.
   the verified installer, and confirm all five assets and GitHub's latest
   release. Never replace an asset after publishing.
 
-## Separate Unity engine release
+## Native rendering
 
-The pinned engine download is outside the application installer. A Unity
-project change blocks the release helper. A future engine release needs a
-separately reviewed build and signing flow for `TrippinStage.exe` before
-compressing the Windows player. Leave Unity's crash handler and vendor
-binaries intact. Preserve the Mac player and executable permissions.
-Compute and verify the two final ZIP digests before changing the download
-pins in `src/engine.rs`. Engine releases must never become the latest app
-release. Existing engine and model pins remain in force.
+From v0.38.1 the application renders 3D shows in Rust with wgpu. The
+archived Unity prototype is outside the build, installer and signing
+queue. The release helper checks the pinned Demucs and Whisper models.
+Keep the workflow, installer and packaging input checks in force.
