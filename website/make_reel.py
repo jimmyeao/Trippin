@@ -1,4 +1,5 @@
-"""Renders the landing-page hero reel from real Trippin scenes.
+"""Legacy synthetic demo reel. For the current music-driven film and hero,
+see README.md. This tool overwrites the current homepage background video.
 
     python make_reel.py            # render frames (needs target/verify build) + encode
     python make_reel.py --encode   # re-encode from already rendered frames

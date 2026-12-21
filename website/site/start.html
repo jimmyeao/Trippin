@@ -10,11 +10,14 @@
 <meta property="og:description" content="A step-by-step guide for new Trippin users: install on Windows or macOS, play your first set, run the performance check, send video to OBS, use the timeline editor, and answers to common questions.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://trippin.club/start.html">
-<meta property="og:image" content="https://trippin.club/img/hero.jpg">
+<meta property="og:image" content="https://trippin.club/img/hero.jpg?v=038">
+<meta property="og:image:alt" content="Violet blades of light reflected in the wet floor of Trippin’s Blade Field scene">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://trippin.club/start.html">
 <link rel="icon" href="img/logo.png">
-<link rel="stylesheet" href="style.css?v=1792017249">
+<link rel="stylesheet" href="style.css?v=1797875634">
 </head>
 <body>
 <nav id="nav">
@@ -45,7 +48,7 @@
       <div class="card dlcard reveal"><h3>Windows</h3>
         <ul><li>Download <b>Trippin-Setup</b> (the <code>.exe</code>) and run it.</li><li>Your settings are saved to <code>%APPDATA%\Trippin\trippin.json</code>.</li><li>To update, run the newer installer.</li></ul></div>
       <div class="card dlcard reveal"><h3>macOS</h3>
-        <ul><li>Download <b>Trippin-macOS</b> (the <code>.pkg</code>) and run it. It installs to Applications, and a newer package upgrades it in place.</li><li>Your settings, timelines and the downloaded engine are kept in <code>~/Library/Application Support/Trippin</code>.</li><li>If macOS blocks it, try to open it once, then allow it in <b>System Settings → Privacy &amp; Security → Open Anyway</b>.</li><li>The first time you run it, macOS asks once for <b>screen / system-audio recording</b> permission (macOS 13 or later). Allow it, because that is how Trippin hears your music.</li></ul></div>
+        <ul><li>Download <b>Trippin-macOS</b> (the <code>.pkg</code>) and run it. It installs to Applications, and a newer package upgrades it in place.</li><li>Your settings and timelines are kept in <code>~/Library/Application Support/Trippin</code>.</li><li>If macOS blocks it, try to open it once, then allow it in <b>System Settings → Privacy &amp; Security → Open Anyway</b>.</li><li>The first time you run it, macOS asks once for <b>screen / system-audio recording</b> permission (macOS 13 or later). Allow it, because that is how Trippin hears your music.</li></ul></div>
     </div>
     <p class="sub reveal" style="margin-top:18px">Trippin is built to hold 60 fps on an RTX 3060 or an Apple M2. On weaker graphics some of the heavy 3D scenes are switched off for you, and the <a href="#performance-check" style="text-decoration:underline">performance check</a> works out which.</p>
   </div>
@@ -104,9 +107,9 @@
         <li><span>Wait while it steps through the heavy 3D scenes. It runs on the live output, so the visuals will cycle through scenes. <b>Run it before you go live</b>, not during a set.</span></li>
         <li><span>Anything that can't hold <b>30 fps</b> is taken out of rotation and tagged <b>slow</b>. To force one back in, tick it again in the library.</span></li>
       </ol>
-      <div class="callout"><b>Using the Unity engine shows?</b> Switch on <b>Unity engine link</b> in Settings (the Director card) first, so they can be measured too. Press the button again at any time to cancel, and your scene is restored. The result is saved for your machine, so you only need to repeat it after changing GPU or drivers.</div>
+      <div class="callout">Press the button again to cancel and restore your scene. Trippin remembers the result on this machine. Run the check again after changing your GPU or drivers.</div>
     </div>
-    <div class="reveal"><div class="frame" style="max-width:526px;margin:0 auto"><img loading="lazy" src="img/new/gpu-baseline.webp" alt="The Settings tab: the Director card and the GPU baseline card with the Run the performance check button" width="526" height="287"></div></div>
+    <div class="frame"><img loading="lazy" src="img/showcase/summit-array.webp" width="1280" height="720" alt="The moving lights of Summit Array reflected in a black stage floor"></div>
   </div>
 </section>
 
@@ -123,6 +126,7 @@
         <li><span>Pick a size (720p to 2160p) and 30 or 60 fps.</span></li>
         <li><span>In OBS, add a <b>Spout2 Capture</b> source (it comes from the free Spout2 plugin) or an <b>NDI Source</b>.</span></li>
       </ol>
+      <div class="callout"><b>Want a webcam feed instead?</b> On Windows, enable <a href="features.html#virtual-camera">Trippin Virtual Camera</a> on the Stream tab. Choose OBS Virtual Camera as the input in your video app. Select your audio separately.</div>
       <div class="callout"><b>NDI needs its free runtime.</b> On Windows, run <code>winget install NDI.NDIRuntime</code>. On a Mac, install NDI Tools. Trippin works without it, but NDI output won't. For a <b>transparent</b> background, to layer the dancer over your camera, choose <b>Transparent</b> under Background.</div>
     </div>
   </div>
@@ -198,8 +202,10 @@
     <details class="qa reveal"><summary>How do I save a clip for social media?</summary>
       <p>Install <b>ffmpeg</b> (<code>winget install ffmpeg</code> on Windows, <code>brew install ffmpeg</code> on a Mac), then press <kbd>K</kbd> to save the last minute, or <kbd>J</kbd> to record your whole set. Clips can be 16:9 or vertical 9:16, and go to your Videos folder (Movies on a Mac) in a <b>Trippin</b> folder.</p></details>
 
-    <details class="qa reveal"><summary>What are the Unity engine shows?</summary>
-      <p>An optional set of 40 extra shows with real-time lighting and geometry. Switch on <b>Unity engine link</b> in Settings and Trippin downloads the engine the first time (about 40 MB). After that it runs in the background and closes when Trippin does. See the <a href="scenes.html" style="text-decoration:underline">scenes page</a>.</p></details>
+    <details class="qa reveal"><summary>Do I need to install anything for 3D scenes?</summary>
+      <p>No. The <a href="scenes.html">3D shows</a> run directly in Trippin. Run the performance check in Settings to see which scenes your machine can keep smooth.</p></details>
+    <details class="qa reveal"><summary>Where are the camera effects?</summary>
+      <p>Choose an input in <b>Settings → Camera</b> to see camera effects in the library. Switch it off to hide them. You can still send visuals to a virtual camera with the input off.</p></details>
 
     <details class="qa reveal"><summary>Is my music uploaded anywhere?</summary>
       <p>No. Audio is analysed on your computer. The AI show builder is optional, uses your own key, and sends only a numeric summary of the track and its title, never the audio.</p></details>
@@ -224,6 +230,6 @@
     <span><a href="start.html">Get started</a> · <a href="remote.html">Remote app</a> · <a href="privacy.html">Privacy</a> · <a href="https://mixdis.com" target="_blank" rel="noopener">Mixdis</a> · <a href="https://beatdis.co.uk" target="_blank" rel="noopener">Beatdis</a> · <a href="https://github.com/jimmyeao/Trippin">GitHub</a> · <a href="https://github.com/jimmyeao/Trippin/issues">Support</a></span>
   </div>
 </footer>
-<script src="site.js?v=1792017249"></script>
+<script src="site.js?v=1797875634"></script>
 </body>
 </html>

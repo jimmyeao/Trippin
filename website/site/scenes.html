@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trippin scenes — 170 music-reactive visuals</title>
-<meta name="description" content="Browse Trippin's 170 scenes: photoreal 3D, tunnels and flights, lasers, analysers, mandalas and more. All driven live by your music.">
+<title>Trippin scenes — 250+ music-reactive visuals</title>
+<meta name="description" content="Preview fifteen real Trippin scenes, from Summit Array and Firebird to Star Engine. Explore native 3D stages, sculptures, lasers and sound-driven shapes.">
 <meta name="theme-color" content="#07060d">
-<meta property="og:title" content="Trippin scenes — 170 music-reactive visuals">
-<meta property="og:description" content="Browse Trippin's 170 scenes: photoreal 3D, tunnels and flights, lasers, analysers, mandalas and more. All driven live by your music.">
+<meta property="og:title" content="Trippin scenes — 250+ music-reactive visuals">
+<meta property="og:description" content="Preview fifteen real Trippin scenes, from Summit Array and Firebird to Star Engine. Explore native 3D stages, sculptures, lasers and sound-driven shapes.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://trippin.club/scenes.html">
-<meta property="og:image" content="https://trippin.club/img/hero.jpg">
+<meta property="og:image" content="https://trippin.club/img/hero.jpg?v=038">
+<meta property="og:image:alt" content="Violet blades of light reflected in the wet floor of Trippin’s Blade Field scene">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://trippin.club/scenes.html">
 <link rel="icon" href="img/logo.png">
-<link rel="stylesheet" href="style.css?v=1792017249">
+<link rel="stylesheet" href="style.css?v=1797875634">
 </head>
 <body>
 <nav id="nav">
@@ -25,52 +28,90 @@
     <button class="menu" aria-label="Menu" onclick="document.getElementById('nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
 </nav>
-<header class="page-hero"><div class="wrap"><span class="pill">170 scenes</span><h1>Photoreal to <span class="grad">abstract</span></h1><p class="lead">130 are hand-written GPU shaders that run in the app itself, and 40 are shows from the optional Unity engine. Every one moves with the music, and new ones land with every release.</p></div></header>
+<header class="page-hero"><div class="wrap">
+  <div class="eyebrow">250+ built-in scenes</div>
+  <h1>Pick your <span class="grad">visuals</span></h1>
+  <p class="lead">Watch fifteen scenes react to one track. Every preview was rendered in Trippin using the same audio analysis that drives a live set.</p>
+  <div class="cta"><a class="btn ghost" data-watch="film" href="img/trippin-launch.mp4"><span class="play" aria-hidden="true"></span> Watch the film <span class="duration">0:30</span></a></div>
+</div></header>
 
-<section style="padding-top:40px">
+<section class="library">
   <div class="wrap">
-    <div class="gal reveal">
-      <figure><img loading="lazy" src="img/stage_rig.jpg" alt="stage_rig"><figcaption>stage_rig</figcaption></figure>
-      <figure><img loading="lazy" src="img/rooftop_city.jpg" alt="rooftop_city"><figcaption>rooftop_city</figcaption></figure>
-      <figure><img loading="lazy" src="img/neon_coaster.jpg" alt="neon_coaster"><figcaption>neon_coaster</figcaption></figure>
-      <figure><img loading="lazy" src="img/glass_monoliths.jpg" alt="glass_monoliths"><figcaption>glass_monoliths</figcaption></figure>
-      <figure><img loading="lazy" src="img/chrome_bloom.jpg" alt="chrome_bloom"><figcaption>chrome_bloom</figcaption></figure>
-      <figure><img loading="lazy" src="img/gyro_core.jpg" alt="gyro_core"><figcaption>gyro_core</figcaption></figure>
-      <figure><img loading="lazy" src="img/kifs_cathedral.jpg" alt="kifs_cathedral"><figcaption>kifs_cathedral</figcaption></figure>
-      <figure><img loading="lazy" src="img/morph_sculpture.jpg" alt="morph_sculpture"><figcaption>morph_sculpture</figcaption></figure>
+    <div class="filters" role="group" aria-label="Filter scenes" hidden></div>
+    <div class="showcase">
+    <a class="scene" data-watch="scene" href="img/showcase/summit-array.mp4" data-group="Light rigs" aria-label="Play Summit Array">
+      <img src="img/showcase/summit-array.webp" width="1280" height="720" loading="lazy" alt="Banks of red spotlights sweep across a mirrored stage.">
+      <span class="scene-name">Summit Array</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/firebird.mp4" data-group="Sculptures" aria-label="Play Firebird">
+      <img src="img/showcase/firebird.webp" width="1280" height="720" loading="lazy" alt="A bird made of golden filaments glides through the embers.">
+      <span class="scene-name">Firebird</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/star-engine.mp4" data-group="Flights" aria-label="Play Star Engine">
+      <img src="img/showcase/star-engine.webp" width="1280" height="720" loading="lazy" alt="Ribbons of blue and violet spiral into a dark core.">
+      <span class="scene-name">Star Engine</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/panorama.mp4" data-group="Light rigs" aria-label="Play Panorama">
+      <img src="img/showcase/panorama.webp" width="1280" height="720" loading="lazy" alt="A ribbon of LED panels ripples over the DJ booth.">
+      <span class="scene-name">Panorama</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/heart-of-fire.mp4" data-group="Sculptures" aria-label="Play Heart of Fire">
+      <img src="img/showcase/heart-of-fire.webp" width="1280" height="720" loading="lazy" alt="Layers of red metal open around a glowing heart.">
+      <span class="scene-name">Heart of Fire</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/parallax-vault.mp4" data-group="Flights" aria-label="Play Parallax Vault">
+      <img src="img/showcase/parallax-vault.webp" width="1280" height="720" loading="lazy" alt="Blue portals reflect in a wet concrete passage.">
+      <span class="scene-name">Parallax Vault</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/blade-field.mp4" data-group="Light rigs" aria-label="Play Blade Field">
+      <img src="img/showcase/blade-field.webp" width="1280" height="720" loading="lazy" alt="Violet light blades cross above a wet floor.">
+      <span class="scene-name">Blade Field</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/liquid-god.mp4" data-group="Sculptures" aria-label="Play Liquid God">
+      <img src="img/showcase/liquid-god.webp" width="1280" height="720" loading="lazy" alt="A liquid chrome face turns inside a halo of light.">
+      <span class="scene-name">Liquid God</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/chrome-serpent.mp4" data-group="Sculptures" aria-label="Play Chrome Serpent">
+      <img src="img/showcase/chrome-serpent.webp" width="1280" height="720" loading="lazy" alt="A wave runs along a chrome serpent from head to tail.">
+      <span class="scene-name">Chrome Serpent</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/spectrum.mp4" data-group="Sound shapes" aria-label="Play Spectrum">
+      <img src="img/showcase/spectrum.webp" width="1280" height="720" loading="lazy" alt="A ring of coloured bars traces the frequencies in the track.">
+      <span class="scene-name">Spectrum</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/black-quarry.mp4" data-group="Light rigs" aria-label="Play Black Quarry">
+      <img src="img/showcase/black-quarry.webp" width="1280" height="720" loading="lazy" alt="Fragments of dark stone hover against a wash of pink light.">
+      <span class="scene-name">Black Quarry</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/opal-eye.mp4" data-group="Sound shapes" aria-label="Play Opal Eye">
+      <img src="img/showcase/opal-eye.webp" width="1280" height="720" loading="lazy" alt="Radial threads form a luminous blue iris.">
+      <span class="scene-name">Opal Eye</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/laser-show.mp4" data-group="Light rigs" aria-label="Play Laser Show">
+      <img src="img/showcase/laser-show.webp" width="1280" height="720" loading="lazy" alt="Narrow fans of light sweep through drifting smoke.">
+      <span class="scene-name">Laser Show</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/phase-stack.mp4" data-group="Sound shapes" aria-label="Play Phase Stack">
+      <img src="img/showcase/phase-stack.webp" width="1280" height="720" loading="lazy" alt="Red edges trace the movement of a stack of black plates.">
+      <span class="scene-name">Phase Stack</span><span class="play" aria-hidden="true"></span>
+    </a>
+    <a class="scene" data-watch="scene" href="img/showcase/endless-fold.mp4" data-group="Sound shapes" aria-label="Play Endless Fold">
+      <img src="img/showcase/endless-fold.webp" width="1280" height="720" loading="lazy" alt="A mesh of coloured points folds through itself.">
+      <span class="scene-name">Endless Fold</span><span class="play" aria-hidden="true"></span>
+    </a>
     </div>
-    <div class="laser reveal"><img loading="lazy" src="img/laser_show.gif" alt="laser_show: beams through fog-machine smoke, changing formation every four bars"></div>
-    <p class="sub" style="text-align:center;margin-top:12px">laser_show: the rig changes formation every four bars, and the beams cut through drifting smoke.</p>
+    <p class="sub">These previews loop without sound. Play the film to hear the track.</p>
   </div>
 </section>
 
 <section style="background:var(--bg2)">
-  <div class="wrap">
-    <div class="head reveal"><div class="eyebrow">The library</div><h2>What's inside</h2><p class="sec-lead">A taste of each family. Heavy 3D scenes are tagged and switch on automatically on GPUs that can run them.</p></div>
-
-    <div class="cat reveal"><h3>Photoreal 3D</h3><p>Raymarched worlds with bloom and filmic tone mapping. Festival stages, megacities, deep-sea caustics, ice caves, stained-glass cathedrals.</p>
-      <div class="chips"><span>Stage Rig</span><span>Rooftop City</span><span>Neon Coaster</span><span>Glass Monoliths</span><span>Salt Flats</span><span>Orbit Night</span><span>Storm Front</span><span>Neon Alley</span><span>Deep Blue</span><span>Glacier Cave</span><span>Megastructure</span><span>Infinity Room</span><span>Cathedral</span><span>Desert Highway</span><span>Firefly Forest</span><span>Subway Rush</span></div></div>
-
-    <div class="cat reveal"><h3>Lasers &amp; light rigs</h3><p>Thin saturated beams through fog-machine smoke, with a new formation every four bars.</p>
-      <div class="chips"><span>Laser Show</span><span>Laser Cavern</span><span>Warehouse Haze</span><span>Beam Sweep</span></div></div>
-
-    <div class="cat reveal"><h3>Tunnels &amp; flights</h3><p>Smooth, endless travel that speeds up with the energy of the track. No jerky flashes.</p>
-      <div class="chips"><span>Neon Portals</span><span>Block Tunnel</span><span>Fractal Flight</span><span>Portal Zoom</span><span>Ring Runner</span><span>Tunnel</span><span>Synthwave</span><span>Canyon Run</span><span>Crystal Cave</span><span>Arch Run</span></div></div>
-
-    <div class="cat reveal"><h3>Analysers</h3><p>Scenes that draw the music itself: spectrum, waveform, waterfall, meters.</p>
-      <div class="chips"><span>EQ Bars</span><span>EQ Round</span><span>EQ Skyline</span><span>Scope</span><span>Spectrogram</span><span>Lissajous</span><span>VU</span><span>LED Wall</span><span>Waveshaper</span><span>Polar Bloom</span></div></div>
-
-    <div class="cat reveal"><h3>Scenery</h3><p>Sunsets, rain, mountains and northern lights, moving with the mix.</p>
-      <div class="chips"><span>Ocean</span><span>Clouds</span><span>City Rain</span><span>Highlands</span><span>Dunes</span><span>Aurora</span></div></div>
-
-    <div class="cat reveal"><h3>Mandalas &amp; abstract</h3><p>Kaleidoscopes, fractals, fluid and liquid chrome.</p>
-      <div class="chips"><span>Fire Mandala</span><span>Julia Portal</span><span>Kaleido</span><span>Fluid</span><span>Chrome Bloom</span><span>Chrome Ferro</span><span>Gyro Core</span><span>KIFS Cathedral</span><span>Morph Sculpture</span><span>Spiral Galaxy</span><span>Nebula</span></div></div>
-
-    <div class="cat reveal"><h3>Pulse, particles &amp; graphic</h3><p>Shockwaves, pyro, comets, LED walls and retro-futurist grids.</p>
-      <div class="chips"><span>Shockwaves</span><span>Sparks</span><span>Comets</span><span>Metaballs</span><span>Helix</span><span>Light Trails</span><span>Bokeh Lights</span><span>Dot Field</span><span>Warp Grid</span><span>Vortex</span><span>Plasma</span><span>Fireworks</span></div></div>
-
-    <div class="cat reveal"><h3>Unity engine shows</h3><p>An optional engine (about 40 MB, downloaded the first time you switch it on) adds 40 shows with real-time lighting and geometry: festival stages and light rigs, maths and geometry, whole landscapes, a giant armoured android, and robot shows with an android DJ at the decks, a robot rave and an assembly line of industrial arms.</p>
-      <div class="chips"><span>Stage</span><span>Lightstorm</span><span>Tidal Cathedral</span><span>LED Wall</span><span>Pillars</span><span>Bass Core</span><span>Prism</span><span>Aurora</span><span>Highlands</span><span>Coaster</span><span>Ocean</span><span>Terrain</span><span>Galaxy</span><span>Nebula</span><span>Tunnel</span><span>Warp</span><span>Fountain</span><span>Light Rain</span><span>Helix</span><span>Tesseract</span><span>Polyhedra</span><span>Knot</span><span>Gyroscope</span><span>Lattice</span><span>Pendulum</span><span>Chladni</span><span>Orb</span><span>Radar</span><span>Eclipse</span><span>Spectrum</span><span>Crystals</span><span>Flow</span><span>Leviathan</span><span>Sculpture</span><span>Colossus</span><span>Orbit Foundry</span><span>DJ Bot</span><span>Robot Rave</span><span>Assembly</span><span>Robot Club</span></div></div>
+  <div class="wrap split">
+    <div>
+      <div class="eyebrow">Native 3D</div>
+      <h2>Light the room with your artwork</h2>
+      <p class="sec-lead">Choose a palette or pick up the colours of the track artwork. In Blade Field and Parallax Vault the lights and their reflections take on those colours while the concrete stays grey.</p>
+    </div>
+    <div class="frame"><img loading="lazy" src="img/showcase/blade-field.webp" alt="Violet and pink lighting reflected on the neutral floor of Blade Field"></div>
   </div>
 </section>
 
@@ -86,7 +127,7 @@
         <li><span><b>Seasonal scenes</b> (Halloween, Christmas, fireworks) only enter the playlist in season.</span></li>
       </ul>
     </div>
-    <div class="reveal"><div class="frame" style="max-width:545px;margin:0 auto"><img loading="lazy" src="img/new/panel-library.webp" alt="The Perform tab: a grid of scene thumbnails with filters, favourites and tick boxes, and the live output with the next scene queued" width="1090" height="990"></div></div>
+    <div class="frame"><img loading="lazy" src="img/showcase/black-quarry.webp" alt="Dark stone suspended in the coloured light of Black Quarry"></div>
   </div>
 </section>
 
@@ -104,6 +145,6 @@
     <span><a href="start.html">Get started</a> · <a href="remote.html">Remote app</a> · <a href="privacy.html">Privacy</a> · <a href="https://mixdis.com" target="_blank" rel="noopener">Mixdis</a> · <a href="https://beatdis.co.uk" target="_blank" rel="noopener">Beatdis</a> · <a href="https://github.com/jimmyeao/Trippin">GitHub</a> · <a href="https://github.com/jimmyeao/Trippin/issues">Support</a></span>
   </div>
 </footer>
-<script src="site.js?v=1792017249"></script>
+<script src="site.js?v=1797875634"></script>
 </body>
 </html>
