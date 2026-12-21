@@ -49,8 +49,7 @@ cut), ride `cut_on_drops`, and stay off in Static and Manual. The queued
 next scene is refit to the mood every frame (`repick_for_mood` in main.rs:
 calm picks low-energy scenes, hot picks high-energy; in order (Random off,
 the R key) it takes the next scene down the list that fits; never an
-operator's "play next"). Unrated scenes (`SceneMeta::rated` false:
-every `unity_*` show, which `--snap-energy` can't measure) fit any mood,
+operator's "play next"). Unrated scenes (`SceneMeta::rated` false) fit any mood,
 weighted by the share of rated scenes that fit: at the 0.5 default they
 never played, and counted as always fitting they took 43% of cuts.
 Follow-live also scores the coasted position (`correlate`'s `expect`,
@@ -185,72 +184,16 @@ overlays.
   latest; another agent may have pushed since you last looked.
 - **Don't** force-push shared branches, rewrite pushed history, or delete
   someone else's branch.
-- **A new Unity show needs a new engine release.** `engine.rs::ASSET` pins a zip; an installed player that predates the show ignores its name (`ShowManager` keeps the current show), so Trippin would cut to `unity_<x>` and display a different show. Add the show in `StageBuilder`, a stub `shaders/scenes/unity_<x>.wgsl`, then publish `unity-engine-vN` (unity/README.md) before it ships.
-- **Porting a heavy wgpu scene to Unity** (done for `unity_coaster`): rebuild it as real geometry — raymarched heightfields become a vertex-displaced `Kit.GridMesh`, raytraced cities become instanced boxes (`CoasterCity.shader`, `Graphics.RenderMeshInstanced` chunked at 500), screen-space foregrounds become a `Kit.Fullscreen` pass. Fourier-baked paths copy over as tables verbatim (`CoasterShow.cs` == `neon_coaster.wgsl`).
-- **`DropDirector.Impact` steps 0→1 in one frame.** Geometry or brightness driven straight from it pops at the drop (aurora measured a frame change of 33 against a 0.34 median). Give the show its own ~0.25 s attack and instant release (`AuroraShow._impS`, `1-exp(-12 dt)`), and keep the peak flare modest. `Tension` is already an integrator and needs no smoothing. Also check in a recording that a build's contraction is actually visible on screen (prism's was cancelled by the camera creeping in), and that a calm boost isn't cancelled by the tension dim (a breakdown is exactly when Tension is high).
-- **Every Unity show, new or reworked: check the camera in a recording before calling it done** (owner: unity_stage's camera "gets too close"; earlier, colossus flew through the giant, fireflies, winter and confetti were out of focus, rain fell upward). For each shot: *angle* (the subject reads from there, nothing passes within a few metres of the lens: crowds, walls, beams, smoke; a push-in on tension or intensity must not carry the camera into the set, clamp it), *focus* (`HqPost.Focus` on what the shot looks at, ~50 mm f/5.6; none on additive or ray-marched shows), and *orientation* (up is up, things fall down, the subject faces the camera). `-stageShot <i>` pins unity_stage's shots; log the camera position for the rest rather than judging distance from a still (a 27 m shot of a 27 m LED wall still fills the frame).
-- **The Windows installer wipes `{app}\shaders` and `{app}\dancers` before installing** (`[InstallDelete]` in `installer/trippin.iss`). Without it an upgrade kept the stubs of removed shows (unity_orbit_foundry, unity_terrain), Trippin still listed them, and the engine, which no longer had them, kept drawing the previous show, so each looked like a duplicate of another.
-- **Unity show checks that only a recording catches** (found on the M2 for basscore and pillars): a planar object (a disc, a floor plate) needs a camera well above it or it reads as a thin ellipse behind the near props; event pulses launched from kicks must take over the most-faded slot when all slots are busy, or one slow ring fills the slots and nothing reads; a field of beams needs a fade by horizontal distance from the camera (14 m to 5 m), or an orbit that passes close fills the lens with one blurred slab. The synthetic feed's `hits4[0]` is `exp(-7*beat_phase)`, so kick thresholds always look right there and must be checked live.
-- **Test Unity shows on a real track without capture:** `trippin --dump-feed track.flac feed.jsonl` writes the analyser's feed (one JSON frame per 1/60 s); `TrippinStage -replayFeed feed.jsonl -replayFrom <s> -show unity_x` replays it. The synthetic groove is a perfect four-on-the-floor with `clock4 == beat`, so it hides beat-lock, build/drop and quiet-passage problems.
-- **A Unity show must react on real music, not just the synthetic feed.** The owner judged lightstorm "not very reactive" on a real track: `pres4` and `clock4` move slowly there, so a show that reads only those looks inert. Give every show at least one eased `lvl4` or `hits4` mapping onto *shape* (`Eased.Follow`: attack ~14-20/s, release 3-4/s, in `Scripts/Eased.cs`), never onto brightness and never into a motion integrator.
-- **Real-feed lessons (the M2 regression of all Unity shows on `--dump-feed` feeds of real tracks):**
-  - The synthetic spectrum sits at 0.4-1.0; real music at p50 0.04-0.09, p90 0.22-0.31. `Rx` auto-gains it (per-bin slow peak, shared across shows); read `rx.Spec()`/`RxSpec`, never raw `s.spectrum`, or a show is a third-height live.
-  - Trippin's beat count is not 0 mod 4 on the bar's one once the downbeat check moves the bar (1-3 beats off on two of five tracks), and it wraps at 4096. `Rx.beatS` handles both (bar-aligned, wrap-safe); anything on 2-and-4 or N bars must use it, with periods that divide 4096 beats.
-  - A show's camera must be placed on its own path on the first frame after `OnEnable` (cut-in), not eased from where the previous show left it: colossus's camera flew through the giant.
-  - Formation changes (lasers every N bars) morph over a beat; a hard `(int)(beat/16) % 3` switch was the biggest frame change in dj_battle.
-- **Kit shows** (`Scripts/Kit.cs`: `KitShow`, `Rx`, `BeamPool`, `GlowPool`, `HazeSet`, `CamRig`) are the fast way to add a Unity show: subclass `KitShow`, implement `Build()` and `Frame()`, add one line to the `kitShows` array in `StageBuilder`, add a stub `shaders/scenes/unity_<x>.wgsl` (its first sentence feeds the AI builder's flight detection: say "flying"/"flight" for flight scenes), and map `rx.*Fast`/`rx.kick`/`rx.Spec()` onto shape and `rx.Gain()` onto luminance. They were type-checked against a stub of the Unity API with `mcs` (no Unity in the cloud container) but not compiled or rendered in Unity: expect the M2 to find look and cost problems.
-  - **Thin beam polylines read as amateur.** The owner called the first helix/knot/gyroscope ("extremely basic"), the pendulum wave, the wire terrain/ocean/tunnel and the sheet-based nebula "too basic" or "rubbish". Build curves as `TubeRibbon`s (`Tube.shader`: one mesh per curve, white-hot core + halo, spectrum carried along the length), surfaces as lit opaque meshes (`Land.shader`, with `Horizon.shader` behind), and big environments as full-screen passes (`Kit.Fullscreen` + `TrippinFull.hlsl`: nebula `DeepSpace`, tunnel `Corridor`, the radar disc `Scope`). Keep `BeamPool` for light shafts and fine accents only.
-  - **Practical-light shows** (`LitKit.cs`: `LitShow`, `LineLights`, `LitMesh`; `HqLit.shader`): the Resolume-footage idiom the owner liked in `unity_neon_hall`: dark lit materials (panel, brushed steel, chrome, black mirror, wet concrete, cable) whose only lights are the show's own fixtures, as up to 32 line lights a frame (Karis' representative point, so polished surfaces show streaks and glints). Draw the fixture too (a neon `mNeon` tube, a bulb), or its reflection on a mirror floor has no source. Many emitters (a 16x9 bulb wall, 55 glyphs) share lights: sum each row or column into one line. `LitShow` gives Glow, Room light, Speed and Palette controls: `colA`/`colB` are the palette's two ends, eased, with Palette 0 back to the show's classic colours, and `travel` is the energy clock re-integrated (never multiplied) by Speed. The emissive tube's `_Emit.w` is the lit share of its length (`uv.y`), the shape channel the neon shows use for the spectrum.
-- **Robots** (`RobotKit.cs`: `PartPool`, `RobotMats`, `Android`, `AndroidPose`): a show poses an `Android` by data (pelvis, chest, head, hand and foot targets in world space; two-bone IK does the limbs) and never touches a skeleton. The android faces -z, so its left hand is world +x (crossing the arms was the first bug). Alice (the owner's generation server, key in the untracked `alice.env`, only on the owner's and m2mac's machines) can make textured robot meshes: `tools/crowd_meshes.py --out Robots --loose` preps them as crowd-format `.bytes`.
-  - **Beat or energy clock?** `rx.clk` (clock4) speeds up and slows with loudness, so on real music it drifts off the beat (on the synthetic feed it equals the beat, which hid this: the robot rave "didn't move in time"). Use `rx.clk` for continuous travel, spin and drift (flight speed, scrolling, slow rotation). Anything with a visible rhythm — a dance move, a pump, a scratch, a nod, a lap or sweep that should come round on the bar — runs on **`rx.beatS`** (Trippin's beat count, kept continuous across tracker jumps: it eases onto a new grid over ~0.4 s instead of stepping) with whole- or half-beat offsets only. `sim.exe beatjump`-style check: the output's speed must never go negative.
-  - `ShowState.wave` is Trippin's triggered waveform (64 samples, -1..1, from app 0.26; `--dump-feed` writes it too). An older app sends none, so a show that draws it needs a fallback (make one from the spectrum). Real music sits around +-0.1-0.3: auto-gain it.
-  - `Rx` pushes its eased signals as shader globals every frame (`_RxLvl`, `_RxMisc`, `_RxClk`, `RxSpec(x)` in `TrippinCommon.hlsl`), so shaders get the same smoothed vocabulary without per-material plumbing. Never use the raw `_TLvl`/`_TSpec` for shape.
-  - Check shader syntax in the cloud container with `python3 tools/hlslcheck.py Assets/Trippin/Shaders/<x>.shader` (needs `apt install glslang-tools`; it stubs the Unity includes, so it catches typos, not Unity-specific problems). It cannot render: Land/DeepSpace/Corridor/Scope looks were previewed with numpy ports, so the M2 still has to confirm composition and cost.
-- **HQ show gotchas** (`HqKit.cs`: `HqPost`, `HqNoise`, `ParticleField`):
-  - Procedural draws (`Graphics.RenderPrimitives` quads from `SV_VertexID`)
-    need `Cull Off`, or half of them (or all) are back-face culled and the
-    show draws nothing.
-  - A `Kit.Fullscreen` pass's `i.ndc.y` runs *down*: flip it for anything
-    that moves "up" or "down" on screen (rain ran up the glass, light
-    shafts came from below).
-  - Never redeclare a `KitShow` field (`deepMat`, `glowMat`, `ribbonMat`…)
-    in a show: the shadowing compiles to build errors that only the build
-    report shows (StageBuilder now logs `[StageBuilder] error:`).
-  - Depth of field (`HqPost.Focus`): a long lens wide open (135 mm f/2)
-    left whole shows "out of focus". Use about 50 mm at f/5.6 and open up
-    only in breakdowns. Additive objects write no depth, so DOF blurs them
-    by what's behind; points that should focus must be opaque discs with
-    ZWrite.
-  - Volumetrics are affordable only with per-object ray bounds, adaptive
-    steps and the baked `HqNoise.Volume` (ink went 28.6 ms → 2.8 ms).
-  - Real objects (`unity_decks`/`unity_cdj`, `GearKit.cs` + `GearRig.cs` (shared mixer, booth, mix clock) + `HqGear.shader`): model at
-    real proportions from reference photos (1 unit = 10 cm) and put the
-    printed detail in faceplate textures (`tools/gear_textures.py`: labels,
-    scales, AO under knobs), not in geometry or Alice: generated video and
-    images invent layouts and text (the old deck clips had a studio console
-    with needle meters). `line` and `half` are reserved words in HLSL.
-  - Lathe profiles wind by their order: run them so the faces point the way
-    you look (a cone from neck to rim, a port tube from its deep end), or the
-    part is culled and you see through it. Hollow things (speaker cabinets)
-    are panels plus a cut baffle (`GearMesh.Baffle`), never a solid box.
-  - Lit smoke (unity_lasers): `LaserLight.compute` bakes the beams' light *and* the smoke density into one 96x32x120 volume each frame (~0.2 ms), and `HqLaserSmoke` marches it with one fetch a step, stopping at the scene depth; sampling the noise per step cost 1.45 ms. The beams read the same density (`LaserSmoke.hlsl`, `_SmokeVol`), so they show brightest in the clouds. Fade the smoke within a few metres of the lens, or a low shot sits inside a glowing bank. The low-res volume alone reads as a soft glow, not smoke (owner: "not as good as the non-unity laser shows"): the march multiplies in one fine-noise fetch a step for wisps and holes (features well above the step length, or it hatches), a faint palette fill shows the clouds' shapes, and the beams fade almost out (`_Smoke` 0.9) where there's no smoke, as `laser_show` does. Scanned surfaces (`HqLaserSheet`, a mesh between each projector's beams, rebuilt each frame) give the fast-scan plane and tunnel; `-laserForm <k>` pins a formation for a recording.
-  - **Laser shots face the stage from the audience.** Side-on and behind-the-rig angles send the beams off one side of the frame, which the owner called unnatural, and a shot 2.7 m from a projector head was "too close".
-  - **Gear shows are modelled at 1 unit = 10 cm**, so a 50 mm lens sees a giant set and its depth of field is ten times thinner than at real size: f/5.6 left parts of the unity_decks close-ups out of focus. Stop down (f/11-22).
-  - Additive beams and full-screen passes write no depth: depth of field
-    blurs them by what's behind, so laser and ray-marched shows leave it off.
-    Beams also need a near-camera fade or one fills the lens.
-- **Unity instanced draws need instancing on the material asset at build
-  time** (`StageBuilder`: `mat.enableInstancing = true`). Enabling it only
-  on a runtime copy lets the build strip the shader's instancing variant
-  ("after built-in stripping: 1" in Editor.log), and
-  `Graphics.RenderMeshInstanced` then draws nothing, without any error.
-- **One agent per checkout.** Switching branches in a folder another agent
-  is using swaps the files under it. A Unity build that was running then
-  silently compiles the other branch's code (the v4 Mac engine almost
-  shipped without its new shows this way). Give each agent its own
-  `git worktree add ../Trippin-<topic> <branch>`, and build releases from a
-  worktree. The first Unity build in a new worktree re-imports the project
-  (several minutes).
+- **Native rendering only since v0.38.1.** All shows use Rust/wgpu. Keep
+  `unity/` as historical reference. Never download or launch the old
+  player or require a Unity release. Preserve `config::REPLACED_SCENES`
+  for saved cues, ignore stale player stubs and keep `--dump-feed` for
+  offline analysis. See section 6 for native 3D shows.
+- **Windows upgrades** clear `{app}\\shaders` and `{app}\\dancers` via
+  `[InstallDelete]` so retired scenes cannot linger.
+- **One agent per checkout.** Use `git worktree add ../Trippin-<topic> <branch>`
+  and build releases from a worktree. Switching branches under another
+  agent can silently change what gets compiled.
 - **Small commits.** Each commit gets a descriptive message that says what
   changed and why. Push when a piece works, so the other agent can see it.
 - **Merging to master:** `git merge --no-ff` with a `Merge feat/<x>: …`
@@ -266,8 +209,7 @@ overlays.
   publication require separate approval. Never publish an unsigned fallback,
   bump/tag by hand or use a manual dispatch for release. Changes to
   `.github/workflows/release.yml` or `installer/trippin.iss` require a fresh
-  local pin review. Unity player changes block release until its separate
-  Windows archive can be signed before the app pins its checksum.
+  local pin review. The release helper verifies both pinned lyrics models.
 - **The iOS remote archives on every push to master** (Xcode Cloud), even with no iOS change.
   Once a version is on App Store Connect, re-archiving it fails ("Preparing build for App Store
   Connect failed", the check shows action_required) until `MARKETING_VERSION` and
@@ -348,8 +290,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   second scene in its own feedback pair (`acc_targets`), added into the main
   target before the dancer. The mix pass binds the accent as `ext_tex`
   (binding 8) and the base's last frame as `prev_tex` in bind groups of its
-  own (`make_mix_bind_groups`, `[accent][main]`); the scene pass keeps the
-  real Unity frame. It is screen-like (`1 - base luminance`, read wide so the
+  own (`make_mix_bind_groups`, `[accent][main]`). The scene pass binds a
+  placeholder. Mixing is screen-like (`1 - base luminance`, read wide so the
   accent's own lights can't dim themselves): added flat, it washed plasma out
   and vanished into glacier_cave. Accents are purpose-built overlays in
   `shaders/accents/` (`render::accent_files`, never in the rotation, no tags):
@@ -445,7 +387,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 | `src/looks.rs` | Saved Looks (scene + palette + effect + dancer): pure state, `apply`, and one-file-per-Look storage in `<data dir>/looks`. `App::apply_look` (main.rs) applies the settings half through `looks::apply` and sends the scene/routine through the render thread, recording cues. Recalled by `Action::Look1..8` (slots), `RemoteCmd::Look` (remote `look`, OSC `/trippin/look`) and the Perform page row. Design: `docs/design/looks-styles-packs.md`. |
 | `src/tags.rs`, `shaders/scene_tags.json` | The closed scene-tag vocabulary and each scene's tags (tests fail on a scene without tags). Styles pick pools by tag. |
 | `src/styles.rs`, `shaders/styles.json` | Styles (code type `Theme`; "style" is taken by the dancer looks): a scene pool by tag, a calm pool, `auto`-palette families per mood and pacing. `usable_scenes` narrows through `styles::narrow` *after* the user's disabled scenes and the GPU gating, never in Manual; `styles::overlay` sets pacing on the per-frame settings clone, so only `Settings::style` (the id) is saved. Tests fail on an unknown tag/palette, a pool under 15 wgpu scenes, or two near-identical pools. |
-| `src/perf.rs` | The per-machine GPU baseline (`perf.json`) and the Settings-button check that measures `@heavy`/`unity_*` scenes and deselects sub-30 fps ones. |
+| `src/perf.rs` | GPU baseline (`perf.json`) and the Settings check for `@heavy` scenes below 30 fps. |
 | `src/midi.rs` | MIDI input (midir): one port, note-ons become `Action`s. |
 | `src/remote.rs` | LAN remote for the iOS companion app: a WebSocket JSON server (TCP 9138, Bonjour `_trippin._tcp`, PIN-gated) — protocol at the top of the file, details in §8. |
 | `ios/TrippinRemote/` | The iOS/iPadOS remote app (SwiftUI, iOS 17+): Bonjour discovery, PIN pairing in the Keychain, pads, scene grid with thumbnails, look/FX, dancer and transport pages, plus a built-in `DemoServer` for use without a rig (and for App Review). The `.xcodeproj` and `Sources/Info.plist` are generated from `project.yml` by `xcodegen` but committed, because Xcode Cloud builds the app on pushes to master from a plain checkout: after editing `project.yml`, run `xcodegen` and commit the result (it keeps `xcshareddata/xcodecloud`). Signing on this Mac needs the owner's Apple account in Xcode > Settings > Accounts. Speaks the `remote.rs` protocol; UI tests in `UITests/`. See its README. |
@@ -454,8 +396,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 | `src/snap.rs` | Headless snapshot and benchmark rendering. |
 | `src/packs.rs`, `packs/`, `tools/pack_build.py` | Effects packs: scenes shipped apart from the app (`pack.json`, `scenes/`, `videos/`, `scene_tags.json`, `scene_energy.json`), installed to `<data dir>/packs/<id>` (or `Settings::packs_dir`, a "Trippin Packs" folder the user picked, e.g. on another drive: `packs::move_packs` copies every pack there before deleting the old copies; the default folder is always scanned too) from the catalog or a `.trippinpack` file. Dev builds also read the repo's `packs/` (videos git-ignored; `TRIPPIN_NO_DEV_PACKS=1` hides them). Every scene lister goes through `packs::scene_files`/`scene_names`; tags and energy through `packs::merged_json`. |
 | `src/video.rs`, `tools/video_pack.py` | Video clip scenes (`video_<clip>.wgsl`, all in packs). Clips are packed offline into `.tvid` (JPEG frames + index; no codec at runtime) and read from each loaded pack's `videos/` or `TRIPPIN_VIDEOS`. A decoder thread feeds two stacked frames into `vid_tex` (binding 9); `vid()` / `vid_cam()` / `vid_streak()` / `vid_grade()` in common.wgsl blend and shape them. |
-| `src/showparams.rs` | Per-show controls for the `unity_*` shows (sidebar card): built-in Speed (clocks in `link.rs`, camera in the engine), Reactivity (engine-side, `TrippinLink.ApplyReact`) and Brightness/Saturation/Hue (`ext_look` on the returned frame, `Uniforms::look4`), plus `[TrippinParam]` knobs from the engine's manifest (`-trippinParams`). |
-| `src/engine.rs`, `src/link.rs`, `unity/` | Unity engine (shows `unity_stage`, `unity_crystals`, `unity_flow`, `unity_leviathan`, `unity_sculpture`, `unity_colossus`, `unity_tidal_cathedral`, `unity_lightstorm`, `unity_prism`, `unity_aurora`, `unity_basscore`, `unity_pillars`, `unity_helix`, `unity_tesseract`, `unity_polyhedra`, `unity_knot`, `unity_gyroscope`, `unity_lattice`, `unity_pendulum`, `unity_spectrum`, `unity_eclipse`, `unity_lightrain`, `unity_warp`, `unity_ledwall`, `unity_fountain`, `unity_galaxy`, `unity_nebula`, `unity_ocean`, `unity_chladni`, `unity_tunnel`, `unity_orb`, `unity_radar`, `unity_djbot`, `unity_robot_rave`, `unity_assembly`, `unity_robot_club`, `unity_robot_band`, `unity_dj_battle`, `unity_coaster`, `unity_fluid`, `unity_murmuration`, `unity_ribbons`, `unity_bloom`, `unity_marble`, and the HQ shows `unity_fireworks`, `unity_chrome`, `unity_kaleido`, `unity_rain`, `unity_synthwave`, `unity_neon_portals`, `unity_fire`, `unity_ink`, `unity_fireflies`, `unity_winter`, `unity_bubbles`, `unity_halloween`, `unity_meteors`, `unity_lava`, `unity_jellyfish`, `unity_decks`, `unity_cdj`, `unity_movingheads`, `unity_groovebox`, `unity_lasers`, `unity_kinetic`, `unity_mirrors`, `unity_pixelbars`, `unity_fibres`, and the practical-light shows (the engine still carries them, but Trippin now draws them natively as `<x>_3d` and lists no `unity_` stub: `config::REPLACED_SCENES` maps the old ids) `unity_neon_hall`, `unity_neon_wall`, `unity_gimbal_rings`, `unity_bulb_grid`, `unity_chrome_helix`, `unity_light_forest`, `unity_gallery_cube`, `unity_chains` (v23; v22 was the decks/lasers rework) (the last three before marble need engine v17, marble v18, the HQ shows v19, the gear shows from decks to lasers on v20, kinetic to fibres on v21: `engine::scene_supported`); any `unity_*` scene is gated on live frames and hidden from the AI builder). `engine.rs` launches the player headless and supervises it; frames come back through a memory-mapped file (seqlock, top row first) into `gfx::Statics::ext` (binding 8 `ext_tex`); `link.rs` sends the show state over UDP. Cross-platform, nothing to start by hand. See `unity/README.md`. |
+| `src/showparams.rs` | Native show controls, including Speed, Reactivity and show-specific knobs. |
+| `src/feed.rs` | Native speed clocks, palette sampling and offline JSONL export. |
 | `tools/*.py` | Offline pipelines: mocap and stock video to dancer clips, and so on. |
 
 ## 6. Writing a scene
@@ -468,10 +410,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `cargo test` fails until you add it, and on any tag outside the vocabulary.
   Styles (docs/design/looks-styles-packs.md) pick scene pools by these tags, so
   tag by what the scene looks and moves like, not by who made it.
-- **Scene catalogue:** every scene (Unity and camera ones too: the builder
-  plans `unity_*` while the engine is on and new enough, `camera_*` when a
-  camera is set; they carry a hand-set 1-5 `energy` there, since
-  `--snap-energy` can't measure them) also needs an entry in `shaders/scene_catalog.json` (a pack's in
+- **Scene catalogue** entries are required for every scene, including
+  camera scenes (available when a camera is set). Use
+  `shaders/scene_catalog.json` (a pack's in
   its own `scene_catalog.json`): `see` (what's on screen, the words a lyric
   could point at), `mood`, and `colour` ("palette ..." when the global
   palette colours it, else its fixed colours). `ai::scene_catalogue` sends it
@@ -783,7 +724,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - **The now-playing line is a texture** (`title_tex`, binding 10,
   `gfx::Statics::title`, 2048x160 R8): main.rs rasterises "Artist - Title"
   (else the DJ name, else TRIPPIN) when it changes; `u.look4.w` is the share
-  of the width it covers (look4 is the Unity look's xyz; w was spare).
+  of the width it covers. The xyz lanes are reserved.
   Sample with `title_mask(uv)`. A new FrameRes field touches 12 bind-group
   sites (render, snap, output). Layered text needs occlusion (near rows hide
   far ones) or it's an unreadable wall (type_field's first render).
@@ -1090,7 +1031,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   the last variant.
 - **trippin.json must survive newer builds** (`Settings::parse_lenient`): a
   strict parse once dropped the whole file over one unknown hotkey action
-  written by a newer dev build, so every setting (the Unity link included)
+  written by a newer dev build, so every setting
   reset on each launch of the installed app. Unknown actions in `keys` /
   `midi_notes` are filtered and any other field that doesn't fit is
   skipped on its own. Dev builds run from the repo use the owner's real
@@ -1127,11 +1068,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
 - Anything that re-installs global taps (see `rec.rs`) must drop the old
   instance **before** starting the new one.
 - **The GPU baseline** (`perf.rs`, Settings → "Run the performance check")
-  steps every `@heavy` + `unity_*` scene live on the render thread and
-  writes `perf.json`. wgpu scenes are timed by real frame ms; `unity_*`
-  shows by the engine's `seq` counter (the scene itself is a blit, and the
-  check borrows the link even when `unity_link` is off — via the per-frame
-  settings clone, never persisted). Under-30 fps scenes land in
+  measures each `@heavy` scene on the render thread in milliseconds per
+  frame and writes `perf.json`. Under-30 fps scenes land in
   `disabled_scenes` and get a "slow" tile tag, but stay manually
   re-enableable. Pressing the button again cancels and restores the scene.
 - egui 0.36: `TexturesDelta` must be drained, not iterated. The text-field
@@ -1160,11 +1098,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   steps up `rate*dt` then eases back — a two-frame judder (this made the
   branding logo wobble horizontally whenever the DJ name was off). Guard
   the at-rest case (see `overlay.rs::ease_vis`).
-- **Unity show controls** (`showparams.rs`, `ShowParams.cs`): Speed must
-  re-integrate the clocks (`link.rs::apply`), never multiply them, or a
-  slider move jumps every show's camera. Knob values are keyed by the C#
-  field name, lower-cased. `TRIPPIN_ENGINE=<exe>` runs a dev player build in
-  the app, so a new show can be tested without publishing an engine.
+- **Native show controls** (`showparams.rs`) use `feed::SpeedClocks` to
+  re-integrate the clocks. Multiplying them makes the camera jump when
+  the speed slider moves.
 - **Lights** (`lights.rs`, `hue.rs`): the render loop only hands a
   `LightFrame` to worker threads; never put network I/O on it. Patterns are
   timed from the *predicted* beat grid plus a per-device lead, not from
@@ -1202,19 +1138,8 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   beat-this (0.24): bump those with them.
 - The render thread is **not unwound on quit**: its locals' `Drop`s never
   run (macOS Cmd-Q doesn't even return from `run_app`). Process-level
-  cleanup (killing the Unity player: `engine::shutdown`) goes in
+  cleanup goes in
   `ApplicationHandler::exiting`, with state the event thread can reach.
-- **A crash or force-quit skips `exiting`, so the Unity player is orphaned.**
-  It quits by itself ~15 s after its feed stops, but a Trippin relaunched
-  inside that window feeds the same UDP port, so the orphan lived on
-  (writing to the dead instance's frame file) and the new player exited at
-  once (`exit status: 0; restarting`, in a loop): no Unity until it was killed
-  by hand, and a perf check then scored every show 0 fps. `Engine::new` runs
-  `engine::sweep_stale_players` on a thread before the first spawn: a player
-  names its owner in `-trippinFrame …/trippin-engine-<pid>.frame`, and it is
-  stopped only if that pid is no longer a running Trippin, so another live
-  Trippin's player is never touched (only one player can run at a time
-  either way). Any change to the frame-file name must keep `frame_name`.
 - **wgpu's Metal backend reports vendor 0 for every Mac GPU.** The
   `@heavy` gate checked `vendor == 0x106b` (Apple), so "auto" turned 3D
   scenes off on every Mac, the owner's M2 Pro included. Apple Silicon is
@@ -1226,13 +1151,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   pass-through and colour-matched every second or two — the control
   window visibly "pulsed" during a set. wgpu resets the colorspace on each
   configure, so re-tag after each one.
-- Panel scene thumbnails are rendered once and disk-cached, except
-  `unity_*` tiles: they are stills shipped in `shaders/thumbs/<show>.png`
-  (`render::engine_thumb`, never cached). Grabbing them from the engine's
-  live frame showed whatever show was on air, or nothing (owner: "no image,
-  or the wrong image"). **A new or reworked Unity show needs its still:**
-  `python tools/unity_thumbs.py --player <build>/TrippinStage.exe --feed
-  <dump-feed.jsonl> unity_<x>` (it also deletes stills of removed shows).
+- Panel scene thumbnails are rendered once and disk-cached.
 - The pointer over the visuals is hidden while fullscreen (synced in
   `about_to_wait`); the panel/editor windows keep theirs.
 - **Hold actions** (`Action::is_hold`: HoldEcho, HoldBurst) act on the
@@ -1252,7 +1171,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `remote::RemoteCmd`** run by `remote_cmd`, the same path as the LAN
   remote and OSC, so a new thing to map is a new `RemoteCmd`/`SetKey`
   (and the remote and OSC get it too); `SetKey::SceneCtl(k, 0..1)` moves
-  the on-air scene's k-th control (camera scene, rotoscope look or Unity
+  the on-air scene's k-th control (camera scene, rotoscope look or native
   show). CC buttons fire on crossing up through 64; controls take the CC
   value across their range. `TRIPPIN_MIDI_TEST='b0 15 7f;500;c0 02'`
   injects messages at startup (no controller needed);
@@ -1436,8 +1355,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - Scene energy comes from `shaders/scene_energy.json`, generated by
     `--snap all --snap-energy` (motion ×2 + brightness + colour, ranked).
     **Re-run it when you add scenes** (unknown scenes default to 0.5).
-    It leaves out `unity_*` shows (they can't be snapped, so they render
-    black; they must stay unrated). `video_*` scenes rate correctly only
+    `video_*` scenes rate correctly only
     with their clips in the pack's `videos/`; each pack's scenes go in its
     own `scene_energy.json`.
     `scene_meta` lifts laser/festival rigs to ≥0.6 and flags tunnel/flight
@@ -1632,11 +1550,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (cuts and strobes in turn when the plan names none; flips at most every
   half beat). Scene changes under a beat long don't count as visits in
   `spread_scenes`. The hit keys on the scene *on air* at the stutter
-  (an in-block cut may have replaced the block's). **A Unity show is
-  never flipped**: one engine, one show at a time, so a stutter or fill
-  on one strobes instead (a flying one is left be), and `no_unity_flips`
-  puts the wgpu scene back on any Unity cue under a beat after
-  `spread_scenes` (whose stand-ins can be Unity shows).
+  (an in-block cut may have replaced the block's).
 - **Flight scenes are matched by whole words** (`ai.rs::is_flight`):
   substrings made "direct-drive turntables" (unity_decks), "spectrum-driven"
   (unity_ocean), "fireflies" and "domain-warped" flying scenes, so they got
@@ -1928,15 +1842,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `RemoteCmd`s. Buttons fire on press only — a falsy first arg is the
   release (the MIDI note-off lesson); `/set/*` and `/scene/goto|queue`
   read their arg verbatim.
-- **Unity show controls over the remote:** `set` with
+- **Native show controls over the remote** use `set` with
   `key:"show_param:<id>"` (clamped to the control's range) or
   `"show_params_reset"`; the state push carries `show_controls`
-  (`{id,label,min,max,value}`) for the Unity show on air. The browser
+  (`{id,label,min,max,value}`) for the native show on air. The browser
   harness renders them; the iOS app doesn't yet.
 - **Scene controls and layers over the remote** (from 0.29.2): the state
   push carries `scene_controls` (`remote_scene_controls` in main.rs), built
   in exactly the order `SetKey::SceneCtl` indexes them (camera scene, else
-  rotoscope, else Unity show): keep the two in step, or a slider moves the
+  rotoscope, else native show). Keep the two in step, or a slider moves the
   wrong control. The iOS Look page draws them (and the accent, echo and
   camera-layer amounts) and sends `scene_ctl:<k>` as 0..1 of each range.
   Without Xcode's first launch done (`sudo xcodebuild -runFirstLaunch`)
