@@ -516,7 +516,10 @@ jobs:
               raise SystemExit("Unexpected draft")
           gh("release", "upload", tag, *map(str, files), "--repo", repo)
           current = json.loads(gh("api", f"{base}/{draft['id']}"))
-          expected = {f.name: "sha256:" + hashlib.file_digest(f.open("rb"), "sha256").hexdigest() for f in files}
+          expected = {}
+          for f in files:
+              with f.open("rb") as stream:
+                  expected[f.name] = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
           assets = current["assets"]
           if (not current["draft"] or current["tag_name"] != tag or current["body"] != draft["body"]
                   or current["body"].count(marker) != 1 or len(assets) != len(files)
