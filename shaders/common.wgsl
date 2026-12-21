@@ -553,3 +553,38 @@ fn rx_formation(bars: f32, n: f32) -> vec2<f32> {
     let e = 1.0 - pow(1.0 - clamp(into, 0.0, 1.0), 3.0);
     return vec2<f32>(k - n * floor(k / n), e);
 }
+
+// Analytic optics. Keep thin highlights soft at preview resolution.
+fn bell(x: f32) -> f32 { return exp(-x*x); }
+fn soft_line(d: f32, width: f32) -> f32 {
+    let w = max(width, 1.16/u.res_y);
+    return bell(d/w)*min(1.,width/w) + .092*bell(d/(7.*w));
+}
+fn show_tint(base: vec3f, position: f32) -> vec3f {
+    let c = palette(position);
+    return mix(base, c*c, .26);
+}
+// Signed travel in half-frame units. Turn a horizontal trajectory upright
+// for vertical outputs, keeping the foreground subject's proportions intact.
+fn travel_frame(uv: vec2f, path: vec2f) -> vec2f {
+    let a = aspect();
+    let shift = mix(vec2f(-path.y,path.x), path, smoothstep(.75,1.28,a));
+    return (centred(uv)*vec2f(1.,-1.) - shift*vec2f(a,1.))/min(a,1.);
+}
+fn deep_dust(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let h = hash22(cell);
+    let star = fract(p)-.18-.64*h;
+    let bright = smoothstep(.74,1.,hash21(cell+23.));
+    let r = length(star);
+    return bright*(bell(r*29.)+.08*bell(r*7.));
+}
+// Strip lights, an overhead soft box and a warm kick from below.
+fn studio(r: vec3f, col: vec3f) -> vec3f {
+    let strip = abs(r.x+.21*r.z);
+    let edges = bell((strip-.71)*13.)+.36*bell((strip-.58)*37.);
+    let top = smoothstep(.4,.9,r.y);
+    return vec3f(.012,.016,.025) + (.19+.8*col)*edges
+        + vec3f(.67,.78,1.)*(top*.42+bell((r.y-.31)*19.))
+        + col*(.085+.48*bell((r.y+.62)*4.));
+}

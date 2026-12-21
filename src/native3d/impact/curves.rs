@@ -51,7 +51,7 @@ impl Stage<'_> {
             0.26 * self.m.sin(),
         );
         let root = Xf::tr(ZERO, euler(0., 16. * self.b.cos(), 5. * self.t.cos()));
-        let pulse = 1. + 0.116 * self.k + 0.046 * self.rx.bass_fast;
+        let pulse = 0.926 + 0.223 * self.k + 0.046 * self.rx.bass_fast;
         self.sphere([0., -0.12, 0.], 0.41 * pulse, SUN, self.a);
         self.light(ZERO, 0.42);
         for j in 0..84 {
@@ -63,7 +63,7 @@ impl Stage<'_> {
             for k in 0..15 {
                 let b = k as f32 * PI / 15.;
                 let p = root.point(mul([x * b.sin(), y * b.sin(), 0.52 * b.cos()], pulse));
-                let r = 0.097 + 0.043 * note;
+                let r = 0.101 + 0.036 * note + 0.034 * self.k;
                 let crystal = Xf::tr(
                     p,
                     euler(
@@ -105,7 +105,7 @@ impl Stage<'_> {
             let tangent = sub(knot(a + 0.001), knot(a - 0.001));
             let xf = Xf::tr(p, look_rotation(tangent, [0., 0., 1.]));
             let note = self.rx.spec_at(0.5 + 0.5 * a.cos());
-            let r = 0.137 + 0.059 * note + 0.035 * self.k;
+            let r = 0.114 + 0.066 * note + 0.075 * self.k;
             self.piece(xf, BEAD, ZERO, [r, r, 0.09], STEEL, self.c);
             let wave = (0.5 + 0.5 * (a * 8. - self.m * 4.).cos()).powi(3);
             self.piece(
@@ -169,7 +169,7 @@ impl Stage<'_> {
             let delay = progress - seed * 0.81;
             let fall = (delay / 0.19).clamp(0., 1.);
             let y = (1. - 2. * fall) * (0.72 + 0.42 * hash(j * 3 + 2));
-            let width = 0.013 + y * y * 0.41 + self.k * 0.16 * (PI * fall).sin();
+            let width = 0.014 + y * y * 0.41 + self.k * 0.31 * (PI * fall).sin();
             let r = width * seed.sqrt();
             let p = grains.point([r * a.cos(), direction * y, r * a.sin()]);
             self.piece(

@@ -171,7 +171,7 @@ impl Stage<'_> {
                     mul(self.c, 0.74 + 0.34 * (j as f32 * 7.).cos()),
                 );
             }
-            let r = 0.14 + 0.072 * self.k;
+            let r = 0.09 + 0.129 * self.k;
             self.piece(pupil, BALL, [0., 0., -0.088], [r, r, 0.05], DARK, self.a);
             self.sphere(pupil.point([-0.062, 0.08, -0.137]), 0.028, LIGHT, [1.; 3]);
             for j in 0..6 {
@@ -226,9 +226,9 @@ impl Stage<'_> {
             let position = 0.47 + 0.39 * (self.m * 3. - u * 5.).sin();
             for i in 1..=12 {
                 let v = i as f32 / 12.;
-                let sway = (0.025 + 0.23 * note + 0.11 * self.k) * (v * PI).sin();
+                let sway = (0.021 + 0.21 * note + 0.27 * self.k) * (v * PI).sin();
                 let a = 5. * self.m - u * 9. + v * 3.;
-                let q = add(mix(low, hi, v), [sway * 0.24 * a.sin(), 0., sway * a.cos()]);
+                let q = add(mix(low, hi, v), [sway * 0.37 * a.sin(), 0., sway * a.cos()]);
                 self.rod(
                     p,
                     q,
@@ -241,7 +241,7 @@ impl Stage<'_> {
                 }
                 p = q;
             }
-            self.lens(bead, 0.012 + 0.027 * note, col);
+            self.lens(bead, 0.012 + 0.027 * note + 0.021 * self.k, col);
         }
         self.rod([-1.19, -1.21, 0.], last, 0.115, BRASS, self.a);
         self.rod([-1.26, -1.24, 0.], [-1.26, 1.22, 0.], 0.105, BRASS, self.a);

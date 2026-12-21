@@ -33,7 +33,7 @@ impl Stage<'_> {
         for side in [-1., 1.] {
             for j in 0..24 {
                 let base = spin(j, 24, side * self.b * 3.);
-                let pitch = side * (32. + 18. * self.k + 8. * self.m.cos());
+                let pitch = side * (26. + 33. * self.k + 8. * self.m.cos());
                 let fin = base.then(&Xf::tr([0., 0.76, side * 0.28], euler(0., pitch, -12.)));
                 self.piece(fin, BLOCK, ZERO, [0.214, 1.095, 0.059], STEEL, self.c);
                 self.piece(
@@ -255,7 +255,8 @@ impl Stage<'_> {
                 self.c,
             );
         }
-        let iris = 0.29 + 0.28 * self.k + 0.13 * self.rx.bass_fast + 0.082 * self.m.sin();
+        let iris =
+            (0.29 + 0.44 * self.k + 0.12 * self.rx.bass_fast + 0.082 * self.m.sin()).min(0.9);
         for j in 0..24 {
             let hinge = spin(j, 24, self.t).then(&Xf::t([0., 1., -0.213]));
             let blade = hinge.then(&Xf::tr(ZERO, euler(0., -8., iris.asin().to_degrees())));
