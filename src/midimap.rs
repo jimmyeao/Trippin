@@ -55,7 +55,7 @@ pub enum Control {
     BrandOpacity,
     NpSize,
     /// The k-th control (0-based) of the scene on air: a camera scene's,
-    /// the rotoscope look's or a Unity show's (its "scene controls" card).
+    /// the rotoscope look's or a native show's (its "scene controls" card).
     SceneCtl(u8),
     /// The k-th lens & film finish control (`Finish::KEYS`).
     Finish(u8),

@@ -39,10 +39,9 @@ mod ai;
 mod echo;
 mod audio;
 mod beats;
-mod engine;
 mod hue;
 mod lights;
-mod link;
+mod feed;
 mod looks;
 mod lyrics;
 mod whisper;
@@ -108,13 +107,6 @@ static HOLD_ECHO_BEATS: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomic
 /// the shared status) sees it — the panel used to patch only its own copy.
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
-/// Frames are arriving from the external engine (Spout in) — the
-/// `unity_stage` scene is only in rotation while this holds.
-pub(crate) static EXT_LIVE: AtomicBool = AtomicBool::new(false);
-
-/// The Unity engine's state for the Settings tab ("running", "not
-/// installed", an error…).
-pub(crate) static ENGINE_STATUS: Mutex<String> = Mutex::new(String::new());
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -237,7 +229,7 @@ enum Msg {
     Thumb(String),
     /// Fade out every live text overlay (editor closed / show tidied up).
     FadeText,
-    /// GPU baseline: step through @heavy + unity_* scenes, measure real
+    /// GPU baseline: step through @heavy scenes, measure real
     /// frame cost, deselect anything under 30 fps.
     PerfCheck,
 }
@@ -306,7 +298,6 @@ fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
         // `void` is the timeline's "scenes off" baseline — reachable only
         // via an explicit cue, never by autopilot or next/prev.
         .filter(|&i| names[i] != "void")
-        .filter(|&i| !names[i].starts_with("unity_") || EXT_LIVE.load(Ordering::Relaxed))
         // video_* scenes (from effects packs): only with their clip on disk.
         .filter(|&i| video::scene_ready(&names[i]))
         .filter(|&i| !s.disabled_scenes.contains(&names[i]))
@@ -654,10 +645,7 @@ fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio
     } else {
         return;
     };
-    // Distance from the target mood. An unrated scene (the `unity_*` shows:
-    // no energy measure exists for them) fits any mood rather than sitting
-    // at the 0.5 default, which is too far from both targets — that kept
-    // every Unity show out of hot and calm stretches.
+    // Unrated scenes fit any mood. The default 0.5 misses both targets.
     let dist = |n: usize| {
         let m = ai::scene_meta(r.scene_name(n));
         if m.rated { (m.energy - target).abs() } else { 0.0 }
@@ -700,9 +688,8 @@ fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio
     let rated = |n: usize| ai::scene_meta(r.scene_name(n)).rated;
     let mut top: Vec<usize> = cands.iter().copied().filter(|&n| rated(n) && close(n)).collect();
     let unrated: Vec<usize> = cands.iter().copied().filter(|&n| !rated(n)).collect();
-    // Unrated scenes count as fitting, but only at the rate rated ones do:
-    // all of them in, against half the rated pool in a hot stretch, made
-    // Unity shows 21 of 49 cuts on Party (32% of its pool; median).
+    // Admit unrated scenes at the same rate as rated ones so they
+    // don't dominate when few scenes fit the current mood.
     let n_rated = cands.len() - unrated.len();
     let fit = if n_rated == 0 { 1.0 } else { top.len() as f32 / n_rated as f32 };
     // No rated scene fits: the nearest rated cluster, unrated at par.
@@ -747,14 +734,10 @@ fn render_loop(
     let mut last_status = Instant::now();
     let mut fps = 0.0f32;
     let mut flow = 0.0f64;
-    // External engine link (Settings > unity_link).
-    let mut link_out: Option<link::Link> = None;
     // Lights (WLED): a worker thread; the loop hands it a frame each tick.
     let lights = lights::Lights::start();
     let mut light_lut: (String, std::sync::Arc<[u8; palettes::LUT_SIZE * 4]>) =
         (String::new(), std::sync::Arc::new([0u8; palettes::LUT_SIZE * 4]));
-    let mut engine: Option<engine::Engine> = None;
-    let mut ext_seq = 0u64;
     // Video clip scenes (video.rs): play head + decoder thread.
     let mut video = video::Player::new();
     // The webcam (camera.rs): idle until Settings > Camera names one.
@@ -879,7 +862,7 @@ fn render_loop(
     let mut auto_clips = 0u32;
     // Live rig as it was before a timeline borrowed it — restored on show end.
     let mut pre_show: Option<ShowBaseline> = None;
-    // GPU baseline (Settings > performance check): steps @heavy + unity_*
+    // GPU baseline (Settings > performance check): steps @heavy
     // scenes, measures real frame cost, deselects <30 fps stragglers.
     let mut check: Option<perf::Check> = None;
     // Global seconds up to which cues were already dispatched — one-shot.
@@ -1081,17 +1064,6 @@ fn render_loop(
                 Msg::Thumb(key) => {
                     // Editor keys thumbs "scene:<name>"; render by bare name.
                     let name = key.strip_prefix("scene:").unwrap_or(&key);
-                    // A Unity show is only a camera on the engine's frame:
-                    // its tile is the still shipped with the app.
-                    if name.starts_with("unity_") {
-                        match render::engine_thumb(name, 128, 72) {
-                            Some(px) => {
-                                lock(&shared.thumbs).insert(key.clone(), (128, 72, px));
-                            }
-                            None => eprintln!("Thumb: no still for {name}"),
-                        }
-                        continue;
-                    }
                     // A video scene's tile is a frame of its clip; without
                     // the clip it would cache black, so wait (the panel
                     // asks again).
@@ -1114,9 +1086,8 @@ fn render_loop(
                         r.upload_cam(&px);
                         cam_seen = 0;
                     }
-                    let look = showparams::look(&lock(&shared.settings).show_params, name);
                     match r.scene_names().iter().position(|n| *n == name) {
-                        Some(i) => match r.thumbnail(i, 128, 72, look) {
+                        Some(i) => match r.thumbnail(i, 128, 72) {
                             Some(px) => {
                                 lock(&shared.thumbs).insert(key.clone(), (128, 72, px));
                             }
@@ -1273,12 +1244,6 @@ fn render_loop(
         }
         // The Style's pacing overlays this per-frame clone; nothing is saved.
         styles::overlay(&mut s, styles::catalog());
-        // While the GPU check is on a `unity_*` scene the engine link is
-        // borrowed so its shows can be measured — this is the per-frame
-        // clone, so the saved setting is never touched.
-        if check.as_ref().is_some_and(|c| c.cur_is_unity()) {
-            s.unity_link = true;
-        }
         let allowed = allowed_scenes(&r, &s);
         let mut usable = director_scenes(&r, &s, &allowed, style_calm, &dir);
         shared.art_online.store(s.np_art_online, Ordering::Relaxed);
@@ -1785,8 +1750,7 @@ fn render_loop(
             last_auto_clip = Some(now);
         }
         // GPU baseline: pin the scene under test against the auto-pilot's
-        // own cuts. The measurement runs below, once the engine's frame
-        // counter for this frame is fresh.
+        // own cuts. Sample the frame time below.
         if let Some(chk) = check.as_mut() {
             if chk.cur.is_none() {
                 chk.advance();
@@ -1924,7 +1888,6 @@ fn render_loop(
             // A show's Accent cue: over anything a light overlay suits.
             let base = r.scene_name(dir.scene);
             let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
-                && !base.starts_with("unity_")
                 && !base.starts_with("video_")
                 && !crate::ai::scene_meta(base).flight;
             if base_ok {
@@ -1937,7 +1900,6 @@ fn render_loop(
         } else if ev.cut || show_cut {
             let base = r.scene_name(dir.scene);
             let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
-                && !base.starts_with("unity_")
                 && !base.starts_with("video_")
                 && !crate::ai::scene_meta(base).flight;
             let (roll, pick) = (dir.rand(), dir.rand());
@@ -2217,11 +2179,7 @@ fn render_loop(
             clock4: clock4.map(|c| c as f32),
             // y: video frame blend (vid() in common.wgsl).
             misc4: [0.0, video.blend, 0.0, 0.0],
-            look4: {
-                let mut l = showparams::look(&s.show_params, r.scene_name(dir.scene));
-                l[3] = title_frac;
-                l
-            },
+            look4: [1.0, 1.0, 0.0, title_frac],
             // The rotoscope look, or a scene's own controls (camera_*, Now Playing).
             roto4: cam_ctl.0,
             roto5: cam_ctl.1,
@@ -2356,66 +2314,11 @@ fn render_loop(
         }
         let sign_want = sign_text.clone().unwrap_or_else(|| title_line.clone());
         r.set_native_text(&sign_want);
-        // The legacy link can still receive the sign line independently.
-        if s.unity_link {
-            if link_out.is_none() {
-                link_out = link::Link::new(s.link_port).ok();
-            }
-            if let Some(l) = link_out.as_mut() {
-                let scene = r.scene_name(dir.scene);
-                if l.text != sign_want {
-                    l.text = sign_want.clone();
-                }
-                l.send(&u, scene, pal, f.calm < 0.5, &showparams::tweak(&s.show_params, scene));
-            }
-            if engine.is_none() {
-                match engine::Engine::new(s.link_port) {
-                    Ok(e) => engine = Some(e),
-                    Err(e) => *lock(&ENGINE_STATUS) = format!("{e:#}"),
-                }
-            }
-            if let Some(e) = engine.as_mut() {
-                e.tick();
-                showparams::poll_manifest(&engine::params_path());
-                let latest = e.latest.lock().unwrap_or_else(|p| p.into_inner());
-                if let Some(fr) = latest.as_ref() {
-                    if fr.seq != ext_seq {
-                        ext_seq = fr.seq;
-                        r.upload_external(&fr.rgba);
-                    }
-                }
-                drop(latest);
-                let live = e.live();
-                EXT_LIVE.store(live, Ordering::Relaxed);
-                let st = if live { "running".to_string() } else { e.status.clone() };
-                let mut g = lock(&ENGINE_STATUS);
-                if *g != st {
-                    *g = st;
-                }
-            }
-        } else if link_out.is_some() || engine.is_some() {
-            link_out = None;
-            engine = None; // Drop kills the player
-            EXT_LIVE.store(false, Ordering::Relaxed);
-            lock(&ENGINE_STATUS).clear();
-        }
-        // GPU baseline: sample the pinned scene (wgpu = per-frame ms,
-        // unity_* = engine frames/sec), then step to the next or finish.
+        // Sample the pinned scene before advancing the GPU baseline.
         if let Some(mut chk) = check.take() {
             if let Some(i) = chk.cur {
-                let done = if chk.is_unity(i) {
-                    chk.step_unity(ext_seq, EXT_LIVE.load(Ordering::Relaxed))
-                        .map(|fps| (true, fps))
-                } else {
-                    chk.step_wgpu(dt * 1000.0).map(|ms| (false, ms))
-                };
-                if let Some((unity, v)) = done {
-                    let name = chk.names[i].clone();
-                    if unity {
-                        chk.rep.fps.insert(name, v);
-                    } else {
-                        chk.rep.ms.insert(name, v);
-                    }
+                if let Some(ms) = chk.step_wgpu(dt * 1000.0) {
+                    chk.rep.ms.insert(chk.names[i].clone(), ms);
                     chk.done += 1;
                     chk.cur = None;
                 }
@@ -2603,9 +2506,6 @@ fn finish_check(chk: perf::Check, size: (u32, u32), shared: &Shared) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     rep.size = size;
-    if rep.drop_dead_engine() {
-        println!("perf check: the Unity engine sent no frames; Unity shows not measured");
-    }
     rep.save();
     let slow = rep.slow();
     *lock(&shared.perf) = rep;
@@ -3380,7 +3280,7 @@ impl App {
                 // order the panel uses.
                 let st = lock(&state_sh.status).clone();
                 let s = lock(&state_sh.settings);
-                // The on-air Unity show's controls (showparams.rs).
+                // The on-air native show's controls (showparams.rs).
                 let on_air = state_sh.scene_names.get(st.scene).map(String::as_str).unwrap_or("");
                 let show_controls: Vec<serde_json::Value> = if showparams::has_controls(on_air) {
                     showparams::defs(on_air)
@@ -3702,9 +3602,6 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // The render thread (which owns the Engine) isn't unwound on quit —
-        // macOS Cmd-Q never returns from run_app — so stop the player here.
-        engine::shutdown();
         // Hand a streaming Hue area back to the bridge (lights.rs's worker
         // dies with the process and would leave it "in use" for ~10 s).
         // Short timeouts: an unreachable bridge mustn't hold up quitting.
@@ -4627,8 +4524,7 @@ fn main() -> Result<()> {
     if args.iter().any(|a| a == "--nowplaying") {
         return nowplaying::monitor();
     }
-    // `--dump-feed track.flac out.jsonl [palette]`: the Unity feed a track
-    // would produce (see audio::dump_feed); the engine replays it.
+    // `--dump-feed track.flac out.jsonl [palette]` exports offline analysis frames.
     if let Some(i) = args.iter().position(|a| a == "--dump-feed") {
         let (Some(track), Some(out)) = (args.get(i + 1), args.get(i + 2)) else {
             anyhow::bail!("usage: --dump-feed track.flac out.jsonl [palette]");
@@ -4892,14 +4788,13 @@ fn main() -> Result<()> {
         remote_clients: 0,
     };
     event_loop.run_app(&mut app)?;
-    engine::shutdown();
     Ok(())
 }
 
 /// The on-air scene's controls for the remote (`state.scene_controls`), in
 /// the order `SetKey::SceneCtl` indexes them: a camera scene's own, else the
 /// rotoscope look (the camera_roto scene or a rotoscoped camera layer), else
-/// the Unity show's. The remote sends `scene_ctl:<k>` as 0..1 of the range.
+/// the native show's. The remote sends `scene_ctl:<k>` as 0..1 of the range.
 fn remote_scene_controls(s: &config::Settings, on_air: &str) -> (String, Vec<serde_json::Value>) {
     let row = |label: &str, min: f32, max: f32, value: f32, whole: bool| {
         serde_json::json!({ "label": label, "min": min, "max": max, "value": value, "whole": whole })

@@ -22,6 +22,7 @@
 //! refused rather than failing to compile.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -325,16 +326,15 @@ fn stem(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The scenes the app shows: `scene_files_all` less `unity_*` shows the
-/// pinned engine can't draw yet (engine::scene_supported) and `video_*`
-/// scenes whose clip isn't on disk. A dev build lists the repo's packs,
+/// Ignore obsolete player stubs left by older installations and video scenes
+/// without a local clip. A dev build lists the repo’s packs,
 /// which carry no clips, so every footage scene of a pack that isn't
 /// installed was a black tile (owner: Trippin must not depend on packs).
 pub fn scene_files(shader_dir: &Path) -> Vec<PathBuf> {
     let mut v = scene_files_all(shader_dir);
     v.retain(|p| {
         let n = stem(p);
-        crate::engine::scene_supported(&n) && n.strip_prefix("video_").is_none_or(|c| crate::video::clip_path(c).is_some())
+        !n.starts_with("unity_") && n.strip_prefix("video_").is_none_or(|c| crate::video::clip_path(c).is_some())
     });
     v
 }
@@ -561,7 +561,7 @@ pub fn install_catalog(id: &str, set: &dyn Fn(String)) -> Result<String> {
     if c.asset.1.is_empty() {
         bail!("{} isn't published yet", c.name);
     }
-    let zip = crate::engine::download_verified(&format!("{RELEASE_BASE}/{}", c.asset.0), c.asset, &root(), c.name, set)?;
+    let zip = download_verified(&format!("{RELEASE_BASE}/{}", c.asset.0), c.asset, &root(), c.name, set)?;
     let r = install_file(&zip);
     let _ = std::fs::remove_file(&zip);
     r
@@ -735,6 +735,54 @@ pub fn tidy() {
     }
 }
 
+/// Download `url` to `<dir>/<name>.part`, checking its sha256 on the way;
+/// returns the file's path. A mismatch deletes it.
+fn download_verified(
+    url: &str,
+    (name, sha): (&str, &str),
+    dir: &Path,
+    what: &str,
+    set: &dyn Fn(String),
+) -> Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    std::fs::create_dir_all(dir)?;
+    let zip_path = dir.join(format!("{name}.part"));
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(1800)))
+        .tls_config(crate::config::tls())
+        .build()
+        .new_agent();
+    let resp = agent.get(url).call().with_context(|| format!("downloading {name}"))?;
+    let total: u64 = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let mut reader = resp.into_body().into_reader();
+    let mut file = std::fs::File::create(&zip_path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut got = 0u64;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])?;
+        hasher.update(&buf[..n]);
+        got += n as u64;
+        set(format!("downloading {what}… {} / {} MB", got >> 20, total >> 20));
+    }
+    drop(file);
+    if crate::config::hex(&hasher.finalize()) != sha {
+        let _ = std::fs::remove_file(&zip_path);
+        return Err(anyhow!("{name}: checksum mismatch"));
+    }
+    Ok(zip_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -782,28 +830,23 @@ mod tests {
         }
     }
 
-    /// Every unity_* show in the repo can be drawn by the pinned engine (a
-    /// show for a newer one would be hidden: engine::scene_supported), and
-    /// the full list still holds hidden ones for --check-shaders.
     #[test]
-    fn unity_shows_match_the_pinned_engine() {
-        let d = crate::render::find_shader_dir().unwrap();
-        let shown = scene_names(&d);
-        for s in scene_names_all(&d).iter().filter(|s| s.starts_with("unity_")) {
-            assert_eq!(shown.contains(s), crate::engine::scene_supported(s), "{s}");
+    fn stale_engine_stubs_never_enter_the_scene_library() {
+        let tmp = std::env::temp_dir().join(format!("trippin-stale-scenes-{}", std::process::id()));
+        let scenes = tmp.join("scenes");
+        std::fs::create_dir(&tmp).unwrap();
+        std::fs::create_dir(&scenes).unwrap();
+        for name in ["unity_stage", "native_test"] {
+            std::fs::write(scenes.join(format!("{name}.wgsl")), "").unwrap();
         }
-        for s in ["unity_fluid", "unity_murmuration", "unity_ribbons", "unity_bloom", "unity_marble"] {
-            assert!(crate::engine::scene_supported(s), "engine v18 draws {s}");
+        let shown = scene_names(&tmp);
+        assert!(shown.iter().any(|s| s == "native_test"));
+        assert!(!shown.iter().any(|s| s.starts_with("unity_")));
+        for name in ["unity_stage", "native_test"] {
+            std::fs::remove_file(scenes.join(format!("{name}.wgsl"))).unwrap();
         }
-        for s in ["unity_fireworks", "unity_rain", "unity_lava", "unity_jellyfish"] {
-            assert!(crate::engine::scene_supported(s), "engine v19 draws {s}");
-        }
-        for s in ["unity_decks", "unity_cdj", "unity_movingheads", "unity_groovebox", "unity_lasers"] {
-            assert!(crate::engine::scene_supported(s), "engine v20 draws {s}");
-        }
-        for s in ["unity_kinetic", "unity_mirrors", "unity_pixelbars", "unity_fibres"] {
-            assert!(crate::engine::scene_supported(s), "engine v21 draws {s}");
-        }
+        std::fs::remove_dir(scenes).unwrap();
+        std::fs::remove_dir(tmp).unwrap();
     }
 
     /// Moving packs to another folder copies them all, then deletes the old

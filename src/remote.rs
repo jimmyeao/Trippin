@@ -13,7 +13,7 @@
 //! C→S  {"cmd":"style","style":"rock"|"off"}       — the Style steering the auto-pilot
 //! C→S  {"cmd":"set","key":"palette","value":"sunset"}     — SetKey whitelist
 //! C→S  {"cmd":"set","key":"show_param:swirl","value":55}  — a control of the
-//!      Unity show on air (ids in state.show_controls); clamped to its range
+//!      native show on air (ids in state.show_controls); clamped to its range
 //! C→S  {"cmd":"set","key":"show_params_reset","value":true} — its defaults
 //! C→S  {"cmd":"transport","op":"toggle"|"stop"|"seek","pos":12.0}
 //! C→S  {"cmd":"now_playing","artist":"..","title":"..","source":"Serato"}
@@ -32,11 +32,11 @@
 //!      (all absent from older servers).
 //! S→C  {"type":"state",...}           — show state, ~10 Hz; `scene_name`
 //!      etc are ids, `scene_title`/`clip_title` the display names.
-//!      `show_controls` lists the on-air Unity show's controls as
+//!      `show_controls` lists the on-air native show's controls as
 //!      `{id,label,min,max,value}` (empty for other scenes).
 //!      `scene_controls` (`{label,min,max,value,whole}`, titled by
 //!      `scene_controls_title`) lists whatever `scene_ctl:<k>` drives on air:
-//!      a camera scene's controls, else the rotoscope look, else the Unity
+//!      a camera scene's controls, else the rotoscope look, else the native
 //!      show's; send `{"cmd":"set","key":"scene_ctl:2","value":0.5}` as 0..1
 //!      of the k-th range. The layers: `accent_auto`, `accent_amt`, `echo`
 //!      ("Auto"/"On"/"Off"), `echo_amt`, `finish` (lens & film: an object
@@ -109,9 +109,9 @@ pub enum SetKey {
     BrandOpacity(f32),
     TickerSpeed(f32),
     TickerText(String),
-    /// A control of the on-air Unity show (showparams.rs), by id.
+    /// A control of the on-air native show (showparams.rs), by id.
     ShowParam(String, f32),
-    /// Put the on-air Unity show's controls back to their defaults.
+    /// Put the on-air native show's controls back to their defaults.
     ShowParamsReset,
     AccentAmt(f32),
     EchoAmt(f32),
@@ -125,7 +125,7 @@ pub enum SetKey {
     RotoBands(u32),
     RotoPal(f32),
     /// The k-th control (0-based) of the scene on air, as 0..1 across its
-    /// range: a camera scene's, the rotoscope look's or a Unity show's.
+    /// range: a camera scene's, the rotoscope look's or a native show's.
     SceneCtl(u8, f32),
 }
 

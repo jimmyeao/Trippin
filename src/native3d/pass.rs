@@ -11,7 +11,7 @@ use super::rx::{Drops, Feed, Rx, SpecPeak};
 use super::show::{Draw, Frame, GLOBALS, Geometry, MAX_DRAWS, MAX_INSTANCES, Pal, Show};
 use super::stage::{Beam, Glow, MAX_BEAMS, MAX_GLOWS};
 use super::show::Screen;
-use crate::link::SpeedClocks;
+use crate::feed::SpeedClocks;
 use crate::render::{SCENE_FORMAT, Uniforms};
 use crate::showparams::Tweak;
 
@@ -557,7 +557,7 @@ impl<S: Show + ?Sized> Native<S> {
         })
     }
 
-    /// The sign line for a sign show (main.rs, as the Unity link's `text`).
+    /// The sign line for a sign show (main.rs).
     pub fn set_text(&mut self, t: &str) {
         self.show.set_text(t);
     }
@@ -585,8 +585,7 @@ impl<S: Show + ?Sized> Native<S> {
         frame_no: u64,
     ) {
         let dt = u.dt.clamp(0.0, 0.25);
-        // Speed re-integrates flow and the energy clocks, as the Unity
-        // link does; Reactivity shapes the levels (TrippinLink.ApplyReact).
+        // Speed re-integrates flow and the energy clocks. Reactivity shapes the levels.
         let sped = self.clocks.apply(u, self.tweak.speed);
         let feed = Feed::from_uniforms(&sped, self.tweak.speed, self.tweak.react);
         if !self.tweak.knobs.is_empty() {

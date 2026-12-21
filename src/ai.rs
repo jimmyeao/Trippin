@@ -112,8 +112,6 @@ pub struct AiConf {
     pub web_search: bool,
     /// Look lyrics up on LRCLIB when a file's tags have none (lyrics.rs).
     pub lyrics_online: bool,
-    /// The Unity engine is on: its shows can be planned.
-    pub unity: bool,
     /// A camera is set up: the camera_* scenes can be planned.
     pub camera: bool,
     /// Dancers in the show (Timeline::dancers); off plans none.
@@ -153,7 +151,6 @@ impl AiConf {
             key,
             web_search: s.ai_web_search,
             lyrics_online: s.lyrics_online,
-            unity: s.unity_link,
             camera: !s.camera.trim().is_empty(),
             dancers: true,
         }
@@ -1166,12 +1163,10 @@ pub fn build_show(
     // and the command-line builder never did), so every downloaded video
     // scene is offered.
     crate::video::rescan();
-    // Every scene that can play here: Unity shows while the engine is on
-    // (and new enough for the show), camera scenes when a camera is set up,
-    // video scenes once their clip is downloaded.
+    // Omit retired player stubs and scenes without their input or local clip.
     let scenes: Vec<String> = scenes
         .iter()
-        .filter(|s| !s.starts_with("unity_") || (conf.unity && crate::engine::scene_supported(s)))
+        .filter(|s| !s.starts_with("unity_"))
         .filter(|s| !s.starts_with("camera_") || conf.camera)
         .filter(|s| crate::video::scene_ready(s))
         .cloned()
@@ -1298,10 +1293,6 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     let swapped = spread_scenes(&mut cues, &history, scenes);
     if !swapped.is_empty() {
         notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
-    }
-    let n = no_unity_flips(&mut cues);
-    if n > 0 {
-        notes.push(format!("{n} sub-beat Unity cut(s) kept on a wgpu scene"));
     }
     history.record(&cues);
     history.save();
@@ -1688,7 +1679,6 @@ pub struct SceneMeta {
     pub about: String,
     pub energy: f32,
     /// `energy` was measured (`scene_energy.json`), not the 0.5 default.
-    /// `unity_*` shows can't be snapped, so they never are.
     pub rated: bool,
     pub flight: bool,
     /// From scene_catalog.json: what's on screen, its mood, its colours.
@@ -1734,7 +1724,7 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     let cat = CATALOG.get_or_init(|| {
         dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_catalog.json")).unwrap_or_default()
     });
-    // Unity and camera scenes can't be measured: the catalogue's 1-5 rating.
+    // For unmeasured camera scenes use the catalogue rating.
     let cat_energy = cat.get(name).and_then(|c| c["energy"].as_f64()).map(|e| ((e - 1.0) / 4.0) as f32);
     let mut e = energy.get(name).copied().or(cat_energy).unwrap_or(0.5);
     if ["laser", "festival", "rave", "strobe", "club"].iter().any(|k| low.contains(k)) {
@@ -2057,38 +2047,6 @@ fn is_flight(name: &str, about: &str) -> bool {
     words.into_iter().any(|w| {
         !w.is_empty() && (exact.contains(&w) || starts.iter().any(|k| w.starts_with(k)))
     })
-}
-
-/// A Unity show is never on for under a beat (a stutter's or fill's
-/// flips): the engine runs one show at a time, so flipping to and from
-/// one every half beat shows a stale or wrong frame. Such a cue keeps the
-/// wgpu scene that was on before it (or the next one); the count changed.
-fn no_unity_flips(cues: &mut [Cue]) -> usize {
-    let mut clips: Vec<usize> = cues.iter().map(|c| c.clip).collect();
-    clips.sort_unstable();
-    clips.dedup();
-    let mut n = 0;
-    for clip in clips {
-        let sc = scene_cues(cues, clip);
-        for k in 0..sc.len() {
-            let (b, s, i) = &sc[k];
-            let short = sc.get(k + 1).is_some_and(|x| x.0 - b < 1.0 - 1e-6);
-            if !short || !s.starts_with("unity_") {
-                continue;
-            }
-            let other = sc[..k]
-                .iter()
-                .rev()
-                .chain(sc[k + 1..].iter())
-                .map(|x| &x.1)
-                .find(|x| !x.starts_with("unity_"));
-            if let Some(o) = other {
-                cues[*i].kind = CueKind::Scene(o.clone());
-                n += 1;
-            }
-        }
-    }
-    n
 }
 
 fn scene_cues(cues: &[Cue], clip: usize) -> Vec<(f64, String, usize)> {
@@ -3075,16 +3033,6 @@ fn expand_plan(
                 if flight && fx_kind != "stutter" {
                     fx_kind = "stutter";
                 }
-                // One engine, one show at a time: a Unity show is never
-                // flipped on the eighths (strobed instead, or a flying one
-                // left be).
-                if scene.starts_with("unity_") && fx_kind == "stutter" {
-                    if flight {
-                        n_fills += 1;
-                        continue;
-                    }
-                    fx_kind = "strobe";
-                }
                 let fb = (f * 4) as f64;
                 let (s0, s1) = fill_span(a, f);
                 match fx_kind {
@@ -3113,11 +3061,10 @@ fn expand_plan(
                             .flatten()
                             .and_then(|n| n["scene"].as_str())
                             .and_then(|n| find_name(n, scenes))
-                            .filter(|n| *n != scene && n != "void" && !n.starts_with("unity_"))
+                            .filter(|n| *n != scene && n != "void")
                             .or_else(|| {
                                 let mut avoid = recent.clone();
                                 avoid.push(scene.clone());
-                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
                                 pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
                             });
                         if let Some(other) = next {
@@ -3167,18 +3114,6 @@ fn expand_plan(
                 if flight {
                     hit = "cuts";
                 }
-                // A Unity show can't flip every half beat (one engine,
-                // one show at a time): strobe it instead, or leave a
-                // flying one be.
-                if scene.starts_with("unity_") {
-                    if flight {
-                        if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
-                            eprintln!("stutter beat {s0}: left be on flying {scene}");
-                        }
-                        continue;
-                    }
-                    hit = "strobe";
-                }
                 let s1 = s0 + len;
                 if std::env::var_os("TRIPPIN_AI_DEBUG").is_some() {
                     eprintln!("stutter beat {s0} +{len} /{div}: {hit} on {scene} (block {bi})");
@@ -3195,12 +3130,10 @@ fn expand_plan(
                             .find(|c| {
                                 **c != scene
                                     && c.as_str() != "void"
-                                    && !c.starts_with("unity_")
                                     && scene_meta(c).flight == flight
                             })
                             .cloned()
                             .or_else(|| {
-                                avoid.extend(scenes.iter().filter(|s| s.starts_with("unity_")).cloned());
                                 pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
                             });
                         if let Some(other) = other {
@@ -3796,7 +3729,7 @@ fn alt_scene(
     };
     let home_tags = tags(home);
     // `next`: the scene coming after (a build's cut must not be the drop's).
-    let ok = |s: &&String| s.as_str() != cur && s.as_str() != next && s.as_str() != "void" && !s.starts_with("unity_");
+    let ok = |s: &&String| s.as_str() != cur && s.as_str() != next && s.as_str() != "void";
     // Least used in the song first: taking the best fit every time sent
     // every drop back to the same one or two scenes (sunburst 20 times).
     let score = |s: &String| {
@@ -5152,16 +5085,6 @@ mod tests {
                 println!("{n}: words {} tag {tagged} | {about}", is_flight(&n, &about));
             }
         }
-    }
-
-    #[test]
-    fn unity_shows_never_flip() {
-        let sc = |b: f64, n: &str| Cue { clip: 0, beat: b, beats: 1.0, kind: CueKind::Scene(n.into()) };
-        let mut cues = vec![sc(0.0, "scope"), sc(4.0, "unity_decks"), sc(4.5, "scope"), sc(5.0, "unity_decks"), sc(9.0, "lattice")];
-        assert_eq!(no_unity_flips(&mut cues), 1);
-        let names: Vec<String> = cues.iter().map(|c| match &c.kind { CueKind::Scene(n) => n.clone(), _ => String::new() }).collect();
-        // The half-beat visit keeps the wgpu scene; the 4-beat one stays.
-        assert_eq!(names, ["scope", "scope", "scope", "unity_decks", "lattice"]);
     }
 
     #[test]

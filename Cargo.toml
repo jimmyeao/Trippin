@@ -37,7 +37,6 @@ rten = "0.24"
 rten-tensor = "0.24"
 # Lyrics by ear (ear.rs): whisper.cpp for the words; Demucs runs on rten.
 whisper-rs = "0.16"
-memmap2 = "0.9.11"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 tungstenite = "0.30.0"
 if-addrs = "0.16"

@@ -880,7 +880,7 @@ pub fn run(args: &[String]) -> Result<()> {
             },
             None => None,
         };
-        let native_pal = crate::native3d::Pal(crate::link::palette_colours(pal_name));
+        let native_pal = crate::native3d::Pal(crate::feed::palette_colours(pal_name));
         let mut neon = if !words.trim().is_empty() && name != crate::ai::NEON_SIGN {
             let mut layer = crate::native3d::neon_text::Layer::new(&device, &queue, &statics, &dir, &layout, OUT)?;
             layer.set(Some((&words, words_pos)), false);
@@ -1388,11 +1388,7 @@ pub fn run(args: &[String]) -> Result<()> {
         if energy_mode {
             let (m, b, c) = frame_stats(&grabs);
             println!("{name:<18} motion {m:.4} bright {b:.3} colour {c:.3}");
-            // unity_* shows only draw with the engine running: a snap is
-            // black, and a 0.0 rating would mark them as dead calm.
-            if !name.starts_with("unity_") {
-                energy_rows.push((name, m, b, c));
-            }
+            energy_rows.push((name, m, b, c));
             continue;
         }
         if bench > 0 {
