@@ -88,9 +88,13 @@ Trippin features — analysis, auto-pilot, dancer, streaming|How Trippin analyse
 <section id="output" class="dive">
   <div class="wrap">
     <div class="head center reveal">
-      <span class="tag">NDI &amp; Spout</span>
-      <h2>Into OBS, Resolume or vMix in a click</h2>
+      <span class="tag">Video output</span>
+      <h2>Send your show to OBS or a webcam input</h2>
       <p class="sec-lead">The finished frame (scene, dancer, effects, overlays, text) goes out as a live video source. Choose the route that fits your setup.</p>
+    </div>
+    <div class="callout" id="virtual-camera"><h3>Trippin Virtual Camera for Windows</h3>
+      <p>Install OBS Studio with its virtual camera driver. In Trippin, open <b>Stream → Video output</b> and enable <b>Trippin Virtual Camera</b>. Choose <b>OBS Virtual Camera</b> in the app receiving the picture. Choose your microphone or mix separately for audio.</p>
+      <p>OBS can stay closed. If OBS is already sending a picture, stop its virtual camera and Trippin will retry.</p>
     </div>
     <div class="diagram reveal">
       <div class="route">
@@ -146,16 +150,15 @@ Trippin features — analysis, auto-pilot, dancer, streaming|How Trippin analyse
     <div class="reveal">
       <span class="tag">Performance check · new</span>
       <h2>Know what your machine can run</h2>
-      <p class="sec-lead">One button in Settings steps through every heavy 3D scene and every Unity show, live, and measures how it really runs on your GPU. Anything that can't hold 30 fps drops out of rotation, so the auto-pilot stops picking it.</p>
+      <p class="sec-lead">Run the check before going live. Trippin cycles through the heavy 3D scenes on your output and measures the time your GPU takes to draw each frame.</p>
       <ul class="ticks">
-        <li><span><b>Measured, not guessed.</b> 3D scenes by real frame time, Unity shows by the engine's own frame counter.</span></li>
+        <li><span><b>Automatic selection.</b> Scenes that average under 30 fps drop out of rotation.</span></li>
         <li><span><b>Nothing is deleted.</b> A slow scene gets a "slow" tag and can be ticked back into rotation any time.</span></li>
         <li><span><b>Remembered.</b> The result is saved for your machine, and the scene picker flags the slow ones.</span></li>
         <li><span><b>Cancel any time.</b> Press the button again and your scene is restored.</span></li>
       </ul>
     </div>
-    <div class="reveal"><div class="frame" style="max-width:526px;margin:0 auto"><img loading="lazy" src="img/new/gpu-baseline.webp" alt="The Settings page: the Director card and the GPU baseline card with its Run the performance check button" width="526" height="287"></div>
-      <p class="sub" style="text-align:center;margin-top:12px">The Director and GPU baseline cards on the Settings tab.</p></div>
+    <div class="frame"><img loading="lazy" src="img/showcase/summit-array.webp" width="1280" height="720" alt="The moving lights of Summit Array reflected in a black stage floor"></div>
   </div>
 </section>
 
