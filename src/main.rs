@@ -1133,6 +1133,17 @@ fn render_loop(
                                         "no decoded songs on the timeline".into()
                                     };
                                 } else {
+                                    // Compile the tube renderer before the song clock
+                                    // starts. A cold pipeline build on a lyric can
+                                    // stall the picture past the end of that cue.
+                                    if let Some(spec) = tl.doc.as_ref().and_then(|doc| {
+                                        doc.cues.iter().find_map(|c| match &c.kind {
+                                            CueKind::Text(spec) if native3d::neon_text::accepts(spec) => Some(spec),
+                                            _ => None,
+                                        })
+                                    }) {
+                                        r.prepare_words(spec);
+                                    }
                                     match AudioEngine::start_show(
                                         regions,
                                         tl.cursor_s,
@@ -1502,18 +1513,6 @@ fn render_loop(
                                 new_fired = p;
                                 locked_state = Some(doc.state_at(p));
                             }
-                        } else if matcher.locked {
-                            // A seek while locked (the DJ jumped to the second
-                            // drop): the cues between are skipped, so rebuild
-                            // the state there as on a fresh lock, or the old
-                            // scene stays up and a skipped blackout/strobe end
-                            // leaves it on.
-                            if let Some(p) = live_pos {
-                                if new_fired != f64::MIN && (p - new_fired).abs() > 4.0 {
-                                    new_fired = p;
-                                    locked_state = Some(doc.state_at(p));
-                                }
-                            }
                         }
                         was_locked = matcher.locked;
                         if let Some(p) = live_pos {
@@ -1536,12 +1535,8 @@ fn render_loop(
                     _ => None,
                 };
                 if let Some(t) = pos_t {
-                    // Big jumps (lock acquire, seek) skip rather than dump.
-                    if new_fired == f64::MIN || (t - new_fired).abs() > 4.0 {
-                        new_fired = t;
-                    }
-                    for k in doc.edges_between_s(new_fired, t) {
-                        due.push(k);
+                    if new_fired != f64::MIN && locked_state.is_none() {
+                        (locked_state, due) = doc.playback_update(new_fired, t);
                     }
                     new_fired = t;
                     show_no_dancers = !doc.dancers;

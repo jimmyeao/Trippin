@@ -61,11 +61,13 @@ Lost with no such peak it coasts (`LOST_HOLD_S`) rather than chase the
 luckiest offset. `TRIPPIN_FOLLOW_DEBUG=1` logs every evaluation. Recovery
 from a real DJ jump still takes the 20 s live window to refill; switching
 it off while locked must run
-`end_show` (the `Stopped if was_locked` arm). A seek *while* locked (over
-4 s) rebuilds the show state with `state_at` like a fresh lock (the cues
-between are skipped, so a skipped blackout/strobe end stuck on), and a
-live lock counts as a show (`in_show` in the render loop: `player` or
-`was_locked`), or the show's transitions, accents and echo applied only
+`end_show` (the `Stopped if was_locked` arm). A seek *while* locked or a file
+clock jump over 4 s rebuilds the show state with `state_at` like a fresh
+lock (`Timeline::playback_update` handles both so skipped lyric, blackout
+and strobe ends clear). Prepare the Neon tube renderer before starting the
+song clock. A cold shader build can stall playback. A live lock counts
+as a show (`in_show` includes `player` or `was_locked`), or the show's
+transitions, accents and echo applied only
 when the file played in the editor.
 Random picks skip the last few scenes (`Director::recent`, half the pool,
 max 8), or a small Style pool repeats the same scenes. Timeline follow-live
