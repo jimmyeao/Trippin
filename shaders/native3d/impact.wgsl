@@ -3,6 +3,7 @@
 // hats. 2 scene, aspect, bass angle, calm. 3 and 4 palette endpoints.
 // 5 point light (xyz, power). 6 ages of the last four kick waves.
 // 7 through 17 hold the lamp half-heights for Neon Downpour.
+// 18 through 34 are its four kick and thirteen rain impacts (x, z, scaled age, size).
 struct Frame { vp:mat4x4f, cam:vec4f, g:array<vec4f,128> }
 @group(0) @binding(0) var<uniform> f:Frame;
 struct Instance {
@@ -168,19 +169,24 @@ fn wet(p:vec3f,v:vec3f)->vec3f {
     let m=f.g[0].y;
     let b=f.g[2].z;
     let drift=vec2f(cos(m),sin(m));
-    let offset=q+vec2f(0.,.62);
-    let r=length(offset);
     var slope=vec2f(0.);
     var foam=0.;
-    for(var j=0u;j<4u;j++){
-        let age=f.g[6][j];
-        let d=r-.08-age*1.65;
-        let falloff=select(0.,(1.-age/1.8)*smoothstep(0.,.06,age),age>=0.);
-        slope+=offset/(r+.002)*.089*cos(d*21.)*bell(d*3.4)*falloff;
-        foam+=bell(d*37.)*falloff;
+    for(var j=18u;j<35u;j++){
+        let hit=f.g[j];
+        let age=hit.z;
+        if hit.w<=0. || age<0. || age>=1.8 { continue; }
+        let offset=q-hit.xy;
+        let reach=hit.w*(1.16+age*1.65);
+        if dot(offset,offset)>reach*reach { continue; }
+        let r=length(offset);
+        let d=r/hit.w-.08-age*1.65;
+        let falloff=(1.-age/1.8)*smoothstep(0.,.056,age)*sqrt(hit.w);
+        let front=cos(d*21.)*bell(d*3.4);
+        // A short pressure swell under the crown gives way to ripples.
+        let swell=bell(age*6.)*bell(d*1.8);
+        slope+=offset/(r+.002)*(.095*front+.061*swell)*falloff;
+        foam+=bell(d*25.)*falloff;
     }
-    // The initial impact bows a broad area before narrow rings radiate.
-    slope+=offset/(r+.002)*.076*f.g[0].z*bell((r-1.15)*.73);
     // Small capillary rings at random phases, anchored to the surface.
     let u=q*1.94;
     let h=hash(floor(u));
@@ -199,7 +205,7 @@ fn wet(p:vec3f,v:vec3f)->vec3f {
     let spec=1.13*bell(dx*11.)+.25*bell(dx*3.3)+.026;
     let height=.48+2.*f.g[7u+u32(index+5.)].x;
     let beam=smoothstep(.18,.53,contact.y)*(1.-smoothstep(height-.14,height+.28,contact.y));
-    return vec3f(.002,.007,.015)+tint*(spec*beam*(.4+.68*grain)+.23*foam)
+    return vec3f(.002,.007,.015)+tint*(spec*beam*(.4+.68*grain)+.36*foam)
            + ICE*.021*grain;
 }
 

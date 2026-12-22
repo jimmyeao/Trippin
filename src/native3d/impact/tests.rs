@@ -72,6 +72,51 @@ fn scenes_survive_cut_drop_and_clock_wrap() {
 }
 
 #[test]
+fn downpour_splashes_between_beats_and_keeps_each_kick_at_its_contact_point() {
+    let pal = Pal(vec![[0.6, 0.3, 0.2]; 8]);
+    for aspect in [16. / 9., 9. / 16.] {
+        let mut show = Scene::Rain.show();
+        let mut out = Frame { aspect, ..Default::default() };
+        let mut rx = Rx::default();
+        let mut sides = [false; 2];
+        for _ in 0..120 {
+            out.begin();
+            show.frame(&rx, &pal, 1. / 60., &mut out);
+            let mut crowns = 0;
+            for slot in 22..35 {
+                let [x, z, age, size] = out.g[slot];
+                if !(0.0..0.84).contains(&age) {
+                    continue;
+                }
+                sides[usize::from(x > 0.)] = true;
+                crowns += 1;
+                let bead = out.draws.iter()
+                    .find(|d| d.mesh == BEAD && d.p[1] == slot as f32).unwrap();
+                let distance = (bead.xf.t[0] - x).hypot(bead.xf.t[2] - z);
+                assert!(distance <= size * (0.081 + age * 1.69 / 0.84));
+            }
+            assert!(crowns >= 2);
+        }
+        assert_eq!(sides, [true, true]);
+        rx.kick_onset = true;
+        out.begin();
+        show.frame(&rx, &pal, 0.1, &mut out);
+        let first = out.g[18];
+        rx.clk_bass = 12.;
+        out.begin();
+        show.frame(&rx, &pal, 0.1, &mut out);
+        assert!(out.g[18][0] * first[0] < 0.);
+        assert_eq!(out.g[19][..2], first[..2]);
+        assert!(out.g[19][2] > first[2]);
+        show.cut_in();
+        rx.kick_onset = false;
+        out.begin();
+        show.frame(&rx, &pal, 0.1, &mut out);
+        assert!(out.g[18..22].iter().all(|hit| hit[3] == 0.));
+    }
+}
+
+#[test]
 fn tracking_follows_the_long_axis_and_loops_without_a_cut() {
     for scene in [Scene::Fold, Scene::Heart, Scene::Cable, Scene::Spines] {
         for aspect in [16. / 9., 9. / 16.] {

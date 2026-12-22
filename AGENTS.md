@@ -164,6 +164,10 @@ overlays.
   Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
   Firebird and Final Approach were selected for revision. The other 33 are
   retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
+- **Neon Downpour** uses `Frame.g[18..35]` for four kick and thirteen rain
+  impacts. Keep the world coordinates, scaled ages and sizes in
+  `native3d/impact/fields.rs` and `shaders/native3d/impact.wgsl` in sync.
+  A kick's position must survive a change of slot as newer kicks arrive.
 - **Native installations** (`native3d/hall.rs`) use the optional wet slab
   material on `Floor`. Keep concrete, stone, hardware and ambient haze grey.
   The artwork or palette colours belong on emitters (including luminous
