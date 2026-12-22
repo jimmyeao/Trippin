@@ -645,6 +645,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   so `scene_meta` lifts them to 0.6. `g[10]` (reset by `Lit::tick`): x is
   how cloudy the beams' smoke is (moving heads want an even haze), y the
   brightness of the studio a MIRROR tile reflects.
+- **Water Ballet** uses the GPU simulator. Beat time schedules the valves.
+  Keep the sampled launch velocity and age in seconds for each drop so
+  later beats leave airborne water on its trajectory. The second half of
+  the draw reflects the first. Moving holes through a continuous parabola
+  looked like broken lines to the owner.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle
