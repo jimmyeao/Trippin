@@ -15,7 +15,7 @@ recent kick ages reset on a cut. Auto energy values are hand-set.
 | Infinity Cathedral | Four beam formations cross a mirrored nave. The kick widens the sweep and extends the light strips. | 0.45 | 0.28 |
 | Chrome Serpent | The head leads each S-curve down the body. Bass drives the pace, kicks lift the neck and each row of scales tilts to its own frequency. | 0.22 | 0.21 |
 | The Singularity | Each of 13 layers twists to its band. The 2,197 blocks scatter on drops and on a 32-beat cycle during steady drums. | 0.36 | 0.25 |
-| Neon Downpour | A kick launches a splash crown and widens the lamp reflections. Ripples and airborne droplets share the same impact times. | 0.29 | 0.38 |
+| Neon Downpour | Kicks alternate between sides at varying depths. Smaller rain impacts continue between kicks. Each crown and its ripple share a landing point. | 0.24 | — |
 | Gravity Well | Five streams of molten droplets spiral inward while kick waves travel outward across the disk. | 0.64 | 0.40 |
 
 Timings use 480 frames per scene with the Sunset palette on an RTX 5070 Ti
@@ -24,6 +24,9 @@ bass hits. These values come from a 12-second run at 320×180 starting 15
 seconds into an excerpt of the Niels van Gogh and Thomas Gold remix of
 *Silence* that starts at 75 seconds. The measurements cover one musical
 passage. The M2 still needs a separate performance check.
+
+The Neon Downpour frame time was measured again after adding multiple splashes. Its original
+kick correlation of 0.38 applies only to the single central splash.
 
 ## Reproduce the render checks
 

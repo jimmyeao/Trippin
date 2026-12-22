@@ -1,124 +1,102 @@
-// Spectrum aurora: the curtains' lower edges ARE the analyser — looking
-// across the sky, each ribbon layer's edge traces a slice of the spectrum,
-// so loud bands literally raise the lights. Vertical striations stream
-// upward on the energy clock, and kicks deepen the folds (shape, not flashing).
-//
-// Each layer's ground-x walks back and forth (mirrored, not clamped) across
-// the active 3/4 of the spectrum: the old clamp parked far layers on the top
-// bins, which sit near zero in most music, so much of the sky never moved.
-// Cost: the wind and rays use the baked noise volume (a 5-octave fbm plus a
-// hash noise per layer per step was most of the ~95 ms/frame at 1080p on an
-// M2 Pro), the ray fetch is skipped away from each ribbon's edge, and 22
-// height steps cover the same span as the old 36.
+// @title Aurora
+// @bloom 0.28
+// Northern lights over a mountain lake. Sustained notes lift the curtains
+// and draw out violet rays. Drums deepen the folds when the groove returns.
 
-fn curtain(pt: vec2<f32>) -> f32 {
-    // Thin ribbons winding across the ground plane; every layer above samples
-    // the same ribbon, which draws it as a tall curtain of vertical rays.
-    var v = 0.0;
-    // Kick transients deepen the folds; slow bass presence sets their depth.
-    let swell = (0.7 + 0.6 * u.pres4.x) * (1.0 + 0.9 * u.hits4.x);
-    for (var k = 0; k < 3; k++) {
-        let fk = f32(k);
-        let xs = pt.x * (0.015 + fk * 0.006) + 0.25 + fk * 0.17;
-        let s = spec(abs(fract(xs) * 2.0 - 1.0) * 0.75);
-        // Wind bends the ribbon on the energy clock; folds ripple faster as the
-        // highs drive.
-        // Noise from the baked volume (one fetch instead of 4 hashes), remapped
-        // from the channels' measured p05..p95 (B .37-.64, G .29-.68).
-        let wn = clamp((tnoise(vec3<f32>(pt.x * 0.025, fk * 0.31 + u.clock4.z * 0.01, 0.5)).b - 0.37) / 0.27, 0.0, 1.0);
-        let wind = (1.2 + s * 2.5) * swell * sin(pt.x * 0.15 + u.clock4.z * 0.35 + fk * 2.3) + 1.2 * wn;
-        // Loud bands lift the edge, but less than before: the upper layers are
-        // drawn fainter, so a big lift read as the sky dimming on every kick.
-        let edge = 7.0 + fk * 5.5 + s * 17.0 + wind;
-        let d = pt.y - edge;
-        // Far from the ribbon edge the band is < 2%: skip the ray fetch.
-        if abs(d) > 3.7 {
-            continue;
-        }
-        let band = exp(-d * d * 0.30);
-        // Vertical striations streaming upward, faster and brighter when loud.
-        let rn = tnoise(vec3<f32>(pt.x * 0.7 + fk * 1.75, pt.y * 0.055 - u.clock4.w * (0.7 + s * 1.8) * 0.25, 0.2)).g;
-        let rays = clamp((rn - 0.29) / 0.39, 0.0, 1.0);
-        v += band * (0.2 + 0.8 * rays) * (0.25 + s * 2.8);
-    }
-    return v * 0.85;
+// Project each folded sheet along its rays. Keep the viewpoint over the
+// lake: a camera advancing with absolute time eventually passed the lights.
+fn curtain(p: vec2f, k: f32, sweep: f32) -> vec3f {
+    let wind = TAU*u.clock4.z/32.0;
+    let drift = TAU*u.flow/64.0;
+    let near = 1.0-0.32*k;
+    let bend = 0.14*sin(drift+1.5*k) + 0.096*p.x;
+    let x = p.x - p.y*bend;
+    let phase = wind + 2.3*k;
+    let song = smoothstep(0.05,0.75,rx_mids());
+    let focus = x - sweep*near + (0.19+0.18*k)*sin(phase+0.8*song);
+    let lobe = bell(focus*(1.06+0.23*k));
+    // Voices and pads move the whole canopy. Sample neighbouring bands
+    // together so each part of the hem can follow a different note.
+    let band = 0.09+0.59*abs(2.0*fract(0.18*x+0.14*k+0.29)-1.0);
+    let tone = 0.5*spec_eased(band)+0.25*(spec_eased(band-0.045)+spec_eased(band+0.045));
+    let rise = 0.48*song+0.52*tone;
+    let crest = sin(x*2.6+phase+0.68*sin(3.4*x-drift));
+    let veil = tnoise(vec3f(x*0.082+0.21*k, u.clock4.z/256.0, 0.54*k));
+    let ripple = (veil.b-0.5)*0.56+0.014*sin(17.0*x-phase);
+    // A consonant can trip the kick detector in an exposed vocal.
+    // Give the folds a kick only when the low end comes with it.
+    let kick = rx_kick()*smoothstep(0.06,0.44,rx_bass());
+    let fold = (0.095+0.124*rise+0.112*kick)*crest + ripple;
+    let edge = 0.16 + near*(0.073+0.24*lobe+fold+0.20*rise) + 0.04*rx_impact();
+    let h = p.y-edge;
+    let height = near*(0.36+0.34*rise+0.30*lobe+0.12*rx_tension());
+    let z = h/height;
+    if z < -0.48 || z > 1.64 { return vec3f(0.0); }
+
+    // Parallel filaments stream upward inside each sheet. Their texture
+    // travels on smooth clocks independently of the notes bending the hem.
+    let strand = x + 0.054*sin(8.0*x-phase) + 0.066*veil.g
+        + 0.075*sin(3.0*x+phase+1.15*rise);
+    let threads = tnoise(vec3f(strand*1.23+0.31*k, x*0.37+h*0.12-u.clock4.z/128.0, x*0.19+u.clock4.w/256.0));
+    let silk = tnoise(vec3f(strand*4.24, x*0.81+h*0.22-u.clock4.w/128.0, x*0.74+k*0.21));
+    let ray = smoothstep(0.22,0.74,threads.g)*0.56+0.44*smoothstep(0.22,0.75,silk.a);
+    let density = 0.13+ray*ray*2.38;
+    let foot = smoothstep(-0.075,0.06,z);
+    let fall = exp(-max(0.0,z)*(3.95-1.85*ray))*(1.0-smoothstep(0.68,1.60,z));
+    let emerald = mix(vec3f(0.018,1.00,0.19),vec3f(0.012,0.86,0.90),0.5+0.46*sin(1.8*x+phase));
+    let violet = mix(vec3f(0.24,0.065,0.87),vec3f(0.94,0.09,0.57),veil.g);
+    let hue = mix(emerald,violet,smoothstep(0.11,0.63,z+0.18*rise));
+    let glow = 0.091*bell(z*4.2);
+    let rim = 0.32*bell((z-0.028)*31.0);
+    let light = hue*(foot*fall*density+glow)+emerald*rim;
+    return light*(0.21+0.79*lobe)*(0.42+0.89*veil.g)*(0.75+0.55*rise)*near;
 }
 
-// `layers` height steps over the span of the original 36 (22 for the sky; the
-// darkened, rippled lake mirror gets by with 11).
-// `jit` (0..1, static blue noise per pixel) offsets the layer heights: with 22
-// steps the layers' rays otherwise show as a fan of discrete streaks.
-fn aurora(ro: vec3<f32>, rd: vec3<f32>, t: f32, layers: i32, jit: f32) -> vec3<f32> {
-    var col = vec3<f32>(0.0);
-    let step = 36.0 / f32(layers);
-    for (var i = 0; i < layers; i++) {
-        let fi = (f32(i) + jit) * step;
-        let h = 0.6 + fi * 0.11;                     // layer height
-        let dist = (h - ro.y) / rd.y;
-        let pt = ro.xz + rd.xz * dist;
-        let v = curtain(pt);
-        // Green at the base of the curtain, magenta toward the top; loud highs
-        // push more magenta into the upper sky.
-        let tint = mix(vec3<f32>(0.1, 1.0, 0.45), vec3<f32>(0.75, 0.2, 0.9), smoothstep(6.0, 30.0, fi) * (0.4 + u.high * 0.8));
-        col += tint * v * exp(-fi * 0.06) * 0.11 * step;
-    }
-    return col * smoothstep(0.0, 0.25, rd.y);
+fn stars(p: vec2f) -> vec3f {
+    let q = p*82.0;
+    let cell = floor(q);
+    let seed = hash22(cell);
+    let d = length(fract(q)-0.25-0.50*seed);
+    let radius = max(0.074,96.0/u.res_y);
+    return vec3f(0.39,0.49,0.67)*smoothstep(0.966,1.0,hash21(cell+4.0))
+        *bell(d/radius)*min(1.0,0.12/radius);
 }
 
-fn stars(rd: vec3<f32>) -> vec3<f32> {
-    let q = rd.xy / max(rd.z, 0.1) * 260.0;
-    let c = floor(q);
-    let h = hash21(c);
-    let d = length(fract(q) - 0.5);
-    return vec3<f32>(0.9, 0.95, 1.0) * step(0.985, h) * smoothstep(0.35, 0.0, d) * (0.5 + 0.5 * hash21(c + 3.0));
+fn sky(p: vec2f) -> vec3f {
+    let sweep = 0.56*min(aspect(),1.6)*sin(TAU*u.flow/32.0);
+    var col = vec3f(0.002,0.005,0.021)+vec3f(0.024,0.056,0.106)*exp(-p.y*4.1);
+    col += stars(p);
+    for (var i=0; i<3; i++) {
+        col += curtain(p,f32(i),sweep);
+    }
+    return col;
 }
 
 fn mountains(x: f32) -> f32 {
-    // Ridge height above the horizon for a view-space x.
-    let big = fbm(vec2<f32>(x * 1.6, 4.0));
-    return 0.02 + 0.26 * big * big + 0.05 * fbm(vec2<f32>(x * 8.0, 9.0));
-}
-
-fn sky(rd: vec3<f32>, t: f32, layers: i32, jit: f32) -> vec3<f32> {
-    var col = mix(vec3<f32>(0.02, 0.04, 0.08), vec3<f32>(0.0, 0.005, 0.02), clamp(rd.y * 1.5, 0.0, 1.0));
-    col += stars(rd);
-    let a = aurora(vec3<f32>(0.0, 0.0, t * 0.05), rd, t, layers, jit) * (0.55 + 0.8 * u.intensity);
-    return col + a;
+    let ridge = 1.0-abs(2.0*fbm(vec2f(x*2.0,6.3))-1.0);
+    return 0.03+0.16*ridge*ridge + 0.044*fbm(vec2f(x*13.0,9.0));
 }
 
 @fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_main(in: VsOut) -> @location(0) vec4f {
     let p = centred(in.uv);
-    let t = u.time;
-    // Static (not re-rolled per frame) so the dither never shimmers.
-    let jit = textureLoad(blue_tex, vec2<i32>(in.pos.xy) & vec2<i32>(63), 0).r;
-    let horizon = 0.12;                              // screen y (downward) of the lake shore
-    let rd_sky = normalize(vec3<f32>(p.x, -(p.y - horizon) + 0.02, 1.4));
-
-    var col: vec3<f32>;
-    let ridge = mountains(p.x * 0.5 + t * 0.002);
-    if p.y < horizon {
-        col = sky(rd_sky, t, 22, jit);
-        // Mountains: dark rock, a dusting of snow on the peaks catching aurora light.
-        let above = horizon - p.y;
-        if above < ridge {
-            let snow = smoothstep(ridge - 0.04, ridge - 0.005, above) * smoothstep(0.12, 0.18, ridge);
-            // The snow catches the sky already computed for this pixel (a second
-            // aurora pass here doubled the cost of every mountain pixel).
-            col = vec3<f32>(0.01, 0.012, 0.02) + snow * (vec3<f32>(0.12, 0.14, 0.18) + col * 0.9);
-        }
-    } else {
-        // Lake: mirror the scene about the shore, darkened, with gentle ripples.
-        let below = p.y - horizon;
-        let ripple = (noise(vec2<f32>(p.x * 30.0, below * 120.0 - t * 0.6)) - 0.5) * 0.004 * (1.0 + below * 6.0);
-        let my = horizon - below + ripple;
-        let rd_m = normalize(vec3<f32>(p.x + ripple, -(my - horizon) + 0.02, 1.4));
-        col = sky(rd_m, t, 11, jit);
-        let above = horizon - my;
-        if above < mountains(p.x * 0.5 + t * 0.002) {
-            col = vec3<f32>(0.008, 0.01, 0.016);
-        }
-        col *= 0.55 * (1.0 - smoothstep(0.0, 0.9, below) * 0.5);
+    let horizon = 0.22;
+    let depth = p.y-horizon;
+    var q = vec2f(p.x,abs(depth));
+    let lake = depth>0.0;
+    if lake {
+        let waves = tnoise(vec3f(p.x*0.48,p.y*3.7-u.clock4.x/256.0,u.clock4.z/128.0));
+        q += (waves.ga-0.5)*vec2f(0.113,0.39)*depth;
     }
-    return vec4<f32>(col, 1.0);
+    let ridge = mountains(q.x);
+    var col = sky(q);
+    if q.y < ridge {
+        let slope = (ridge-mountains(q.x-0.014))*28.0;
+        let snow = smoothstep(ridge-0.088,ridge,q.y)*smoothstep(0.10,0.22,ridge);
+        col = vec3f(0.003,0.006,0.015)+snow*(0.18+clamp(slope,0.0,0.8))*(vec3f(0.083,0.14,0.20)+0.24*col);
+    }
+    if lake {
+        col *= 0.50*exp(-1.41*depth);
+    }
+    return vec4f(col,1.0);
 }

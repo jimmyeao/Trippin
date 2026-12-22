@@ -109,7 +109,8 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
         let row = floor(luv.y * 22.0);
         let tick = floor(lt * 13.0);
         let gate = step(0.72, hash21(vec2(row * 3.1, tick * 0.37)));
-        luv.x += (hash21(vec2(row, tick)) - 0.5) * 0.14 * gate;
+        // Keep the tear within a fraction of a letter on long lyric lines.
+        luv.x += (hash21(vec2(row, tick)) - 0.5) * min(0.14, 48.0 / mask_dim(slot).x) * gate;
     }
     if style == 4 {
         // Pulse: the whole quad breathes with the beat.
@@ -162,7 +163,7 @@ fn shade(slot: i32, p: vec2<f32>) -> vec4<f32> {
         a = max(max(m, rim * 0.6), halo * 0.35);
     } else if style == 3 {
         // Glitch: RGB split + burst inversion.
-        let off = 0.012 + 0.01 * u.kick;
+        let off = (0.012 + 0.01 * u.kick) * min(1.0, 340.0 / mask_dim(slot).x);
         let mr = smoothstep(-aa, aa, dist(slot, luv + vec2<f32>(off, 0.0)));
         let mb = smoothstep(-aa, aa, dist(slot, luv - vec2<f32>(off, 0.0)));
         col = vec3<f32>(mr * 1.5, m * 0.9, mb * 1.5);

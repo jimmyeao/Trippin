@@ -708,6 +708,7 @@ pub struct Settings {
     /// Let the model look each track up online (Anthropic web search)
     /// before planning — genre, mood, hook words.
     pub ai_web_search: bool,
+    pub ai_choices: crate::ai::choices::Choices,
     /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
     /// none: artist, title, album and length are sent (lyrics.rs).
     pub lyrics_online: bool,
@@ -922,6 +923,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_key: String::new(),
             ai_web_search: true,
+            ai_choices: Default::default(),
             lyrics_online: true,
             lyrics_by_ear: false,
             update_check: true,
@@ -1081,6 +1083,13 @@ pub fn data_dir() -> PathBuf {
 /// their Unity shows (owner: "as we replace the unity scenes, we should be
 /// removing them").
 pub const REPLACED_SCENES: &[(&str, &str)] = &[
+    ("opal_narrows", "prism_lance"),
+    ("koi_current", "aurora_veil"),
+    ("pearl_diver_3d", "light_tide_3d"),
+    ("nacre_vow_3d", "endless_fold_3d"),
+    ("ember_rise", "ember_meridian"),
+    ("deep_blue", "caustics"),
+    ("clouds", "salt_flats"),
     ("unity_neon_hall", "neon_hall_3d"),
     ("unity_neon_wall", "neon_wall_3d"),
     ("unity_bulb_grid", "bulb_grid_3d"),

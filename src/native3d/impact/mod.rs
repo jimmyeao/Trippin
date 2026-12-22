@@ -44,6 +44,8 @@ impl Scene {
             scene: self,
             drop: 0.,
             waves: [-1.; 4],
+            rain_clock: 0.,
+            strike: 0,
         })
     }
 }
@@ -51,6 +53,8 @@ struct Impact {
     scene: Scene,
     drop: f32,
     waves: [f32; 4],
+    rain_clock: f64,
+    strike: u32,
 }
 
 const PLANE: usize = 0;
@@ -305,7 +309,13 @@ impl Show for Impact {
             Scene::Serpent => s.serpent(),
             Scene::Shards => s.shards(),
             Scene::Cube => s.cube(),
-            Scene::Rain => s.rain(),
+            Scene::Rain => {
+                self.rain_clock += f64::from(dt);
+                if rx.kick_onset {
+                    self.strike = self.strike.wrapping_add(1);
+                }
+                s.rain(self.rain_clock, self.strike);
+            }
             Scene::Panorama => s.panorama(),
             Scene::Summit => s.summit_array(),
             Scene::Fold => s.endless_fold(),

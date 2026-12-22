@@ -125,7 +125,7 @@ cargo run --release -- --fullscreen
 cargo run --release -- --song track.wav   # open a track on the Timeline tab
 cargo run --release -- --analyze track.mp3   # print the per-bar feature summary sent to the AI
 cargo run --release -- --ai-build track.mp3  # run the AI show build end-to-end, print the cues
-cargo run --release -- --snap storm_front,deep_blue --snap-size 1920x1080  # headless PNG + ms/frame
+cargo run --release -- --snap storm_front,caustics --snap-size 1920x1080  # headless PNG + ms/frame
 ```
 
 `--snap <scenes|all>` renders scenes offscreen through the real scene → bloom
@@ -199,7 +199,7 @@ Default keys (all rebindable in the panel):
 | N | show the now-playing card again |
 | K | save a clip (the replay buffer) |
 | J | record the whole set: start / stop |
-| F1 | show / hide the control panel |
+| F1 | bring controls forward, or hide them if already focused |
 | Esc | leave fullscreen (it never quits; close the window to quit) |
 | (unbound) | **hold** effects, best on a MIDI pad: echo trails while held; the dancer (and logo) burst out while held and re-form when you let go |
 | (unbound) | Look 1 to 8: recall the saved Look on that slot (bind keys or pads on the Keys page) |
@@ -298,7 +298,7 @@ dancer, as they are on screen right now. One tap recalls it.
   per band), `tunnel` and `synthwave`. These move on `u.flow`, a smooth
   tempo clock that never jumps, and they have no beat flashes, so the flight
   stays fluid.
-- **Scenery:** `ocean` (sunset sea), `clouds` (sunset cloud flight),
+- **Scenery:** `ocean` (sunset sea),
   `city_rain` (neon street in the rain, wet-asphalt reflections),
   `highlands` (misty mountain valley at dawn), `dunes` (desert at dusk),
   `beach` (palm silhouettes and surf), `aurora` (northern lights whose
@@ -383,8 +383,7 @@ dancer, as they are on screen right now. One tap recalls it.
   refracting glass slabs with RGB dispersion in front of a spectrum light
   wall. `storm_front`: a volumetric supercell over the sea, with lightning
   inside the cloud on the big hits. `neon_alley`: a rain-soaked brick alley
-  with blade neon signs and puddle reflections. `deep_blue`: underwater,
-  with caustics, god rays, marine snow and pulsing jellyfish. `glacier_cave`:
+  with blade neon signs and puddle reflections. `glacier_cave`:
   a scalloped ice tunnel lit through the ice. `megastructure`: a dusk canyon
   through an endless brutalist structure with spectrum windows.
   `infinity_room`: a Kusama mirror room traced as a mirrored lattice,
@@ -424,8 +423,7 @@ dancer, as they are on screen right now. One tap recalls it.
   `caustics` (pool-light shimmer), `sunset_waves` (a retro sea under a
   striped sun, sea on the bottom third), `lightning`
   (forked strikes that re-fire on onsets),
-  `ember_rise` (embers climbing off a fire pit), `fire_wall` (a rising wall
-  of flame), `aurora_wave` (northern-light curtains overhead),
+  `fire_wall` (a rising wall of flame), `aurora_wave` (northern-light curtains overhead),
   `spiral_galaxy`, `tide_lines` (rolling light swells)
   and `data_fall` (cyber-rain columns).
 - **Pseudo-3D** (projected, no marching — cheap on iGPUs): `cube_spin`
@@ -934,6 +932,15 @@ boundaries and cue transitions land on the "one", not just on beats.
 - **Play** (`T`) plays the track through the speakers *and* the analyser, so
   the visuals react to the song itself; live input resumes when it ends or
   you stop it. Click/drag empty strip space to scrub the edit cursor.
+- **Select cues** in the editor with Ctrl+click (Cmd+click on Mac). Shift+click
+  selects a range on one lane, or all lanes between two times if you click
+  another lane. Shift+drag draws a box. Ctrl+A selects all and Esc clears.
+- **Move a group** by dragging any selected cue. The inspector can shift the
+  group by a quarter beat, a beat, a bar or four bars. Cues stay on their own
+  songs and lanes. Click one cue to trim its edges or change its text lane.
+- **Edit a group** with Ctrl+C/X/V or Delete. Paste starts at the edit cursor.
+  Ctrl+Z undoes a cue edit and Ctrl+Shift+Z redoes it. Use Cmd on Mac.
+  Changing songs, shifting phrases or rebuilding a show resets cue history.
 - **Cues** are dragged from the editor's left palette onto the strip,
   snapped to quarter-beats (the `snap` toggle), edited below, or
   right-clicked to delete. A cue can cut to a scene, step scenes, switch
@@ -973,6 +980,13 @@ boundaries and cue transitions land on the "one", not just on beats.
   entrance animation, a card can **punch** (pops on every beat), **shake**
   (jolts on kicks), **strobe** (eighth-note flicker), **bounce** (a wave
   through the letters) or **shatter** (blocks jump apart on kicks).
+- **AI show… → Scenes / FX** lets you choose what the builder can use.
+  Search by scene name, toggle individual scenes or enable and disable
+  the filtered list. Keep at least one available scene besides Void.
+  The FX tab controls full-screen transforms. Excluding any transform
+  switches off Auto FX for generated shows so it cannot pick that effect
+  during playback. Text animations are separate. Choices persist across
+  builds and leave existing cues and live rotation alone.
 - **✦ AI show…** (editor toolbar) writes the cue list for you. Trippin
   analyses each clip locally — per-bar energy, onset density, a vocal
   likelihood, >5 kHz "air" — and segments the track into labelled ~4-bar

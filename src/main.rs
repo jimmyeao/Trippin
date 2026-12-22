@@ -485,11 +485,12 @@ fn fire_cue(
                 return;
             }
             let neon = r.prepare_words(spec);
-            let (aspect, grow, fill_w) = if neon {
+            let (aspect, grow, fill_w, lines) = if neon {
                 // No system font or distance-field upload needed for tube cues.
-                (0., 1., 1.)
+                (0., 1., 1., 1.)
             } else {
-                let Some(bmp) = text::rasterize_sdf(&spec.text) else {
+                let wrapped = text::overlay_lines(&spec.text);
+                let Some(bmp) = text::rasterize_sdf(&wrapped) else {
                     lock(&shared.timeline).message = "text: no usable font found — drop a .ttf in fonts/".into();
                     return;
                 };
@@ -499,7 +500,7 @@ fn fire_cue(
                 let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
                 let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
                 r.set_text_bitmap(lane, &bmp);
-                (aspect, grow, fill_w)
+                (aspect, grow, fill_w, wrapped.lines().count().max(1) as f32)
             };
             // A word in the same place replaces the one before it.
             for (k, other) in text_slots.iter_mut().enumerate() {
@@ -514,7 +515,7 @@ fn fire_cue(
                 aspect,
                 grow,
                 fill_w,
-                lines: spec.text.lines().count().max(1) as f32,
+                lines,
                 born: now_t,
                 out_at: None,
             });
@@ -1132,6 +1133,17 @@ fn render_loop(
                                         "no decoded songs on the timeline".into()
                                     };
                                 } else {
+                                    // Compile the tube renderer before the song clock
+                                    // starts. A cold pipeline build on a lyric can
+                                    // stall the picture past the end of that cue.
+                                    if let Some(spec) = tl.doc.as_ref().and_then(|doc| {
+                                        doc.cues.iter().find_map(|c| match &c.kind {
+                                            CueKind::Text(spec) if native3d::neon_text::accepts(spec) => Some(spec),
+                                            _ => None,
+                                        })
+                                    }) {
+                                        r.prepare_words(spec);
+                                    }
                                     match AudioEngine::start_show(
                                         regions,
                                         tl.cursor_s,
@@ -1501,18 +1513,6 @@ fn render_loop(
                                 new_fired = p;
                                 locked_state = Some(doc.state_at(p));
                             }
-                        } else if matcher.locked {
-                            // A seek while locked (the DJ jumped to the second
-                            // drop): the cues between are skipped, so rebuild
-                            // the state there as on a fresh lock, or the old
-                            // scene stays up and a skipped blackout/strobe end
-                            // leaves it on.
-                            if let Some(p) = live_pos {
-                                if new_fired != f64::MIN && (p - new_fired).abs() > 4.0 {
-                                    new_fired = p;
-                                    locked_state = Some(doc.state_at(p));
-                                }
-                            }
                         }
                         was_locked = matcher.locked;
                         if let Some(p) = live_pos {
@@ -1535,12 +1535,8 @@ fn render_loop(
                     _ => None,
                 };
                 if let Some(t) = pos_t {
-                    // Big jumps (lock acquire, seek) skip rather than dump.
-                    if new_fired == f64::MIN || (t - new_fired).abs() > 4.0 {
-                        new_fired = t;
-                    }
-                    for k in doc.edges_between_s(new_fired, t) {
-                        due.push(k);
+                    if new_fired != f64::MIN && locked_state.is_none() {
+                        (locked_state, due) = doc.playback_update(new_fired, t);
                     }
                     new_fired = t;
                     show_no_dancers = !doc.dancers;
@@ -1948,10 +1944,10 @@ fn render_loop(
 
         // Tempo changes ease in; position only ever moves forward smoothly.
         flow_bpm += (f.bpm - flow_bpm) * (dt * 1.5).min(1.0);
-        // A show's Drive cue: scenes speed up across the block (a build),
+        // A show's Drive cue: scenes gather speed or ease off across the block,
         // easing back after it.
         let drive_target = match show_fx.drive {
-            Some((x, p)) if player.is_some() => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            Some((x, p)) if in_show => 1.0 + (x.clamp(0.65, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
             _ => 1.0,
         };
         drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
@@ -2357,12 +2353,19 @@ fn render_loop(
             // Each line of a wrapped card a little smaller than a one-liner.
             let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow * (1.0 + (ts.lines - 1.0) * 0.82);
             let mut half_w = half_h * ts.aspect;
-            if half_w * ts.fill_w > screen_asp * 0.92 {
-                half_w = screen_asp * 0.92 / ts.fill_w;
+            // Fit at maximum beat expansion (see text.wgsl), including
+            // when Pulse and Punch are used on the same line.
+            let pulse = if ts.spec.style == text::TextStyle::Pulse { 1.14 } else { 1.0 };
+            let punch = if ts.spec.fx == text::TextFx::Punch { 1.22 } else { 1.0 };
+            let scale = pulse * punch;
+            let max_w = screen_asp * 0.92 / (ts.fill_w * scale);
+            if half_w > max_w {
+                half_w = max_w;
                 half_h = half_w / ts.aspect;
             }
+            let y_room = (0.96 - half_h * scale).max(0.0);
             text_u.slots[slot] = text::TextSlotU {
-                quad: [0.0, ts.spec.pos.y(), half_w, half_h],
+                quad: [0.0, ts.spec.pos.y().clamp(-y_room, y_room), half_w, half_h],
                 aspect: ts.aspect,
                 style: ts.spec.style.index(),
                 opacity,
@@ -2650,6 +2653,15 @@ fn apply_render(
     shared.dirty.store(true, Ordering::Relaxed);
 }
 
+fn show_tool(window: &Window) {
+    window.set_visible(true);
+    if window.is_minimized() == Some(true) {
+        window.set_minimized(false);
+    }
+    window.request_redraw();
+    window.focus_window();
+}
+
 struct App {
     /// Moved into the render thread once the window exists.
     audio: Option<AudioEngine>,
@@ -2797,16 +2809,17 @@ impl App {
                     // The panel is created once and hidden/shown — no window or
                     // surface churn per press, nothing can half-open.
                     Some(p) => {
-                        let show = p.window.is_visible() == Some(false);
-                        p.window.set_visible(show);
-                        if !show {
+                        // A visible panel can be behind the editor or visuals.
+                        let show = !p.window.has_focus();
+                        if show {
+                            show_tool(&p.window);
+                        } else {
+                            p.window.set_visible(false);
                             // A pending learn behind a hidden window would
                             // eat the next pad press.
                             p.midi_learn = None;
                         }
-                        if show {
-                            p.window.request_redraw();
-                        } else if let Some(w) = &self.window {
+                        if !show && let Some(w) = &self.window {
                             // Hand focus back to the visuals so hotkeys keep
                             // working after the panel disappears.
                             w.focus_window();
@@ -2960,14 +2973,15 @@ impl App {
     /// Show the timeline editor, creating it on first use.
     fn open_editor(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(e) = &self.editor {
-            e.window.set_visible(true);
-            e.window.request_redraw();
-            e.window.focus_window();
+            show_tool(&e.window);
             return;
         }
         let Some(gpu) = self.gpu.clone() else { return };
         match editor::Editor::new(event_loop, gpu, self.icon.clone(), self.window.as_deref()) {
-            Ok(e) => self.editor = Some(e),
+            Ok(e) => {
+                show_tool(&e.window);
+                self.editor = Some(e);
+            }
             Err(e) => eprintln!("timeline editor failed to open: {e:#}"),
         }
     }
@@ -3522,6 +3536,10 @@ impl App {
                 }
             }
             UiCommand::PerfCheck => self.send(Msg::PerfCheck),
+            UiCommand::AiChoices(choices) => {
+                lock(&shared.settings).ai_choices = choices;
+                self.mark_dirty();
+            }
             UiCommand::AccentShows(on) => {
                 lock(&shared.settings).accent_shows = on;
                 self.mark_dirty();
@@ -3844,7 +3862,8 @@ impl ApplicationHandler<AppEvent> for App {
                         // The hotkey map keys on the letter alone, so Ctrl+C
                         // would otherwise fire C's binding (next routine).
                         let ctrl_char = matches!(event.logical_key, Key::Character(_))
-                            && self.mods.control_key();
+                            && (self.mods.control_key()
+                                || (cfg!(target_os = "macos") && self.mods.super_key()));
                         // Text-producing keys plus the editing keys belong to a
                         // focused field; arrows stay global (scene next/prev).
                         let text_like = matches!(event.logical_key, Key::Character(_))
@@ -3859,7 +3878,9 @@ impl ApplicationHandler<AppEvent> for App {
                                         | winit::keyboard::NamedKey::Tab
                                 )
                             );
-                        if (typing && text_like) || ctrl_char {
+                        let clear_selection = matches!(event.logical_key, Key::Named(winit::keyboard::NamedKey::Escape))
+                            && self.editor.as_ref().is_some_and(|ed| ed.has_selection());
+                        if (typing && text_like) || ctrl_char || clear_selection {
                             // The queued op and the Copy/Cut/Paste event
                             // egui-winit generates for the same press merge
                             // into one action in the editor's run_ui.
@@ -4256,22 +4277,30 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     // Lyrics by ear as in the app (it sets this each frame from settings):
     // without it the CLI placed sung text by the vocal curve alone.
     whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
-    let song = song::load(path)?;
-    let clip = timeline::Clip::from_song(&song, 0.0);
+    // A saved timeline carries the editor's phrase corrections, lyric
+    // offset and dancer switch. Build a separate review copy when replaying.
+    let mut doc = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        let mut doc = timeline::Timeline::load(path)?;
+        doc.name.push_str(" - AI review");
+        doc
+    } else {
+        let song = song::load(path)?;
+        let mut doc = timeline::Timeline::default();
+        doc.name = song.name.clone();
+        doc.clips.push(timeline::Clip::from_song(&song, 0.0));
+        doc
+    };
     let scenes = packs::scene_names(&render::find_shader_dir()?);
     let routines: Vec<String> = dancer::find_dancer_dir()
         .map(|d| dancer::list_clips(&d).into_iter().map(|c| c.name).collect())
         .unwrap_or_default();
-    let conf = ai::AiConf::from_settings(&Settings::load());
-    println!(
-        "{} ({}) — {} at {:.1} BPM, {:.0} beats",
-        conf.provider.label(),
-        conf.model,
-        song.name,
-        song.bpm,
-        timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
-    );
-    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&[clip.clone()], &scenes, &routines, &conf)?;
+    let mut conf = ai::AiConf::from_settings(&Settings::load());
+    conf.dancers = doc.dancers;
+    for clip in &doc.clips {
+        println!("{} ({}) — {} at {:.1} BPM, {:.0} beats", conf.provider.label(),
+            conf.model, clip.name, clip.bpm, clip.beat_at(clip.duration_s));
+    }
+    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&doc.clips, &scenes, &routines, &conf)?;
     println!("{note}");
     for cue in &cues {
         println!("  {:>6.1} bt  clip {}  {:?}", cue.beat, cue.clip, cue.kind);
@@ -4279,18 +4308,15 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     // TRIPPIN_AI_OUT=<dir>: save it as a show there too (open it with
     // `--song <dir>/<name>.json`), on the re-detected grid the cues use.
     if let Some(dir) = std::env::var_os("TRIPPIN_AI_OUT") {
-        let mut clip = clip;
-        if let Some((_, bpm, fb, map)) = grids.into_iter().find(|g| g.0 == 0) {
+        for (i, bpm, fb, map) in grids {
+            let clip = &mut doc.clips[i];
             clip.bpm = bpm;
             clip.first_beat = fb;
             clip.beat_times = map;
         }
-        if let Some((_, marks)) = phrases.into_iter().find(|p| p.0 == 0) {
-            clip.phrases = marks;
+        for (i, marks) in phrases {
+            doc.clips[i].phrases = marks;
         }
-        let mut doc = timeline::Timeline::default();
-        doc.name = song.name.clone();
-        doc.clips = vec![clip];
         doc.cues = cues;
         doc.sort_cues();
         println!("saved {}", doc.save(std::path::Path::new(&dir))?.display());

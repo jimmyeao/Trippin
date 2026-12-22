@@ -61,11 +61,13 @@ Lost with no such peak it coasts (`LOST_HOLD_S`) rather than chase the
 luckiest offset. `TRIPPIN_FOLLOW_DEBUG=1` logs every evaluation. Recovery
 from a real DJ jump still takes the 20 s live window to refill; switching
 it off while locked must run
-`end_show` (the `Stopped if was_locked` arm). A seek *while* locked (over
-4 s) rebuilds the show state with `state_at` like a fresh lock (the cues
-between are skipped, so a skipped blackout/strobe end stuck on), and a
-live lock counts as a show (`in_show` in the render loop: `player` or
-`was_locked`), or the show's transitions, accents and echo applied only
+`end_show` (the `Stopped if was_locked` arm). A seek *while* locked or a file
+clock jump over 4 s rebuilds the show state with `state_at` like a fresh
+lock (`Timeline::playback_update` handles both so skipped lyric, blackout
+and strobe ends clear). Prepare the Neon tube renderer before starting the
+song clock. A cold shader build can stall playback. A live lock counts
+as a show (`in_show` includes `player` or `was_locked`), or the show's
+transitions, accents and echo applied only
 when the file played in the editor.
 Random picks skip the last few scenes (`Director::recent`, half the pool,
 max 8), or a small Style pool repeats the same scenes. Timeline follow-live
@@ -152,11 +154,20 @@ overlays.
   titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
+- On 2026-12-22 the owner retired Koi Current, Pearl Diver, Nacre Vow
+  (the vase), Ember Rise, Deep Blue and Clouds. Keep the saved-show
+  mappings in `config::REPLACED_SCENES`.
+- Opal Narrows is retired. Saved shows resolve `opal_narrows` to
+  `prism_lance`. Opal Drift and Opal Eye are separate scenes.
 - **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,
   Trefoil Cable, Spine Garden, Opal Eye, Quicksilver, Phase Stack, Prism Lance,
   Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
   Firebird and Final Approach were selected for revision. The other 33 are
   retired in `config::REPLACED_SCENES`. See the list in docs/design/fifty-scenes.md.
+- **Neon Downpour** uses `Frame.g[18..35]` for four kick and thirteen rain
+  impacts. Keep the world coordinates, scaled ages and sizes in
+  `native3d/impact/fields.rs` and `shaders/native3d/impact.wgsl` in sync.
+  A kick's position must survive a change of slot as newer kicks arrive.
 - **Native installations** (`native3d/hall.rs`) use the optional wet slab
   material on `Floor`. Keep concrete, stone, hardware and ambient haze grey.
   The artwork or palette colours belong on emitters (including luminous
@@ -217,6 +228,18 @@ overlays.
   (master failed from 1.1 build 3 until 1.2 build 4).
 - **Never commit:** `trippin.json` (user settings), `snaps/`, `target/`,
   recordings, or API keys.
+- **Control and editor windows** use normal stacking. F1 raises a covered
+  panel and hides a focused one. F2 restores and focuses the editor.
+- **AI show choices** (`Settings::ai_choices`) are separate from the live
+  rotation and Auto FX skip list. Filter before prompting and expanding the
+  plan, then enforce again after local passes. Auto FX draws from the live
+  pool at playback time, so turn it off in generated shows while any named
+  transform is excluded. Preserve FX Off to clear latched effects.
+- **Timeline selection** (`src/editor/selection.rs`) follows cue indices
+  through a stable time sort, even when the copies are identical. Group
+  moves snap one beat delta for all lanes. Keep the cue history separate
+  from song and phrase changes. The clipboard accepts a single cue or an
+  array of cues under the same `trippin-cue\n` prefix.
 - **Timeline editor:** cue blocks draw clamped to the next same-track cue's
   start (`vis_end` in `editor.rs`) — AI scene cues all run to the song end
   and would otherwise stack. egui-winit turns Ctrl+X/C/V into
@@ -240,6 +263,16 @@ overlays.
   cues from it by the offset. The owner asked
   for this after detection kept missing Silence's dropped bar ("if we
   cant do this in code with detection rules…").
+- **AI dynamics** ([Paradise review](docs/design/paradise-show-review.md)).
+  The first two bars of a drop are a landing. Their density relative to
+  the preceding quiet bars can trigger false drum fills. Keep novelty
+  evidence for analysis, then filter playback fills. Respect explicit
+  phrase marks, including a lone zero. A fresh analysis needs an empty
+  grid. `scene_motion.json` rates visible change separately from energy.
+  Regenerate with `tools/scene_motion.py` using available footage. Drive
+  can ease down to 0.65x as well as accelerate. To test a saved timeline
+  offline use `--ai-build <timeline.json>` with `TRIPPIN_AI_REPLAY`
+  set to a saved plan and `TRIPPIN_AI_OUT` set to a scratch folder.
 - **If your change is a durable rule or gotcha, add it here** in the same
   commit, so the next agent doesn't relearn it.
 
@@ -612,6 +645,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   so `scene_meta` lifts them to 0.6. `g[10]` (reset by `Lit::tick`): x is
   how cloudy the beams' smoke is (moving heads want an even haze), y the
   brightness of the studio a MIRROR tile reflects.
+- **Water Ballet** uses the GPU simulator. Beat time schedules the valves.
+  Keep the sampled launch velocity and age in seconds for each drop so
+  later beats leave airborne water on its trajectory. The second half of
+  the draw reflects the first. Moving holes through a continuous parabola
+  looked like broken lines to the owner.
+- **Aurora** needs to stay visible over long drumless breaks. Its sky
+  responds to eased mids and spectrum bands. Keep the camera over the
+  lake. An unbounded forward offset from `u.time` eventually travelled
+  past the curtains in a live set, which short snaps missed.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle
@@ -769,6 +811,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   feed after Reactivity, the onset, eased kick and values bound for the GPU.
   `TRIPPIN_LASERS_DEBUG=1` reports the formation, peak kick, onset count,
   spread range and outer beam's angular step on hits once per second.
+- **Checking musical response** with `--snap-react`: compare the same audio
+  passage and resolution. The beat ratio rewards any grid pulse. Old
+  Helix stretched the frame on every beat and scored 4.23x on Paradise
+  while its motion barely followed the kicks (r=0.21). Check the kick and
+  loudness correlations too, then inspect the frames around actual hits.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light
@@ -1308,6 +1355,26 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   and endpoint are user-editable), and the fallback only to
   api.anthropic.com. When bumping a default model, add the old id to the
   retired-id reset in `Settings::load`.
+  - For OpenAI, omit `temperature` in `ai.rs::chat_body`. Some models
+    only accept the default and return HTTP 400 for 0.6. Keep JSON mode
+    for OpenAI and reserve the 0.6 override for the Compatible provider.
+  - Keep fixed scene lists and sample shows out of `system_prompt` to
+    avoid steering every song towards the same choices. Owner examples
+    still come from `teach`. In `user_prompt`, `bar_energy` runs from 0 to
+    100 and `beat_drums` uses one character per beat, scaled across the
+    whole clip. These guide intensity only. Cached analysis can lack
+    beat data, so retain the per-bar drums map.
+  - **Phrasing comes first.** `ClipAnalysis::cut_offsets` supplies and
+    enforces the allowed scene changes within a block. Hold quiet
+    phrases, answer at two bars in grooves and peaks, count back from
+    the drop in a build. Keep detected fills, stutters and sung words
+    on their own timing. A delayed cut after text or a pacing cut after
+    a stutter must return to the phrase grid. Honour editor phrase
+    marks even when a steady section has no detected boundary.
+  - A falling groove holds the phrase. A clear rise in energy or drum
+    activity can earn a Drive ramp on a groove or peak without adding a
+    cut. Respect existing ramps, text and flights. Apply Drive in both
+    editor playback and follow-live.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.
@@ -1361,7 +1428,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     `scene_meta` lifts laser/festival rigs to ≥0.6 and flags tunnel/flight
     scenes, which never get strobe/flash fills (they stutter instead).
   - Plan dialect extras: `cuts` (in-block scene changes), `fill`
-    (strobe/stutter/flash on fill bars), text `fx`/`size`/`at`/`seq`.
+    (none/strobe/stutter/flash on fill bars), text `fx`/`size`/`at`/`seq`.
+  - Short bass and drum rolls (`roll_fills`) are performance cues. Detect
+    them after the phrase grid is fixed. Compare runs of three eighths
+    with nearby bars and exclude sustained drop arrivals. `add_fills`
+    defaults to half-beat chops on rolls and phrase-ending fills, after
+    pacing and lyrics. Temporarily latch Cut for the flips, since a
+    dissolve can last longer than the entire fill. Preserve the landing's
+    scene and transition. Explicit `"fill":"none"` still holds.
   - **Strobe** is `CueKind::Strobe`, not blackout: blackout eases `master`
     at ~3/s so sub-beat pulses never got dark. The strobe gate in the render
     loop is hard (no easing) and opens only while the live analyser's
@@ -1497,6 +1571,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
   `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
   thumbnails and the title texture.
+- **Long lyric cards** must wrap before SDF rasterisation. The Reflex's
+  Pulse and Glitch lines exceeded the 4096-pixel mask limit and silently
+  vanished. `text::overlay_lines` wraps the display copy. Keep the saved
+  words and cue timing intact. Fit Pulse and Punch at maximum expansion
+  and limit glitch displacement in mask pixels for legibility.
 - **AI text lands where it's sung, a whole line at a time:** any plan
   text whose words are a run of the lyrics snaps onto it (`sung_hits`: in
   its block, else within 16 bars), whatever `seq` says; the model put "RED

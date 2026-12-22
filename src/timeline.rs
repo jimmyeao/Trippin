@@ -152,7 +152,7 @@ impl Clip {
 /// A visual action pinned to a beat inside one clip. `beat` counts from 0 at
 /// the clip's `first_beat`, so integer beats are the grid and quarters are
 /// `x.25`/`x.5`/`x.75`. The cue moves with its clip if the clip is dragged.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Cue {
     /// Index into `Timeline::clips`.
     #[serde(default)]
@@ -215,7 +215,7 @@ pub enum CueKind {
     /// the block's span.
     Accent(String),
     /// Scene speed for the block's span: from 1x at its start to `x` at its
-    /// end (a build), back to 1x after it.
+    /// end (a build or deceleration), back to 1x after it.
     Drive(f32),
     /// Show a text overlay (lane 0/1 chooses which of the two text tracks).
     Text(crate::text::TextSpec),
@@ -695,6 +695,17 @@ impl Timeline {
         }
         edges.sort_by(|a, b| a.0.total_cmp(&b.0));
         edges.into_iter().map(|(_, k)| k).collect()
+    }
+
+    /// A live DJ seek or a stalled renderer may cross many cue edges.
+    /// Reconstruct the state once instead of leaving missed end events
+    /// latched or playing a burst of stale cues.
+    pub fn playback_update(&self, after_s: f64, t: f64) -> (Option<PlayheadState>, Vec<CueKind>) {
+        if (t - after_s).abs() > 4.0 {
+            (Some(self.state_at(t)), Vec::new())
+        } else {
+            (None, self.edges_between_s(after_s, t))
+        }
     }
 
     /// What "played straight through to `t`" would leave switched on —
@@ -1410,6 +1421,29 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_clock_jump_releases_missed_lyric_and_blackout_ends() {
+        let mut tl = Timeline::default();
+        tl.clips.push(Clip { first_beat: 0.0, ..clip(0.0) });
+        let spec = crate::text::TextSpec { text: "HELLO".into(), ..Default::default() };
+        let cue = |beat, kind| Cue { clip: 0, beat, beats: 4., kind };
+        tl.cues = vec![
+            cue(2., CueKind::Text(spec)),
+            cue(2., CueKind::Blackout(true)),
+            cue(8., CueKind::Scene("aurora".into())),
+        ];
+        let (seek, edges) = tl.playback_update(0., 1.5);
+        assert!(seek.is_none());
+        assert_eq!(edges.len(), 2);
+        let (seek, edges) = tl.playback_update(1.5, 7.);
+        let state = seek.unwrap();
+        assert!(edges.is_empty());
+        assert_eq!(state.scene.as_deref(), Some("aurora"));
+        assert!(!state.blackout && state.text.iter().all(Option::is_none));
+        let (seek, _) = tl.playback_update(7., 1.5);
+        assert!(seek.unwrap().blackout);
+    }
 
     #[test]
     fn a_phrase_shift_moves_everything_after_it() {

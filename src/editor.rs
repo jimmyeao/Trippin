@@ -20,6 +20,10 @@ use crate::render::Gpu;
 use crate::timeline::{Cue, CueKind, PlayMode, SongCtl, Timeline, TimelineState};
 use crate::ui_theme as t;
 
+mod choices;
+mod selection;
+use selection::{History, Selection};
+
 pub struct Editor {
     /// Clone of `win.window` for event matching.
     pub window: Arc<Window>,
@@ -28,8 +32,8 @@ pub struct Editor {
     px_per_s: f64,
     /// Left edge of the strip, in timeline seconds.
     scroll_s: f64,
-    /// Selected cue index into `doc.cues`.
-    sel_cue: Option<usize>,
+    sel_cue: Selection,
+    history: History,
     /// Selected clip index into `doc.clips`.
     sel_clip: Option<usize>,
     /// Cue being dragged/trimmed: (index, mode, grab offset).
@@ -42,8 +46,8 @@ pub struct Editor {
     phrase_drag: Option<(usize, f64)>,
     /// Pan by grabbing empty lane space: (grab x in px, scroll at grab).
     pan: Option<(f32, f64)>,
-    /// Copied cue block, pasted at the playhead with Ctrl+V.
-    clipboard: Option<Cue>,
+    /// Copied cues in global time order, pasted together at the playhead.
+    clipboard: Vec<Cue>,
     /// Ctrl+X/C/V queued from the winit side ('x'/'c'/'v') — merged into the
     /// same flags as egui's Cut/Copy/Paste events next frame.
     pending_edit: Option<char>,
@@ -72,6 +76,7 @@ pub struct Editor {
     text_draft: crate::text::TextSpec,
     /// AI show-builder dialog open.
     ai_open: bool,
+    ai_picker: choices::Picker,
     /// Clear existing cues before applying the generated show.
     ai_replace: bool,
     /// Shared state with the AI worker thread (analysis + API call).
@@ -121,7 +126,6 @@ impl Editor {
             "Trippin — timeline editor",
             winit::dpi::LogicalSize::new(1180, 640),
             anchor,
-            false,
         )?;
         let window = win.window.clone();
         Ok(Self {
@@ -129,14 +133,15 @@ impl Editor {
             win,
             px_per_s: 60.0,
             scroll_s: 0.0,
-            sel_cue: None,
+            sel_cue: Selection::default(),
+            history: History::default(),
             sel_clip: None,
             cue_drag: None,
             clip_drag: None,
             lyric_drag: None,
             phrase_drag: None,
             pan: None,
-            clipboard: None,
+            clipboard: Vec::new(),
             pending_edit: None,
             menu_at: None,
             hover_cue: None,
@@ -152,6 +157,7 @@ impl Editor {
                 ..Default::default()
             },
             ai_open: false,
+            ai_picker: choices::Picker::default(),
             ai_replace: true,
             lib_tab: LibTab::Scenes,
             lib_filter: String::new(),
@@ -165,6 +171,10 @@ impl Editor {
 
     pub fn on_event(&mut self, event: &WindowEvent) -> bool {
         self.win.on_event(event)
+    }
+
+    pub fn has_selection(&self) -> bool {
+        !self.sel_cue.indices.is_empty() || self.sel_clip.is_some()
     }
 
     pub fn wants_keyboard(&self) -> bool {
@@ -198,9 +208,10 @@ impl Editor {
         let mut cmd = Vec::new();
         // Read before the timeline lock is taken (lock order: AGENTS.md);
         // a change goes back as a command.
-        let (accent_shows, lyrics_online, camera_enabled) = {
+        let (accent_shows, lyrics_online, camera_enabled, mut ai_conf) = {
             let s = settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.accent_shows, s.lyrics_online, !s.camera.trim().is_empty())
+            (s.accent_shows, s.lyrics_online, !s.camera.trim().is_empty(),
+                self.ai_open.then(|| crate::ai::AiConf::from_settings(&s)))
         };
 
         // Scene thumbnails rendered on the render thread land in the shared
@@ -269,6 +280,14 @@ impl Editor {
             &mut self.cue_drag,
             &mut self.clip_drag,
         );
+        let history = &mut self.history;
+        if doc_opt.as_ref().is_none_or(|d| history.sync(d)) {
+            sel_cue.clear();
+            *sel_clip = None;
+            *cue_drag = None;
+            self.hover_cue = None;
+            if doc_opt.is_none() { *history = History::default(); }
+        }
         let (pan, clipboard) = (&mut self.pan, &mut self.clipboard);
         let lyric_drag = &mut self.lyric_drag;
         let phrase_drag = &mut self.phrase_drag;
@@ -281,6 +300,7 @@ impl Editor {
         let (lib_tab, lib_filter) = (&mut self.lib_tab, &mut self.lib_filter);
         let text_draft = &mut self.text_draft;
         let (ai_open, ai_replace, ai_job) = (&mut self.ai_open, &mut self.ai_replace, &self.ai_job);
+        let ai_picker = &mut self.ai_picker;
         let file_pick = &self.file_pick;
 
         let frame = self.win.frame(|ui| {
@@ -474,7 +494,9 @@ impl Editor {
                                     beats: 4.0,
                                     kind: CueKind::NextScene,
                                 });
-                                doc.sort_cues();
+                                sel_cue.single(doc.cues.len() - 1);
+                                *sel_clip = None;
+                                sel_cue.sort(doc);
                                 *dirty = true;
                             }
                         }
@@ -522,6 +544,7 @@ impl Editor {
                                         .clicked()
                                     {
                                         *ai_open = !*ai_open;
+                                        if *ai_open { crate::video::rescan(); }
                                     }
                                     if ui
                                         .checkbox(&mut doc.dancers, "Dancers")
@@ -609,6 +632,8 @@ impl Editor {
                                     c.phrases = marks;
                                 }
                             }
+                            sel_cue.clear();
+                            *cue_drag = None;
                             if *ai_replace {
                                 doc.cues.clear();
                             }
@@ -616,6 +641,7 @@ impl Editor {
                             doc.cues.sort_by(|a, b| {
                                 a.clip.cmp(&b.clip).then_with(|| a.beat.total_cmp(&b.beat))
                             });
+                            history.reset(doc);
                             *dirty = true;
                         }
                         *message = format!("AI: {note}");
@@ -626,19 +652,18 @@ impl Editor {
                     Err(e) => *message = format!("AI failed: {e}"),
                 }
             }
-            if *ai_open {
+            if *ai_open && let Some(conf) = ai_conf.as_mut() {
                 let mut open = true;
                 egui::Window::new("AI show builder")
                     .open(&mut open)
                     .collapsible(false)
-                    .default_width(430.0)
+                    .default_width(480.0)
+                    .default_height(545.0)
+                    .default_pos(egui::pos2(20.0, 20.0))
+                    .vscroll(true)
                     .show(ui, |ui| {
                         // Provider, model and key live on the control
                         // panel's Settings page — summarise them here.
-                        let conf = {
-                            let s = settings.lock().unwrap_or_else(|e| e.into_inner());
-                            crate::ai::AiConf::from_settings(&s)
-                        };
                         let model = if conf.model.is_empty() {
                             "default model".to_string()
                         } else {
@@ -649,8 +674,15 @@ impl Editor {
                         if conf.key.is_empty() && conf.provider != crate::ai::AiProvider::Compatible {
                             ui.colored_label(t::WARN, "No API key set.");
                         }
-                        ui.checkbox(ai_replace, "replace existing cues");
+                        ui.add_space(2.0);
                         let busy = ai_job.lock().unwrap_or_else(|e| e.into_inner()).busy;
+                        let original = conf.choices.clone();
+                        let can_build = ui.add_enabled_ui(!busy, |ui| {
+                            ai_picker.show(ui, &mut conf.choices, conf.camera, scenes, scene_titles)
+                        }).inner;
+                        if original != conf.choices {
+                            cmd.push(UiCommand::AiChoices(conf.choices.clone()));
+                        }
                         // Lyrics still being placed by ear: the show would be built on
                         // the old timings (or wait inside the build with no word why).
                         let ear = doc_opt.as_ref().is_some_and(|d| d.clips.iter().any(|c| crate::whisper::listening(&c.song)));
@@ -661,8 +693,8 @@ impl Editor {
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
-                                    !busy && !ear && doc_opt.is_some(),
-                                    egui::Button::new("Build cues"),
+                                    !busy && !ear && can_build && doc_opt.is_some(),
+                                    egui::Button::new("Build cues").fill(t::ACCENT_SEL),
                                 )
                                 .on_hover_text(
                                     "analyse the tracks locally, then the model\n\
@@ -695,9 +727,12 @@ impl Editor {
                                     j.result = Some(r);
                                 });
                             }
+                            ui.add_enabled(!busy, egui::Checkbox::new(ai_replace, "Replace existing cues"));
                             if busy {
                                 ui.spinner();
                             }
+                        });
+                        {
                             let st = ai_job
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
@@ -706,7 +741,7 @@ impl Editor {
                             if !st.is_empty() {
                                 ui.small(&st);
                             }
-                        });
+                        }
                         // Teach by example (teach.rs): a show made by hand
                         // goes into every later build's prompt.
                         ui.separator();
@@ -758,12 +793,13 @@ impl Editor {
                 *ai_open = open;
             }
 
-            // --- Edit keys: copy/paste/delete the selected block ----------
+            // --- Edit keys for the active selection ----------------------
             // Space transport is handled on the winit side (main.rs). egui-
             // winit turns Ctrl+X/C/V into Copy/Cut/Paste events — they never
             // arrive as `Event::Key` — so read the event list. A focused
             // text field keeps these events for itself.
-            if !ui.ctx().text_edit_focused() {
+            let queued = pending_edit.take();
+            if !ui.ctx().text_edit_focused() && !*ai_open && cue_drag.is_none() && sel_cue.marquee.is_none() {
                 let (mut copy, mut cut, mut pasted, del) = ui.ctx().input(|i| {
                     let mut copy = false;
                     let mut cut = false;
@@ -784,63 +820,53 @@ impl Editor {
                             || i.key_pressed(egui::Key::Backspace),
                     )
                 });
-                match pending_edit.take() {
+                match queued {
                     Some('c') => copy = true,
                     Some('x') => cut = true,
                     Some('v') => pasted = true,
                     _ => {}
                 }
                 if let Some(doc) = doc_opt.as_mut() {
+                    let mods = ui.input(|i| i.modifiers);
+                    let key = |k| ui.input(|i| i.key_pressed(k));
+                    if key(egui::Key::Escape) {
+                        sel_cue.clear();
+                        *sel_clip = None;
+                    }
+                    if mods.command && key(egui::Key::A) {
+                        sel_cue.clear();
+                        sel_cue.indices.extend(0..doc.cues.len());
+                        *sel_clip = None;
+                    }
+                    if mods.command && (key(egui::Key::Z) || key(egui::Key::Y))
+                        && history.restore(doc, mods.shift || key(egui::Key::Y))
+                    {
+                        sel_cue.clear();
+                        *sel_clip = None;
+                        *dirty = true;
+                    }
                     if copy || cut {
-                        if let Some(cue) = sel_cue.and_then(|i| doc.cues.get(i)) {
-                            *clipboard = Some(cue.clone());
-                            // The OS clipboard gets the cue as JSON — a Paste
-                            // event only fires while it holds text, and
-                            // another Trippin instance can read it too.
-                            if let Ok(json) = serde_json::to_string(cue) {
-                                ui.ctx().copy_text(format!("trippin-cue\n{json}"));
-                            }
-                        }
-                        if cut && let Some(i) = sel_cue.take() && i < doc.cues.len() {
-                            doc.cues.remove(i);
-                            *dirty = true;
-                        }
+                        sel_cue.copy(doc, ui.ctx(), clipboard);
                     }
                     if pasted {
-                        // Prefer the OS clipboard text (another Trippin's
-                        // copy), else the last cue copied in this window.
-                        let cue = ui
-                            .ctx()
-                            .input(|i| {
-                                i.events.iter().find_map(|e| {
-                                    if let egui::Event::Paste(t) = e {
-                                        t.strip_prefix("trippin-cue\n").and_then(|j| {
-                                            serde_json::from_str::<Cue>(j).ok()
-                                        })
-                                    } else {
-                                        None
-                                    }
-                                })
-                            })
-                            .or_else(|| clipboard.clone());
-                        // Paste lands on the clip under the playhead, at the
-                        // playhead — the cue's own track keeps it lane-fixed.
-                        if let Some(cue) = cue {
-                            paste_cue(doc, cue, *cursor_s, *snap, sel_cue, sel_clip, dirty);
-                        }
-                    }
-                    if del {
-                        if let Some(i) = *sel_cue {
-                            if i < doc.cues.len() {
-                                doc.cues.remove(i);
-                                *sel_cue = None;
-                                *dirty = true;
-                            }
-                        } else if let Some(i) = *sel_clip {
-                            doc.remove_clip(i);
+                        let os = ui.input(|i| i.events.iter().find_map(|e| match e {
+                            egui::Event::Paste(t) => selection::read_clipboard(t),
+                            _ => None,
+                        }));
+                        let cues = os.as_deref().unwrap_or(clipboard);
+                        if sel_cue.paste(doc, cues, *cursor_s, *snap) {
                             *sel_clip = None;
                             *dirty = true;
+                        } else if !cues.is_empty() {
+                            *message = "Paste needs room for all selected cues on the song.".into();
                         }
+                    }
+                    if (cut || del) && !sel_cue.indices.is_empty() {
+                        *dirty |= sel_cue.delete(doc);
+                    } else if del && let Some(i) = sel_clip.take() {
+                        doc.remove_clip(i);
+                        history.reset(doc);
+                        *dirty = true;
                     }
                 }
             }
@@ -853,7 +879,7 @@ impl Editor {
                 .show(ui, |ui| {
                     inspector(
                         ui, doc_opt, scenes, scene_titles, camera_enabled, routines, clip_titles, thumbs,
-                        *sel_cue, *sel_clip, *cursor_s, *snap, dirty, &mut cmd,
+                        sel_cue, sel_clip, dirty, &mut cmd, history,
                     );
                 });
 
@@ -997,6 +1023,7 @@ impl Editor {
                                     .collect();
                                 moves.push(("echo build".into(), CueKind::Echo(0.7)));
                                 moves.push(("drive (speed up)".into(), CueKind::Drive(1.5)));
+                                moves.push(("drive (slow down)".into(), CueKind::Drive(0.75)));
                                 for (n, _) in crate::accent::catalogue() {
                                     moves.push((format!("accent: {n}"), CueKind::Accent(n)));
                                 }
@@ -1133,8 +1160,13 @@ impl Editor {
                     lyric_drag,
                     phrase_drag,
                     lyrics_online,
+                    history,
+                    message,
                 );
             });
+            if let Some(doc) = doc_opt.as_ref() {
+                history.record(doc, ui.input(|i| i.pointer.primary_down()));
+            }
         });
         (cmd, frame)
     }
@@ -1404,36 +1436,6 @@ fn add_lyric_cues(doc: &mut Timeline, ci: usize, lines: &[crate::lyrics::Line], 
     doc.sort_cues();
 }
 
-/// Put `cue` on the clip under global time `t` and select it — shared by
-/// Ctrl+V (t = playhead) and the lane context menus (t = click point).
-fn paste_cue(
-    doc: &mut crate::timeline::Timeline,
-    mut cue: Cue,
-    t: f64,
-    snap: bool,
-    sel_cue: &mut Option<usize>,
-    sel_clip: &mut Option<usize>,
-    dirty: &mut bool,
-) {
-    let Some((ci, c)) = doc.clip_at(t) else {
-        return;
-    };
-    let mut beat = c.beat_at(t - c.offset_s);
-    if snap {
-        beat = (beat * 4.0).round() / 4.0;
-    }
-    cue.clip = ci;
-    cue.beat = beat.max(0.0);
-    doc.cues.push(cue.clone());
-    doc.sort_cues();
-    *sel_cue = doc
-        .cues
-        .iter()
-        .position(|c| c.clip == cue.clip && c.beat == cue.beat && c.kind == cue.kind);
-    *sel_clip = None;
-    *dirty = true;
-}
-
 fn canvas(
     ui: &mut egui::Ui,
     doc_opt: &mut Option<Timeline>,
@@ -1444,12 +1446,12 @@ fn canvas(
     snap: bool,
     pps: &mut f64,
     scroll: &mut f64,
-    sel_cue: &mut Option<usize>,
+    sel_cue: &mut Selection,
     sel_clip: &mut Option<usize>,
     cue_drag: &mut Option<(usize, CueDrag, f64)>,
     clip_drag: &mut Option<(usize, f64)>,
     pan: &mut Option<(f32, f64)>,
-    clipboard: &mut Option<Cue>,
+    clipboard: &mut Vec<Cue>,
     menu_at: &mut Option<egui::Pos2>,
     hover_cue: &mut Option<usize>,
     zoom_fit: &mut bool,
@@ -1462,6 +1464,8 @@ fn canvas(
     lyric_drag: &mut Option<(usize, f32, f64, bool)>,
     phrase_drag: &mut Option<(usize, f64)>,
     lyrics_online: bool,
+    history: &mut History,
+    message: &mut String,
 ) {
     use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, pos2, vec2};
 
@@ -1938,7 +1942,7 @@ fn canvas(
             Some(i) => {
                 if resp.clicked() {
                     *sel_clip = Some(i);
-                    *sel_cue = None;
+                    sel_cue.clear();
                     clicked_thing = true;
                 }
             }
@@ -2033,6 +2037,7 @@ fn canvas(
                 && let Some(ln) = line()
             {
                 let words = ui.ctx().input(|i| i.modifiers.shift);
+                sel_cue.clear();
                 add_lyric_cues(doc, i, std::slice::from_ref(&ln), words, text_lane_at(p.y, cue_lane.top()));
                 *dirty = true;
             }
@@ -2095,7 +2100,9 @@ fn canvas(
                     beats: 4.0,
                     kind,
                 });
-                doc.sort_cues();
+                sel_cue.single(doc.cues.len() - 1);
+                *sel_clip = None;
+                sel_cue.sort(doc);
                 *dirty = true;
             }
         }
@@ -2152,6 +2159,7 @@ fn canvas(
 
     // --- Cue blocks (Resolve-style: label + thumbnails + trim handles) ---------
     let mut want: Vec<String> = Vec::new();
+    let mut blocks = Vec::new();
     for (i, cue) in doc.cues.iter().enumerate() {
         let gt = cue_gt(cue);
         let ge = vis_end[i];
@@ -2162,16 +2170,17 @@ fn canvas(
         let x1 = (x_at(ge) - x_at(gt)).max(8.0) + x_at(gt);
         let y = cue_lane.top() + cue.kind.track() as f32 * TRACK_H;
         let r = Rect::from_min_max(pos2(x0, y + 1.5), pos2(x1.max(x0 + 4.0), y + TRACK_H - 1.5));
-        if r.right() < lane_x || r.left() > rect.right() {
+        if x1 < lane_x || r.left() > rect.right() {
             continue;
         }
         let col = cue_color(&cue.kind);
-        let sel = *sel_cue == Some(i);
-        painter.rect_filled(r, 3.0, col.gamma_multiply(0.28));
+        blocks.push((i, r));
+        let sel = sel_cue.indices.contains(&i);
+        painter.rect_filled(r, 3.0, col.gamma_multiply(if sel { 0.56 } else { 0.28 }));
         painter.rect_stroke(
             r,
             3.0,
-            Stroke::new(if sel { 1.6 } else { 1.0 }, col),
+            if sel { Stroke::new(2.0, Color32::WHITE) } else { Stroke::new(1.0, col) },
             egui::StrokeKind::Inside,
         );
 
@@ -2282,6 +2291,7 @@ fn canvas(
         if !cue_lane.contains(p) {
             return None;
         }
+        if cues.len() != vis_end.len() { return None; }
         let mut best: Option<(usize, CueDrag, f64, f32)> = None;
         for (i, c) in cues.iter().enumerate() {
             let gt = cue_gt(c);
@@ -2291,6 +2301,7 @@ fn canvas(
             }
             let x0 = x_at(gt).max(lane_x);
             let x1 = (x_at(ge) - x_at(gt)).max(8.0) + x_at(gt);
+            if x1 < lane_x || x0 > rect.right() { continue; }
             let y = cue_lane.top() + c.kind.track() as f32 * TRACK_H;
             let row = Rect::from_min_max(
                 pos2(x0 - EDGE_OUT, y),
@@ -2315,7 +2326,10 @@ fn canvas(
         }
         best.map(|(i, m, g, _)| (i, m, g))
     };
-    if let Some(p) = cue_resp.interact_pointer_pos() {
+    let mods = ui.input(|i| i.modifiers);
+    if let Some(p) = cue_resp.interact_pointer_pos()
+        && cue_drag.is_none() && sel_cue.marquee.is_none()
+    {
         if let Some((i, mode, _grab)) = cue_at(&doc.cues, p) {
             if *hover_cue != Some(i) {
                 *hover_cue = Some(i);
@@ -2327,12 +2341,13 @@ fn canvas(
             }
             // Show the affordance before the press: grab in the middle,
             // resize on the trim edges.
-            ui.ctx().set_cursor_icon(match mode {
+            let group = sel_cue.indices.len() > 1 && sel_cue.indices.contains(&i);
+            ui.ctx().set_cursor_icon(match if group { CueDrag::Move } else { mode } {
                 CueDrag::Move => egui::CursorIcon::Grab,
                 _ => egui::CursorIcon::ResizeHorizontal,
             });
             if cue_resp.clicked() {
-                *sel_cue = Some(i);
+                sel_cue.click(doc, i, mods.command, mods.shift);
                 *sel_clip = None;
                 clicked_thing = true;
             }
@@ -2345,13 +2360,39 @@ fn canvas(
     // Classify drags by where the button went DOWN, not where the pointer
     // is when the drag registers — a fast flick off an edge can already be
     // outside the row by then, which used to start no drag at all.
-    if cue_resp.drag_started_by(egui::PointerButton::Primary) {
-        if let Some(p) = ui.ctx().input(|i| i.pointer.press_origin()) {
-            match cue_at(&doc.cues, p) {
-                Some((i, mode, grab)) => *cue_drag = Some((i, mode, grab)),
-                // Empty lane space: the drag pans the view instead.
-                None => *pan = Some((p.x, *scroll)),
+    if cue_resp.drag_started_by(egui::PointerButton::Primary)
+        && let Some(p) = ui.input(|i| i.pointer.press_origin())
+    {
+        *sel_clip = None;
+        if mods.shift {
+            let base = if mods.command { sel_cue.indices.clone() } else { Default::default() };
+            sel_cue.clear();
+            sel_cue.marquee = Some((p, base));
+        } else if let Some((i, mode, grab)) = cue_at(&doc.cues, p) {
+            if !sel_cue.indices.contains(&i) {
+                sel_cue.click(doc, i, mods.command, false);
             }
+            if sel_cue.indices.len() > 1 {
+                sel_cue.begin_move(doc);
+                *cue_drag = Some((i, CueDrag::Move, t_at(p.x) - cue_gt(&doc.cues[i])));
+            } else {
+                *cue_drag = Some((i, mode, grab));
+            }
+        } else {
+            *pan = Some((p.x, *scroll));
+        }
+    }
+    if let Some((origin, base)) = &sel_cue.marquee {
+        if let Some(p) = pointer() {
+            let area = Rect::from_two_pos(*origin, p).intersect(cue_lane);
+            sel_cue.indices.clone_from(base);
+            sel_cue.indices.extend(blocks.iter().filter(|(_, r)| area.intersects(*r)).map(|(i, _)| *i));
+            painter.rect_filled(area, 2.0, t::ACCENT.gamma_multiply(0.2));
+            painter.rect_stroke(area, 2.0, Stroke::new(1.0, t::ACCENT), egui::StrokeKind::Inside);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            sel_cue.marquee = None;
         }
     }
     // Keep the resize cursor while a trim is in flight.
@@ -2364,6 +2405,17 @@ fn canvas(
         if ui.ctx().input(|i| i.pointer.any_down()) {
             if let Some(p) = pointer() {
                 match mode {
+                    CueDrag::Move if !sel_cue.origins.is_empty() => {
+                        let cue = &doc.cues[i];
+                        if let Some(c) = doc.clips.get(cue.clip)
+                            && let Some(&(_, start)) = sel_cue.origins.iter().find(|&&(j, _)| j == i)
+                        {
+                            let mut delta = c.beat_at(t_at(p.x) - grab - c.offset_s) - start;
+                            if snap { delta = (delta * 4.0).round() / 4.0; }
+                            *dirty |= sel_cue.shift(doc, delta, snap);
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        }
+                    }
                     CueDrag::Move => {
                         let t = (t_at(p.x) - grab).max(0.0);
                         if let Some((ci, c)) = doc.clip_at(t) {
@@ -2418,7 +2470,7 @@ fn canvas(
             }
         } else {
             *cue_drag = None;
-            doc.sort_cues();
+            sel_cue.sort(doc);
         }
     }
     // --- Right-click menus -----------------------------------------------------
@@ -2428,29 +2480,28 @@ fn canvas(
     // pointer is over menu buttons.
     if cue_resp.secondary_clicked() || resp.secondary_clicked() {
         *menu_at = pointer();
+        if let Some((i, _, _)) = menu_at.and_then(|p| cue_at(&doc.cues, p)) {
+            if !sel_cue.indices.contains(&i) { sel_cue.single(i); }
+            *sel_clip = None;
+        }
     }
     cue_resp.context_menu(|ui| {
         let p = (*menu_at).unwrap_or_else(|| cue_lane.center());
         let hit = cue_at(&doc.cues, p);
         if let Some((i, _, _)) = hit {
+            if sel_cue.indices.len() > 1 {
+                ui.strong(format!("{} cues selected", sel_cue.indices.len()));
+            }
             if ui.button("copy").clicked() {
-                *sel_cue = Some(i);
-                *clipboard = doc.cues.get(i).cloned();
-                if let Some(c) = clipboard.as_ref()
-                    && let Ok(j) = serde_json::to_string(c)
-                {
-                    ui.ctx().copy_text(format!("trippin-cue\n{j}"));
-                }
+                sel_cue.copy(doc, ui.ctx(), clipboard);
                 ui.close();
             }
             if ui.button("cut").clicked() {
-                *clipboard = doc.cues.get(i).cloned();
-                doc.cues.remove(i);
-                *sel_cue = None;
-                *dirty = true;
+                sel_cue.copy(doc, ui.ctx(), clipboard);
+                *dirty |= sel_cue.delete(doc);
                 ui.close();
             }
-            if ui.button("split").clicked() {
+            if sel_cue.indices.len() == 1 && ui.button("split").clicked() {
                 // Cut the block into two at the click point's beat.
                 if let Some(c) = doc.cues.get(i).and_then(|q| doc.clips.get(q.clip)) {
                     let mut b = c.beat_at(t_at(p.x) - c.offset_s);
@@ -2464,26 +2515,24 @@ fn canvas(
                         tail.beats = s1 - b;
                         doc.cues[i].beats = b - s0;
                         doc.cues.push(tail);
-                        doc.sort_cues();
+                        sel_cue.sort(doc);
                         *dirty = true;
                     }
                 }
                 ui.close();
             }
             if ui.button("delete").clicked() {
-                doc.cues.remove(i);
-                *sel_cue = None;
+                *dirty |= sel_cue.delete(doc);
+                ui.close();
+            }
+        } else if ui.add_enabled(!clipboard.is_empty(), egui::Button::new("paste")).clicked() {
+            if sel_cue.paste(doc, clipboard, t_at(p.x), snap) {
+                *sel_clip = None;
                 *dirty = true;
-                ui.close();
+            } else {
+                *message = "Paste needs room for all selected cues on the song.".into();
             }
-        }
-        if let Some(cue) = clipboard.as_ref().filter(|_| hit.is_none()).cloned() {
-            if ui.button("paste").clicked() {
-                paste_cue(doc, cue, t_at(p.x), snap, sel_cue, sel_clip, dirty);
-                ui.close();
-            }
-        } else if hit.is_none() {
-            ui.add_enabled(false, egui::Button::new("paste"));
+            ui.close();
         }
     });
     resp.context_menu(|ui| {
@@ -2522,11 +2571,13 @@ remove them from the file first (below)"
                 let short: String = ln.text.chars().take(28).collect();
                 let short = if short.len() < ln.text.len() { format!("{short}…") } else { short };
                 if ui.button(format!("show \"{short}\" on screen")).clicked() {
+                    sel_cue.clear();
                     add_lyric_cues(doc, i, std::slice::from_ref(ln), false, 1);
                     *dirty = true;
                     ui.close();
                 }
                 if ui.button("show it word by word").clicked() {
+                    sel_cue.clear();
                     add_lyric_cues(doc, i, std::slice::from_ref(ln), true, 1);
                     *dirty = true;
                     ui.close();
@@ -2537,6 +2588,7 @@ remove them from the file first (below)"
                 .on_hover_text("a text card per sung line on the second text lane;\nlines that already have text there are left alone")
                 .clicked()
             {
+                sel_cue.clear();
                 add_lyric_cues(doc, i, &l.lines, false, 1);
                 *dirty = true;
                 ui.close();
@@ -2603,22 +2655,30 @@ so they're looked up and placed again")
 the AI builder keeps this phrasing when it rebuilds the show";
                 if ui.button(format!("phrase at bar {bar}: start it a bar earlier")).on_hover_text(hint).clicked() {
                     doc.shift_phrase(i, line, -4.0);
+                    sel_cue.clear();
+                    history.reset(doc);
                     *dirty = true;
                     ui.close();
                 }
                 if ui.button(format!("phrase at bar {bar}: start it a bar later")).on_hover_text(hint).clicked() {
                     doc.shift_phrase(i, line, 4.0);
+                    sel_cue.clear();
+                    history.reset(doc);
                     *dirty = true;
                     ui.close();
                 }
                 let hint_b = "an edit that drops or adds a beat: moves this phrase's start and everything after it by a beat";
                 if ui.button(format!("phrase at bar {bar}: start it a beat earlier")).on_hover_text(hint_b).clicked() {
                     doc.shift_phrase(i, line, -1.0);
+                    sel_cue.clear();
+                    history.reset(doc);
                     *dirty = true;
                     ui.close();
                 }
                 if ui.button(format!("phrase at bar {bar}: start it a beat later")).on_hover_text(hint_b).clicked() {
                     doc.shift_phrase(i, line, 1.0);
+                    sel_cue.clear();
+                    history.reset(doc);
                     *dirty = true;
                     ui.close();
                 }
@@ -2630,6 +2690,8 @@ the cues stay where they are")
                         .clicked()
                 {
                     doc.clips[i].phrases.clear();
+                    sel_cue.clear();
+                    history.reset(doc);
                     *dirty = true;
                     ui.close();
                 }
@@ -2641,19 +2703,23 @@ the cues stay where they are")
             && ui.button("remove clip").clicked()
         {
             doc.remove_clip(i);
+            sel_cue.clear();
+            history.reset(doc);
             *sel_clip = None;
             *dirty = true;
             ui.close();
         }
-        if let Some(cue) = clipboard.clone()
-            && ui.button("paste").clicked()
-        {
-            paste_cue(doc, cue, t_at(p.x), snap, sel_cue, sel_clip, dirty);
+        if !clipboard.is_empty() && ui.button("paste").clicked() {
+            if sel_cue.paste(doc, clipboard, t_at(p.x), snap) {
+                *sel_clip = None;
+                *dirty = true;
+            } else {
+                *message = "Paste needs room for all selected cues on the song.".into();
+            }
             ui.close();
         }
     });
 
-    // --- Phrase markers --------------------------------------------------------
     // A phrase line grabbed on the ruler drags along it, snapped to the beat;
     // let go, and that phrase and everything after it (later phrases, bar
     // lines, scenes, effects, text) moves by as much (`shift_phrase`).
@@ -2710,6 +2776,8 @@ the cues stay where they are")
                 && (nb - line).abs() > 0.5
             {
                 doc.shift_phrase(i, line, nb - line);
+                sel_cue.clear();
+                history.reset(doc);
                 *dirty = true;
             }
             *phrase_drag = None;
@@ -2754,7 +2822,7 @@ the cues stay where they are")
             .or_else(pointer)
             .filter(|p| content.contains(*p))
         {
-            *sel_cue = None;
+            sel_cue.clear();
             *sel_clip = None;
             *cursor_s = t_at(p.x);
             cmd.push(UiCommand::Song(SongCtl::Seek(*cursor_s)));
@@ -2861,12 +2929,11 @@ fn inspector(
     routines: &[String],
     clip_titles: &[String],
     thumbs: &HashMap<String, egui::TextureHandle>,
-    sel_cue: Option<usize>,
-    sel_clip: Option<usize>,
-    _cursor_s: f64,
-    _snap: bool,
+    sel_cue: &mut Selection,
+    sel_clip: &mut Option<usize>,
     dirty: &mut bool,
     cmd: &mut Vec<UiCommand>,
+    history: &mut History,
 ) {
     ui.set_width(ui.available_width());
     t::section_label(ui, "inspector");
@@ -2880,7 +2947,37 @@ fn inspector(
     };
     ui.add_space(4.0);
 
-    if let Some(i) = sel_cue {
+    if sel_cue.indices.len() > 1 {
+        t::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let lanes: HashSet<_> = sel_cue.indices.iter().map(|&i| doc.cues[i].kind.track()).collect();
+            ui.strong(format!("{} cues selected", sel_cue.indices.len()));
+            ui.colored_label(t::ACCENT, format!("{} lane{}", lanes.len(), if lanes.len() == 1 { "" } else { "s" }));
+            ui.small("Drag any selected cue to move the group.");
+            ui.add_space(6.0);
+            t::section_label(ui, "move together");
+            for (label, step) in [("¼ beat", 0.25), ("1 beat", 1.0), ("1 bar", 4.0), ("4 bars", 16.0)] {
+                ui.horizontal(|ui| {
+                    let back = ui.button("Earlier").on_hover_text(format!("{label} earlier")).clicked();
+                    ui.add_sized([54.0, 20.0], egui::Label::new(label));
+                    let ahead = ui.button("Later").on_hover_text(format!("{label} later")).clicked();
+                    if back || ahead {
+                        sel_cue.begin_move(doc);
+                        *dirty |= sel_cue.shift(doc, if back { -step } else { step }, true);
+                        sel_cue.sort(doc);
+                    }
+                });
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("clear").clicked() { sel_cue.clear(); }
+                if ui.button(egui::RichText::new("delete group").color(t::DANGER)).clicked() {
+                    *dirty |= sel_cue.delete(doc);
+                }
+            });
+        });
+        ui.small("Right-click for copy or cut. Esc clears the selection.");
+    } else if let Some(&i) = sel_cue.indices.first() {
         t::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let when = doc.cues.get(i).and_then(|c| doc.cue_time(c)).unwrap_or(0.0);
@@ -2993,12 +3090,11 @@ fn inspector(
                     cmd.push(UiCommand::FireCue(cue.kind.clone()));
                 }
                 if del_click {
-                    doc.cues.remove(i);
-                    *dirty = true;
+                    *dirty |= sel_cue.delete(doc);
                 }
             }
         });
-    } else if let Some(i) = sel_clip {
+    } else if let Some(i) = *sel_clip {
         t::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if let Some(c) = doc.clips.get_mut(i) {
@@ -3029,23 +3125,48 @@ fn inspector(
                     .clicked()
                 {
                     doc.remove_clip(i);
+                    *sel_clip = None;
+                    history.reset(doc);
                     *dirty = true;
                 }
             }
         });
     } else {
-        // Empty state: hints only — no card box, muted 11px (review G4).
-        ui.add_space(4.0);
-        for line in [
-            "click a block to edit it",
-            "drag edges to resize · drag body to move",
-            "Ctrl+C / Ctrl+V copies a block · Del removes it",
-            "right-click a block to delete",
-            "drag from the library to add",
-            "space plays · drag empty space pans",
-            "Ctrl+scroll zooms · wheel pans",
+        let ctrl = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        ui.label("Click a cue to edit it, or drag a new one from the library.");
+        ui.add_space(10.0);
+        for (title, rows) in [
+            ("select", [
+                (format!("{ctrl}+click"), "toggle a cue"),
+                ("Shift+click".into(), "select a range"),
+                ("Shift+drag".into(), "select a box"),
+                (format!("{ctrl}+A"), "select all"),
+                ("Esc".into(), "clear selection"),
+            ]),
+            ("edit", [
+                ("Drag".into(), "move selected cues"),
+                ("Drag edge".into(), "trim one cue"),
+                (format!("{ctrl}+X / C / V"), "cut, copy, paste"),
+                (format!("{ctrl}+Z"), "undo cue edit"),
+                (format!("{ctrl}+Shift+Z"), "redo cue edit"),
+            ]),
+            ("navigate", [
+                ("Space".into(), "play or pause"),
+                ("Wheel".into(), "scroll timeline"),
+                (format!("{ctrl}+wheel"), "zoom at pointer"),
+                ("Drag space".into(), "pan timeline"),
+                ("F1".into(), "show controls"),
+            ]),
         ] {
-            ui.label(egui::RichText::new(line).size(11.0).color(t::MUTED));
+            t::section_label(ui, title);
+            egui::Grid::new(("editor_help", title)).min_col_width(78.0).spacing([6.0, 4.0]).show(ui, |ui| {
+                for (shortcut, action) in rows {
+                    ui.label(egui::RichText::new(shortcut).size(12.0).color(t::ACCENT));
+                    ui.label(egui::RichText::new(action).size(12.0).color(t::TEXT));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(10.0);
         }
     }
 }
@@ -3079,9 +3200,7 @@ pub(crate) fn load_clip_thumb(ctx: &egui::Context, name: &str) -> Option<egui::T
 mod tests {
     use super::*;
 
-    #[test]
-    fn lyric_lines_become_text_cues() {
-        use crate::lyrics::{Line, Word};
+    pub(super) fn test_clip() -> crate::timeline::Clip {
         let clip = crate::timeline::Clip {
             song: "x.mp3".into(),
             name: "x".into(),
@@ -3096,8 +3215,14 @@ mod tests {
             beat_times: Vec::new(),
             phrases: Vec::new(),
         };
+        clip
+    }
+
+    #[test]
+    fn lyric_lines_become_text_cues() {
+        use crate::lyrics::{Line, Word};
         let mut doc = Timeline::default();
-        doc.clips.push(clip);
+        doc.clips.push(test_clip());
         let w = |t: f64, s: &str| Word { text: s.into(), t, timed: true };
         let lines = vec![
             Line { t0: 4.0, t1: 6.0, text: "money for nothing".into(), words: vec![w(4.0, "money"), w(4.5, "for"), w(5.0, "nothing")] },

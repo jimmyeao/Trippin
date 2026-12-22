@@ -8,6 +8,8 @@
 //! Ollama…) — keys live in `trippin.json` (gitignored) or the provider's
 //! usual env var.
 
+pub mod choices;
+
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
@@ -116,6 +118,7 @@ pub struct AiConf {
     pub camera: bool,
     /// Dancers in the show (Timeline::dancers); off plans none.
     pub dancers: bool,
+    pub choices: choices::Choices,
 }
 
 impl AiConf {
@@ -153,6 +156,7 @@ impl AiConf {
             lyrics_online: s.lyrics_online,
             camera: !s.camera.trim().is_empty(),
             dancers: true,
+            choices: s.ai_choices.clone(),
         }
     }
 }
@@ -189,6 +193,8 @@ pub struct ClipAnalysis {
     pub vocals: Vec<(usize, usize)>,
     /// Drum-fill bars (onset spikes) — phrase ends, strobe/stutter material.
     pub fills: Vec<usize>,
+    /// Confirmed short drum or bass runs (bar, closing eighths to chop).
+    pub rolls: Vec<(usize, usize)>,
     /// Onset density per beat, 0..1 — where a fill's hits actually are
     /// (rolls start mid-bar and cross the bar line).
     pub beat_onsets: Vec<f32>,
@@ -210,6 +216,67 @@ pub struct ClipAnalysis {
     /// The phrase grid the sections were cut on: the bar each run of 4-bar
     /// phrases starts on (`Clip::phrases`, in bars).
     pub phrase_marks: Vec<usize>,
+}
+
+impl ClipAnalysis {
+    /// Compare the two halves of this phrase. A busy drum return can
+    /// move a level mastered track even when its loudness barely changes.
+    fn phrase_lift(&self, i: usize) -> f32 {
+        let (_, s, e) = self.blocks[i];
+        let mid = s + (e + 1 - s) / 2;
+        if mid == s {
+            return 0.0;
+        }
+        let change = |v: &[f32]| mean(&v[mid..=e]) - mean(&v[s..mid]);
+        change(&self.energy) + change(&self.onsets) * 0.5
+    }
+
+    fn block_delta(&self, i: usize, values: &[f32]) -> i32 {
+        if i == 0 { return 0; }
+        let level = |j: usize| {
+            let (_, s, e) = self.blocks[j];
+            mean(&values[s..=e])
+        };
+        ((level(i) - level(i - 1)) * 100.0).round() as i32
+    }
+
+    /// Give a drumless passage space. On a sustained peak let every
+    /// second full phrase carry one evolving subject, then answer again.
+    fn wide_phrase(&self, i: usize) -> bool {
+        let (kind, s, e) = &self.blocks[i];
+        let drums = mean(&self.onsets[*s..=*e]);
+        match kind.as_str() {
+            "groove" => self.phrase_lift(i) < -0.1
+                || (drums < 0.30 && mean(&self.energy[*s..=*e]) < 0.5),
+            "build" => drums < 0.08,
+            "peak" => {
+                let preceding = self.blocks[..i].iter().rev()
+                    .take_while(|(k, _, _)| k == "peak").count();
+                preceding % 2 == 1 && self.phrase_lift(i) < 0.12
+            }
+            _ => false,
+        }
+    }
+
+    /// Optional scene changes within a phrase, in beats from its downbeat.
+    /// Fills and stutters have their own timing from the recording.
+    fn cut_offsets(&self, i: usize) -> Vec<usize> {
+        let (kind, start, end) = &self.blocks[i];
+        let span = (end + 1 - start) * 4;
+        let into_drop = self.blocks.get(i + 1).is_some_and(|(k, _, _)| k == "drop");
+        if self.wide_phrase(i) {
+            return Vec::new();
+        }
+        match kind.as_str() {
+            "build" if into_drop && span >= 8 => [8, 4, 2, 1]
+                .into_iter()
+                .filter(|&remaining| remaining < span)
+                .map(|remaining| span - remaining)
+                .collect(),
+            "groove" | "drop" | "peak" | "build" if span >= 16 => vec![8],
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// One placed lyric line in beats: from its first word to where the singing
@@ -278,6 +345,16 @@ pub fn analyze_song(
     let anchors = drop_anchors(&rms, &mid_share, &air_share, &low, song.sr as f64 / HOP as f64, &time_of, beats);
     let marks = phrase_bars(phrases);
     let mut a = finish_analysis(clip, &song.name, bpm, beats, energy, onsets, voc, air, mids, &anchors, &marks);
+    // Add performance accents only after fixing the musical grid. A roll
+    // must never create a new phrase or chop the start of a sustained drop.
+    a.rolls = roll_fills(&song.onsets, &low, song.sr as f64 / HOP as f64, &time_of, bars);
+    a.rolls.retain(|&(f, _)| {
+        (((f + 1) * 4) as f64) < beats && a.energy[f] > 0.35
+            && !a.drops.iter().any(|&d| f == d || f == d + 1)
+    });
+    a.fills.extend(a.rolls.iter().map(|&(f, _)| f));
+    a.fills.sort_unstable();
+    a.fills.dedup();
     a.beat_onsets = beat_density(&song.onsets, on_floor, song.sr as f64 / HOP as f64, &time_of, beats);
     a.stutters = stutter_spans(&stutter_curve(song, &time_of, beats));
     a.first_beat = first_beat;
@@ -574,11 +651,66 @@ fn beat_density(env: &[f32], floor: f32, fps: f64, time_of: &dyn Fn(f64) -> f64,
         .collect()
 }
 
+/// Look for a run of eighth-note attacks in the last two beats of a bar.
+/// A sub-bass pickup can disappear in broadband flux, so measure its rise
+/// independently. Use the file's beat map, including tempo changes.
+fn roll_fills(
+    flux: &[f32], low: &[f32], fps: f64, time_of: &dyn Fn(f64) -> f64, bars: usize,
+) -> Vec<(usize, usize)> {
+    let mut drums = Vec::new();
+    let mut bass = Vec::new();
+    let lag = (0.035 * fps).round().max(1.0) as usize;
+    for i in 0..bars * 8 {
+        let beat = i as f64 * 0.5;
+        // Each FFT frame starts before the transient it measures. Keep
+        // neighbouring windows disjoint even at fast tempos.
+        let t = time_of(beat);
+        let window = ((time_of(beat + 0.5) - t) * 0.42).clamp(0.0, 0.072);
+        let centre = t * fps - FFT_SIZE as f64 / (2 * HOP) as f64;
+        let lo = (centre - window * fps).ceil().max(0.0) as usize;
+        let hi = (centre + window * fps).ceil().max(0.0) as usize;
+        drums.push((lo..hi.min(flux.len())).map(|h| flux[h]).fold(0.0, f32::max));
+        bass.push((lo.max(lag)..hi.min(low.len())).map(|h| low[h] - low[h - lag]).fold(0.0, f32::max));
+    }
+    let mut fills = roll_bars(&drums);
+    fills.extend(roll_bars(&bass));
+    fills.sort_unstable_by_key(|&(f, len)| (f, std::cmp::Reverse(len)));
+    fills.dedup_by_key(|r| r.0);
+    fills
+}
+
+/// Three successive strong attacks, unusually busy compared with nearby
+/// bars. The weakest hit sets the score so a lone kick can't carry a roll.
+/// Return the bar and the number of eighths to chop, ending on the one.
+fn roll_bars(hits: &[f32]) -> Vec<(usize, usize)> {
+    let floor = (0.66 * quantile(hits, 0.9)).max(1e-5);
+    let run = |h: &[f32]| h[0].min(h[1]).min(h[2]);
+    let density: Vec<_> = hits.chunks_exact(8)
+        .map(|bar| bar.windows(3).map(run).fold(0.0, f32::max))
+        .collect();
+    let mut out = Vec::new();
+    for (i, bar) in hits.chunks_exact(8).enumerate().skip(3) {
+        let around: Vec<_> = (i - 3..(i + 4).min(density.len()))
+            .filter(|&j| j != i).map(|j| density[j]).collect();
+        let threshold = floor.max(1.30 * quantile(&around, 0.5));
+        if run(&bar[4..]) >= threshold {
+            out.push((i, 4));
+        } else if run(&bar[5..]) >= threshold {
+            out.push((i, 3));
+        }
+    }
+    out
+}
+
 /// The beats a fill's hits actually cover, around fill bar `f`: the dense
 /// run (onset density well above the surrounding bars) that ends in or at
 /// the fill bar, reaching back into the bar before if the roll starts
 /// there. Falls back to the bar's last two beats.
 fn fill_span(a: &ClipAnalysis, f: usize) -> (f64, f64) {
+    if let Some(&(_, eighths)) = a.rolls.iter().find(|r| r.0 == f) {
+        let end = ((f + 1) * 4) as f64;
+        return (end - eighths as f64 * 0.5, end);
+    }
     let fb = f * 4;
     let fallback = ((fb + 2) as f64, (fb + 4) as f64);
     let d = &a.beat_onsets;
@@ -686,6 +818,11 @@ fn finish_analysis(
             drops.push(spans[i].0);
         }
     }
+    // A dense first bar of the chorus is often louder than the four
+    // quiet bars behind it. It is a landing, not a roll leading into it.
+    // Keep the pre-drop bar and collapse adjacent detections to one hit.
+    let fills = playable_fills(&fills, &drops, &onsets);
+
     // Builds: the last bars before each drop (up to 4, back to the previous
     // boundary) when they rise or hold a fill.
     let mut builds = Vec::new();
@@ -714,9 +851,8 @@ fn finish_analysis(
         vocals.push((s, bars - 1));
     }
 
-    // Blocks: 4-bar phrases from each section start (a 2-3 bar remainder
-    // stays its own block, a 1-bar one joins the previous). The first block
-    // of a drop section is the "drop", builds override the bars they cover.
+    // Follow the editor's phrase lines even through a section with no
+    // detectable change. A pickup or an edit can shorten a phrase.
     let mut sections: Vec<(String, usize, usize)> = Vec::new();
     let mut blocks: Vec<(String, usize, usize)> = Vec::new();
     for (i, &(s, e)) in spans.iter().enumerate() {
@@ -724,14 +860,27 @@ fn finish_analysis(
         sections.push((kind.to_string(), s, e));
         let mut b = s;
         while b <= e {
-            let mut be = (b + 3).min(e);
-            if e > be && e - be < 2 {
-                be = e; // a 1-bar remainder joins this block
+            let run = phrase_marks.partition_point(|&m| m <= b);
+            let origin = if run == 0 { 0 } else { phrase_marks[run - 1] };
+            let mut next = b + 4 - (b - origin) % 4;
+            if let Some(&mark) = phrase_marks.get(run) {
+                next = next.min(mark);
             }
-            let k = if kind == "drop" && b > s {
-                if mean(&energy[b..=be]) >= p75 { "peak" } else { "groove" }
-            } else if builds.iter().any(|&(bs, bd)| b >= bs && be <= bd) {
+            // Fold a lone pickup into the opening block when there is no
+            // silent lead-in. An explicit editor mark always wins.
+            if b == 0 && next == 1 && marks.is_empty() && e >= 4 {
+                next = phrase_marks.get(1).copied().unwrap_or(5).min(5);
+            }
+            let mut be = (next - 1).min(e);
+            if e == be + 1 && !phrase_marks.contains(&e) {
+                be = e;
+            }
+            let k = if builds.iter().any(|&(bs, bd)| b >= bs && be <= bd) && (kind != "drop" || b != s) {
                 "build"
+            } else if kind == "drop" && b > s {
+                if mean(&energy[b..=be]) >= p75 { "peak" } else { "groove" }
+            } else if kind == "groove" && mean(&energy[b..=be]) < 0.36 && mean(&onsets[b..=be]) < 0.15 {
+                "breakdown"
             } else {
                 kind
             };
@@ -755,6 +904,7 @@ fn finish_analysis(
         builds,
         vocals,
         fills,
+        rolls: Vec::new(),
         beat_onsets: Vec::new(),
         first_beat: 0.0,
         beat_times: Vec::new(),
@@ -781,6 +931,43 @@ fn find_fills(energy: &[f32], onsets: &[f32]) -> Vec<usize> {
             onsets[b] >= 0.5 && onsets[b] >= 1.3 * med && energy[b] > 0.15
         })
         .collect()
+}
+
+fn playable_fills(candidates: &[usize], drops: &[usize], onsets: &[f32]) -> Vec<usize> {
+    let mut fills = Vec::new();
+    let mut previous = None;
+    for &f in candidates {
+        if drops.iter().any(|&d| f == d || f == d + 1) {
+            continue;
+        }
+        if previous == f.checked_sub(1) && let Some(last) = fills.last_mut() {
+            if onsets[f] >= onsets[*last] { *last = f; }
+        } else {
+            fills.push(f);
+        }
+        previous = Some(f);
+    }
+    fills
+}
+
+fn repeated_half_phrase(bounds: &[usize], phase: usize, energy: &[f32], drums: &[f32]) -> Option<usize> {
+    let mut run = Vec::new();
+    for &b in bounds {
+        if b < 2 || b + 2 > energy.len() { continue; }
+        let step = |v: &[f32]| mean(&v[b..b + 2]) - mean(&v[b - 2..b]);
+        let lift = step(energy);
+        if lift.abs() < 0.18 || step(drums) * lift.signum() < 0.18 { continue; }
+        if b % 4 != (phase + 2) % 4 {
+            run.clear();
+            continue;
+        }
+        if run.last().is_some_and(|&(prev, _)| b - prev > 32) { run.clear(); }
+        run.push((b, lift));
+        if run.len() >= 3 && run.iter().any(|&(_, x)| x * lift < 0.0) {
+            return Some(run[0].0);
+        }
+    }
+    None
 }
 
 /// Section starts (always including bar 0), see `finish_analysis`.
@@ -892,7 +1079,8 @@ fn find_boundaries(
         votes[b % 4] += score[b];
     }
     votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
-    let mut phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    // With no evidence all four votes tie. max_by would choose bar 3.
+    let mut phase = (0..4).fold(start, |best, b| if votes[b] > votes[best] { b } else { best });
     // (bar after which, new phase) for each drop that moves the grid.
     let mut shifts: Vec<(usize, usize)> = Vec::new();
     if marks.is_empty() {
@@ -964,7 +1152,7 @@ fn find_boundaries(
     }
     // The lead-in is a block of its own, so the music's first phrase starts
     // where it does.
-    if (1..4).contains(&start) && out.get(1).is_none_or(|&b| b > start + 1) {
+    if marks.is_empty() && (1..4).contains(&start) && out.get(1).is_none_or(|&b| b > start + 1) {
         out.insert(1, start);
     }
     // Long stretches with no change in sound (a lot of classic house) still
@@ -989,6 +1177,18 @@ fn find_boundaries(
         }
     }
     out.sort_unstable();
+    if !marks.is_empty() {
+        return (out, marks.to_vec());
+    }
+    // A two-bar bridge can shift a whole run of choruses. Require three
+    // independent, sustained changes on that phase, including both a lift
+    // and a release. Never re-anchor on one early vocal or over a manual
+    // grid or an established bass anchor.
+    if shifts.is_empty() && !settled
+        && let Some(b) = repeated_half_phrase(&out, phase, energy, onsets)
+    {
+        shifts.push((b - 1, b % 4));
+    }
     // The grid it phrased on, as the bars each run of phrases starts on.
     let used: Vec<usize> = std::iter::once(phase)
         .chain(shifts.iter().map(|&(from, q)| (from + 1..).find(|b| b % 4 == q).unwrap_or(from + 1)))
@@ -1166,11 +1366,12 @@ pub fn build_show(
     // Omit retired player stubs and scenes without their input or local clip.
     let scenes: Vec<String> = scenes
         .iter()
-        .filter(|s| !s.starts_with("unity_"))
-        .filter(|s| !s.starts_with("camera_") || conf.camera)
-        .filter(|s| crate::video::scene_ready(s))
+        .filter(|s| choices::available(s, conf.camera) && !conf.choices.disabled_scenes.contains(*s))
         .cloned()
         .collect();
+    if !scenes.iter().any(|s| s != "void") {
+        return Err(anyhow!("Enable at least one available scene besides Void in the AI show builder."));
+    }
     let routines: Vec<String> = if conf.dancers { routines.to_vec() } else { Vec::new() };
     let routines = routines.as_slice();
     let scenes = scenes.as_slice();
@@ -1232,7 +1433,10 @@ pub fn build_show(
         }
     }
     let energies = routine_energies(routines);
-    let mut system = system_prompt() + &crate::teach::prompt_examples();
+    let mut system = system_prompt(&conf.choices) + &crate::teach::prompt_examples();
+    if !conf.choices.disabled_scenes.is_empty() || !conf.choices.auto_allowed() {
+        system.push_str("\nUse only scenes in this request and the listed transform fx values, even when earlier examples use other choices.\n");
+    }
     if !conf.dancers {
         system.push_str(
             "
@@ -1294,6 +1498,7 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     if !swapped.is_empty() {
         notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
     }
+    conf.choices.enforce(&mut cues, scenes, clips.len());
     history.record(&cues);
     history.save();
     if !grids.is_empty() {
@@ -1347,7 +1552,8 @@ pub struct ShowBuild {
     pub note: String,
 }
 
-fn system_prompt() -> String {
+fn system_prompt(choices: &choices::Choices) -> String {
+    let (fx_names, fx_guidance) = choices.fx_prompt();
     "You are the show director for Trippin, a music-reactive DJ visuals app. For each song \
 clip you are given a flow map (one char per bar: `.` silent, `-` low, `+` mid, `*` high, \
 `#` peak energy; a `v` on the vocals line marks sung bars), the track's `sections` (where \
@@ -1365,63 +1571,90 @@ order, covering EVERY block of every clip:\n\
   \"clip\": 0,       // clip index, optional (default 0)\n\
   \"block\": 3,      // the block's \"i\" from the table — required\n\
   \"scene\": \"name\", // REQUIRED: scene at the block start (ONLY names from the scene list)\n\
-  \"cuts\": [{\"beat\":4,\"scene\":\"name\"}], // optional: more scene changes INSIDE the block, beat = offset from its start (1..last beat)\n\
-  \"fill\": \"strobe\"|\"stutter\"|\"flash\", // optional: hit on the block's fill bar\n\
+  \"cuts\": [{\"beat\":8,\"scene\":\"name\"}], // optional: only from this block's cut_offsets, in order\n\
+  \"fill\": \"none\"|\"strobe\"|\"stutter\"|\"flash\", // optional: hit on the block's fill bar\n\
   \"stutter\": \"cuts\"|\"strobe\"|\"flash\", // optional: how to hit the block's stutters (see STUTTERS)\n\
   \"dancer\": \"off\" | \"on\" | \"ROUTINE_NAME\",  // optional; routine name implies on\n\
   \"look\": 0|1|2|3|4,   // optional: 0=shadow, 1=neon, 2=strobe, 3=comic (pencil sketch), 4=wire (neon CGI)\n\
   \"trails\": true|false, \"canon\": \"auto\"|\"on\"|\"off\", // optional dancer extras\n\
-  \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
+  \"fx\": __FX_NAMES__, // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
   \"finish\": \"clean|cinematic|dreamy|club lights|old film|glitch|starburst\", // optional: lens & film finish, latches\n\
   \"transition\": \"cut|dissolve|zoom|whip|flash|iris|hex|chevron\", // optional: how scene changes move from here, latches\n\
   \"echo\": 0.4-1.0, // optional: echo trails across THIS block, building to the amount by its end\n\
-  \"drive\": 1.1-1.8, // optional: scenes speed up across THIS block to x times, back to 1 after it\n\
+  \"drive\": 0.65-1.8, // optional: ease scene speed from 1x to this multiplier over THIS block, then release\n\
   \"accent\": \"ACCENT_NAME\", // optional: a light overlay (from \"accents\") over THIS block\n\
-  \"blackout\": true, // optional: 1-beat dip to black just before the block starts\n\
+  \"blackout\": true, // optional: 1-beat dip just BEFORE a drop only\n\
   \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar|sung\"}\n\
 }\n\
-Omit optional fields when there's nothing to change — they all latch.\n\
-\n\
+Omit unchanged settings. The last scene (including a cut), dancer, look, trails, fx, \
+palette, finish and transition carry forward. Write explicit resets. Drive, echo and accent \
+last ONE block. Cuts, fill, stutter, blackout and text are local events.\n\
 Show-craft rules:\n\
 - EVERY block gets a plan entry, even repeats — no gaps. Scenes latch, so the last \
 block's scene plays the song out.\n\
-- Follow the SECTIONS: the big changes (scene family, palette, dancer in/out, routine \
-change) land on section_start blocks and drops, not at random block edges. Inside a section, \
-vary with the energy.\n\
-- PACING is what makes a show main-stage, not a slideshow. A show that changes scene on \
-every block edge, at the same rate all song, is the thing to avoid. Targets (bars per scene):\n\
-  - intro, breakdown, outro: HOLD — 4-8 bars on one scene; slow dissolves; let it breathe.\n\
-  - groove: 2-4 bars, with a 1-bar cut on a vocal hook or a fill.\n\
-  - build: ACCELERATE — 4, then 2, then 1 bar, then a cut on each of the last beats (\"cuts\" \
-at beats 8, 12, 14, 15 of a 16-beat build), with \"drive\" pushing the scenes faster and \
-\"echo\" smearing them, into a zoom or flash transition on the drop.\n\
-  - drop and peak: 1-2 bars per scene, a run through 3-5 scenes of one family (use \
-\"cuts\"), each on once or twice, not ping-pong back to one. EVERY drop gets its own run: \
-the second drop is not the first one again. The drop's first beat is the hardest change in \
-the show.\n\
-  The contrast between these speeds IS the dynamics. Across a track expect 25-40 different \
-scenes, and NO scene on more than 4 times in a song (the app swaps out any further visit); \
-a key image coming back for each chorus counts too. The \"drums\" map shows where the drums are busy (cut faster) and where they drop out \
-(hold).\n\
-- Scene FAMILIES: fast runs (drops, build cuts) stay inside one family — scenes that share a \
-tag and colour, so the cuts read as one look moving, not a random channel-flip. Change family \
-on section starts.\n\
+- Plan the arc first. Find the biggest release, the quietest stretch and the hook. Save a \
+new visual family and your boldest change of scale or direction for that release. Carry one \
+motif from the theme through the song. Let a returning hook recall it briefly, then take \
+the picture somewhere new.\n\
+- PHRASING comes first. Follow the supplied blocks exactly, including pickups and shortened \
+phrases. Count from each block's downbeat. Let two or four phrases tell one story. Land \
+the big changes of subject, palette, finish and dancer on section_start or a drop. Reserve \
+the opening image of the next section for its first downbeat.\n\
+- A scene can carry across a phrase line. For an internal change, choose only a beat from \
+that block's cut_offsets. Empty means hold. A repeated cut rhythm can be musical. Vary \
+what the audience sees on those counts, keeping the timing locked.\n\
+  - Intro, breakdown, outro: hold whole phrases. Leave space around the vocal.\n\
+  - Groove: hold when drums thin out. Use a two-bar answer only when listed.\n\
+  - Build into a drop: use the listed countdown if present. With no drums or no offsets, hold. \
+Use drive to build tension, then release it on the one.\n\
+  - Drop and peak: land on the one. Hold the arrival long enough to see the motion. \
+Alternate a two-bar answer where permitted with a full phrase of continuous movement. \
+Give flights a full phrase. For each later chorus, recognise the same hook with one \
+visual callback, then develop it with a different direction, scale and camera path.\n\
+- Read the change from the preceding phrase in energy_delta and drums_delta (percentage \
+points). A drop after a quiet passage needs a decisive change of depth on its FIRST beat, \
+even if the block is short. Put its palette and transition there too. Never put a blackout \
+on the next phrase to announce a drop that has already happened. On a sustained peak, \
+make a second lift by changing from lateral travel to a push through space or a close \
+subject to a vast field, then come back close. Avoid a procession of similar subjects.\n\
+- Shape movement inside a hold. Use drive 0.7-0.9 for a deliberate deceleration before \
+a release or when the music recedes, 1.2-1.55 for gathering momentum. Let a fast scene \
+move on its own. Use short echo trails for an occasional rising abstract phrase. Clear \
+layers for the vocal and the first beat after tension. Keep drive off flights and text.\n\
+- Read bar_energy (0-100) and beat_drums (one character per beat, quiet to busy . - + * #) \
+for intensity. On a rising phrase increase motion with drive. On a pullback clear the \
+layers so the next return feels bigger. Keep normal cuts on the phrase grid. Use fill \
+and stutter only for detected events. Keep sung words on their own timing.\n\
+- motion (1 subtle to 5 sweeping) measures how much the image changes shape and position, \
+separate from energy which includes colour and brightness. On a large positive energy_delta \
+use motion 4-5 for the opening and make the direction obvious. Vary it within the chorus: \
+stillness just before speed, then a second surge. Avoid a row of equally bright, equally \
+busy textures. On a vocal return use a recognisable foreground subject moving across the frame.\n\
+- Choose scenes that share a tag or colour within a run. Use \"see\" and \"about\" to vary \
+scale and motion, from close detail to a wide view, from rotation to forward travel, or \
+from a still subject to an expanding shape. Make the music move the picture. Avoid solving \
+a lift with brightness or strobing alone.\n\
+- Treat related phrases as a sequence. Use a memorable moving subject at the first hook. \
+On the next hook bring that subject back for one phrase or answer, surrounded by NEW scenes. \
+Reserve the fastest, widest view for the final release. Use transitions to continue a direction, \
+vary the entry to each drop, and avoid recurring zooms. Keep at least one drop clean of words.\n\
+- Prefer a fresh scene each cut. Avoid A-B-A loops outside stutters. Count cuts as visits \
+too. Aim for 25-40 different scenes on a full song if available, fewer on short clips. \
+Reserve returns for the hook and never exceed four visits per scene.\n\
 - VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
 remembers the scenes that carried the last songs. Each scene in the list may carry \
 \"lately\": how many of the last songs' shows it led (was among their five longest on \
-screen). Build this song round scenes with no \"lately\": there are far more good scenes than \
-any one show uses, so reach past the obvious festival rigs and sunbursts. A scene marked \
-\"resting\" led too many recent shows: use it at most for a moment, and only where the \
-words name what it shows (the app swaps out any further use).
+screen). Build this song round scenes with no \"lately\". Skip \"resting\" scenes unless \
+the lyric specifically calls for one. Give each clip in a set its own lead scenes.\n\
 - transition: how cuts move, latching until the next one. cut (hard, the default for fast \
 runs), dissolve (calm sections: intros, breakdowns, outros), zoom (flies through the old scene: \
 into a drop or a new section), whip (a fast pan: grooves, a section change mid-energy), flash \
 (a white hit: the drop's first beat, big moments), iris / hex / chevron (a neon-edged shape \
-wipe, a beat long: a lift between grooves, a new phrase in a build; sparingly). Set it per section: dissolve in the \
-breakdown, zoom on the block before the drop (it moves the drop's cut), cut inside the drop.\n\
-- accent: a light overlay over the scene for a block (\"accents\" lists them). For lift in a \
-groove or a peak, 2-4 per track; never in breakdowns, never over flight or 3D scenes.\n\
+wipe, a beat long: use sparingly). Match the transition to the movement. Return to cut \
+for fast runs. Avoid recycling the same wipe at every section change.\n\
+- accent: choose distinct overlays from \"accents\" for 2-4 lifts in a full track. Leave \
+clean space between them. Never in breakdowns, over flights or 3D scenes, or under text.\n\
 - Match scene ENERGY (1 calm .. 5 intense, in the scene list) to the block: 1-2 for intro, \
 breakdown and outro; 3 for groove; 4-5 for drop and peak; rising through a build. Use the \
 \"about\" line for character (mellow, festival, tunnel…).\n\
@@ -1448,19 +1681,20 @@ catchiest, sharpest moments in the song, and what the crowd waits for. Hit EVERY
 the record), \"strobe\" flashes the picture on each re-trigger, \"flash\" hits only the \
 end. Vary them across the song; keep text off them (words take the screen and the hit is \
 lost). Tunnel and flight scenes: cuts only.
-- Fills: a fill bar into a new section or a drop gets a \"fill\" hit — \"strobe\" (the \
-picture goes black and flashes on each drum hit of the fill, wherever the roll actually \
-falls), \"stutter\" (flips to the next block's scene and back across the fill), or \
-\"flash\" (a strobe on just the last half beat). Tunnel and flight scenes never strobe or flash — \
-use stutter. Other fills: use them now and then, not every one.\n\
+- FILL CHOPS: roll_bars marks short bass or drum runs within fill_bars. Leave fill \
+omitted for automatic half-beat scene chops on those runs and exposed phrase-ending fills. \
+Prefer \"fill\":\"stutter\" for other distinct fills. Keep the incoming downbeat intact. \
+Use \"fill\":\"none\" for a deliberate hold, especially vocal pickups and quiet releases. \
+Use \"strobe\" (hit-gated) or \"flash\" (last half beat) sparingly, never on flights or tunnels. \
+Keep text, blackouts and extra cuts clear of the roll.\n\
 - \"void\" is a fade to black: ONLY on the final block, and only when it's the song's \
-outro. Never anywhere else.\n\
+outro or silent tail. In a silent tail hold the previous picture or fade to black.\n\
 - Dancer pace — every routine is tagged calm, medium or fast:\n\
   - intro, breakdown, outro: dancer \"off\", or a CALM routine. Never medium or fast.\n\
   - groove: medium. build: medium, going fast at the drop. drop and peak: FAST.\n\
   - Bring her in or out, and change routine, on section starts and drops — routines start \
 from the top on the bar they're switched in, so the movement lands on the phrase. Change \
-routine every new section while she's on; off for roughly a third of a track.\n\
+routine every new section while she's on; off for at least half the song, on at most 16 bars at a time.\n\
 - Vocals (a block's \"vocal\" share, and v in the vocals map): a sung breakdown is the \
 dancer's moment — calm routine with \"look\":1 (neon). An instrumental breakdown or intro: \
 dancer off. When vocals come back in a groove, bring her back on.\n\
@@ -1470,24 +1704,28 @@ when that instrument is featured: the drummer over drum intros, fills and breaks
 on the fill), the guitarist over riffs and solos, keys over keyboard parts, or when the words \
 name the instrument (\"play the guitar\"). Their pace label doesn't apply: they follow the \
 instrument. On electronic tracks keep to dancers.\n\
-- Drops are the big moments. On EVERY drop block change the scene AND at least one more \
-thing: \"blackout\":true, \"fx\":\"auto\" or a kaleido, a palette change, a look change, \
-or a text hit. Release the fx a block or two later (\"fx\":\"off\") so the next drop can \
-hit again.\n\
-- Contrast: a breakdown into a drop is the biggest change in the show — dark, calm and \
-still, then bright, fast and transformed. Quiet blocks should actually be quiet; don't stack \
-dancer+trails+canon+fx everywhere.\n\
-- builds: accelerate — quick cuts, \"drive\" 1.3-1.6, \"echo\" 0.6-0.9, trails on, canon \
-on, a fill hit at the end.\n\
+- Each drop needs a fresh opening scene and a second visible change. Vary the way it lands. \
+One might open wide after a tight build, another snap from a one-beat blackout into a new \
+colour world, another bring the dancer back on the downbeat. Give successive drops \
+different families and movement within the phrase. Save the most dramatic contrast for the \
+strongest return. Never stack a blackout, flash and a drum hit. Return to a hard cut \
+right after a one-off flash. On a sustained loud section keep the picture moving even \
+under text. Choose an uncluttered moving subject before the words enter. Delay slowing \
+down until the last phrase before a real fall in energy.\n\
+- On builds vary the treatment. A short echo can stretch motion, a change in scale can \
+create tension, or a fill can interrupt a smooth acceleration. Choose one idea and release \
+it on the downbeat. Keep echo, flash and strobe off scenes marked \"flight\". Reserve canon \
+for occasional drop or peak blocks.\n\
 - text is a performance, not a caption. 3-6 text moments per track, each designed:\n\
   - WORDS GET THE SCREEN: while text is up, no fx transform, no strobe or fill, no echo, \
 no accent and no scene cut (the app holds them until the words are gone, so planning both \
 wastes the moment). Put text where the picture can carry it: a held scene, the first beats \
 of a drop before the cuts start, a breakdown. Never stack text on a busy build.\n\
-  - drops: the title (or its key words) as a \"seq\":\"beat\" hit — one word per beat, \
+  - Use a title once in an instrumental gap. Prefer a short \"seq\":\"beat\" hit, one word per beat, \
 big (\"size\":1.6), \"fx\":\"punch\" or \"shake\", \"anim\":\"zoom\" or \"drop\".\n\
   - vocal hooks: when a clip's lyrics are \"timed\", \"by_block\" lists each line sung in a \
-block with \"at\" (its beat offset in the block). Pick the lines that hit hardest (the \
+block with \"at\" (its beat offset in the block). Avoid a line crossing into a drop; let the \
+picture open there. Choose a later line on the refrain. Pick the lines that hit hardest (the \
 hook, the title line, a striking image) and put a few of their sung words in \"text\" with \
 \"seq\":\"sung\" and the line's \"at\": the app shows the WHOLE line in neon tube from when \
 it's sung to just after, so never shorten or reword it. Most lines stay off screen. Without \
@@ -1499,15 +1737,7 @@ timed lyrics, use the web lookup's hook if you have it.\n\
 its own: keep the scene cuts on the phrases. neon_wall_3d is an ordinary scene (a neon \
 sign wall that spells the words on itself while it's on).\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
-- fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
-whole song, never where text is up, and never over a video scene (names starting \
-\"video_\": real footage is never distorted) or a laser, beam or stage-rig scene (their \
-clean lines are the look): only anamorphic is allowed on those, and the app drops the rest. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
-kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
-refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
-anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
-down (woozy); pixels pixelates it (retro, digital); tiles breaks it into tiles (glitchy); \
-twist swirls it round the centre (dizzy, falling); auto picks for you.\n\
+- fx: __FX_GUIDANCE__\n\
 - palette: recolours the WHOLE look — mark section shifts (drop, breakdown) with it. 2-4 \
 switches per track.\n\
 - finish: the camera and film the show is seen through, over every scene. clean = none; \
@@ -1517,22 +1747,13 @@ star glare and light rays off the lights (club drops, stage scenes); old film = 
 grainy print with light leaks (old, nostalgic or retro songs, memories); glitch = digital \
 tears and a colour split (electronic, techno, robotic, broken); starburst = big star filters \
 and flares (euphoric peaks, the last chorus). Pick one for the song's world in the first \
-block and change it at most 1-2 times (e.g. clean or dreamy in the breakdown, club lights or \
-starburst on the drop). Video footage looks best with cinematic or old film.\n\
-\n\
-Example excerpt (blocks 0-7: intro, groove, groove, build with a fill on its last bar, drop, \
-peak, sung breakdown, instrumental breakdown):\n\
-{\"themes\":[{\"clip\":0,\"theme\":\"A house anthem about letting go on the dance floor: festival stages and lasers on the drops, a warm fire palette, soft lights for the sung break.\"}],\"plan\":[\n\
- {\"block\":0,\"scene\":\"aurora\",\"dancer\":\"off\",\"text\":{\"text\":\"KRUSH\",\"style\":\"neon\",\"anim\":\"type\",\"size\":0.8,\"pos\":\"bottom\"}},\n\
- {\"block\":1,\"scene\":\"levels\"},\n\
- {\"block\":2,\"scene\":\"pulse_grid\",\"dancer\":\"stock_disco\",\"cuts\":[{\"beat\":8,\"scene\":\"led_wall\"}]},\n\
- {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"drive\":1.5,\"echo\":0.8,\"transition\":\"zoom\",\"cuts\":[{\"beat\":8,\"scene\":\"laser_fan\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"},{\"beat\":15,\"scene\":\"laser_fan\"}],\"fill\":\"stutter\"},\n\
- {\"block\":4,\"scene\":\"rave_hall\",\"dancer\":\"stock_spin\",\"blackout\":true,\"palette\":\"fire\",\"transition\":\"cut\",\"text\":{\"text\":\"HOUSE ARREST\",\"seq\":\"beat\",\"style\":\"chrome\",\"anim\":\"zoom\",\"fx\":\"punch\",\"size\":1.6},\"cuts\":[{\"beat\":4,\"scene\":\"laser_show\"},{\"beat\":8,\"scene\":\"rave_hall\"},{\"beat\":12,\"scene\":\"stage_rig\"}]},\n\
- {\"block\":5,\"scene\":\"sunburst\",\"dancer\":\"stock_break\",\"fx\":\"kaleido6\",\"accent\":\"streaks\",\"cuts\":[{\"beat\":4,\"scene\":\"prism_field\"},{\"beat\":8,\"scene\":\"sunburst\"},{\"beat\":12,\"scene\":\"lattice\"}]},\n\
- {\"block\":6,\"scene\":\"bokeh_lights\",\"dancer\":\"stock_dress\",\"look\":1,\"fx\":\"off\",\"transition\":\"dissolve\",\"trails\":false,\"canon\":\"off\",\"palette\":\"ocean\",\"text\":{\"text\":\"FREE\",\"at\":4,\"style\":\"wave\",\"fx\":\"bounce\"}},\n\
- {\"block\":7,\"scene\":\"ink\",\"dancer\":\"off\"}\n\
-]}"
-        .to_string()
+block and change it at most twice, when the mood shifts.\n\
+Before returning JSON, check every block is present and every name comes from the supplied \
+lists. Compare consecutive phrases. Check cuts against cut_offsets. If the same scenes or effects \
+keep recurring, rewrite the weaker phrase around its own musical detail. Keep deliberate \
+holds, lyric callbacks and stutters. Check every fx reset. Return only themes and plan."
+        .replace("__FX_NAMES__", &fx_names)
+        .replace("__FX_GUIDANCE__", &fx_guidance)
 }
 
 /// `--analyze <file>`: decode + analyse one track and print the summary the
@@ -1552,6 +1773,7 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
         "vocal_spans": a.vocals.iter().map(|(s,e)| json!([s,e])).collect::<Vec<_>>(),
         "fills": a.fills,
         "stutters": a.stutters.iter().map(|st| json!([st.0, st.1, st.2])).collect::<Vec<_>>(),
+        "rolls": a.rolls,
         "fill_spans": a.fills.iter().map(|&f| { let (s, e) = fill_span(&a, f); json!([s, e]) }).collect::<Vec<_>>(),
         "energy": r2(&a.energy), "onsets": r2(&a.onsets),
         "vocal": r2(&a.vocal), "air": r2(&a.air),
@@ -1559,11 +1781,7 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
     Ok(payload)
 }
 
-/// Per-bar energy as a single string — a contour the model can read at a
-/// glance instead of inferring from a float array. `.` silent, `-` low,
-/// `+` mid, `*` high, `#` peak.
-/// Drum business per bar against the track's own busiest (its 90th
-/// percentile), in the flow map's characters.
+/// Drum activity per bar or beat relative to the clip's 90th percentile.
 fn drums_map(onsets: &[f32]) -> String {
     let mut v: Vec<f32> = onsets.to_vec();
     v.sort_by(f32::total_cmp);
@@ -1580,6 +1798,7 @@ fn drums_map(onsets: &[f32]) -> String {
         .collect()
 }
 
+/// Per-bar energy from silence (.) to peak (#).
 fn flow_map(energy: &[f32]) -> String {
     energy
         .iter()
@@ -1678,6 +1897,8 @@ fn is_calm(kind: &str) -> bool {
 pub struct SceneMeta {
     pub about: String,
     pub energy: f32,
+    /// Coarse structural movement measured on the reference groove, 1 to 5.
+    pub motion: Option<u8>,
     /// `energy` was measured (`scene_energy.json`), not the 0.5 default.
     pub rated: bool,
     pub flight: bool,
@@ -1697,6 +1918,7 @@ pub fn scene_meta(name: &str) -> SceneMeta {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<String, SceneMeta>>> = OnceLock::new();
     static ENERGY: OnceLock<HashMap<String, f32>> = OnceLock::new();
+    static MOTION: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     static CATALOG: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     static TAGS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -1747,8 +1969,12 @@ pub fn scene_meta(name: &str) -> SceneMeta {
         || name.contains("laser")
         || name.contains("beam")
         || tag_list.split(',').any(|t| t == "stage");
+    let motion = MOTION.get_or_init(|| {
+        dir.as_ref().map(|d| crate::packs::merged_json(d, "scene_motion.json")).unwrap_or_default()
+    });
     let m = SceneMeta {
         about,
+        motion: motion.get(name).and_then(Value::as_u64).filter(|x| (1..=5).contains(x)).map(|x| x as u8),
         energy: e,
         rated,
         flight,
@@ -1775,13 +2001,25 @@ fn scene_target(kind: &str) -> f32 {
     }
 }
 
+// Bright scenes can be quite still. Favour visible movement on a big
+// arrival without excluding unrated packs or forcing a particular scene.
+fn scene_distance(name: &str, target: f32) -> f32 {
+    let m = scene_meta(name);
+    let motion = match (target, m.motion) {
+        (t, Some(1 | 2)) if t >= 0.7 => 0.28,
+        (t, Some(5)) if t <= 0.35 => 0.22,
+        _ => 0.0,
+    };
+    (m.energy - target).abs() + motion
+}
+
 /// A scene nearest `target` in energy, skipping `avoid` (recent picks and
 /// void), rotating through the four nearest by `salt`.
 fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> Option<String> {
     let mut c: Vec<(&String, f32)> = scenes
         .iter()
         .filter(|s| s.as_str() != "void" && !avoid.contains(s))
-        .map(|s| (s, (scene_meta(s).energy - target).abs()))
+        .map(|s| (s, scene_distance(s, target)))
         .collect();
     c.sort_by(|a, b| a.1.total_cmp(&b.1));
     c.truncate(4);
@@ -1924,11 +2162,22 @@ fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
                 "energy": (1.0 + m.energy * 4.0).round() as u32,
                 "about": m.about,
             });
+            if let Some(motion) = m.motion {
+                v["motion"] = json!(motion);
+            }
             // What a lyric or a mood can point at (empty fields left out).
             for (k, x) in [("see", &m.see), ("mood", &m.mood), ("colour", &m.colour), ("tags", &m.tags)] {
                 if !x.is_empty() {
                     v[k] = json!(x);
                 }
+            }
+            // Use the same restrictions as the renderer, including flight
+            // scenes whose names alone don't give them away.
+            if m.flight {
+                v["flight"] = json!(true);
+            }
+            if m.clean {
+                v["clean"] = json!(true);
             }
             let led = history.led(s);
             if led > 0 {
@@ -2267,7 +2516,12 @@ fn block_vocal(a: &ClipAnalysis, s: usize, e: usize) -> f32 {
     if a.vocal.is_empty() || s > e {
         return 0.0;
     }
-    a.vocal[s..=e].iter().filter(|&&v| v > 0.65).count() as f32 / (e - s + 1) as f32
+    // Dense choruses mask the mid-band proxy. Prefer known lyric spans
+    // when there is placement evidence, retaining the proxy for other bars.
+    (s..=e).filter(|&bar| {
+        let b = (bar * 4) as f64;
+        a.vocal[bar] > 0.65 || a.lines.iter().any(|l| l.b0 < b + 4.0 && l.b1 > b)
+    }).count() as f32 / (e - s + 1) as f32
 }
 
 /// A clip's lyrics for the model: the words (for meaning), and when they're
@@ -2345,21 +2599,31 @@ fn user_prompt(
     let clips: Vec<Value> = analyses
         .iter()
         .map(|a| {
+            // Scale once per clip so a quiet phrase stays quiet. Each ASCII
+            // character then lines up with a block-relative cut offset.
+            let drums = drums_map(&a.beat_onsets);
+            let energy: Vec<u8> = a.energy.iter().map(|v| (v * 100.0).round() as u8).collect();
             let mut c = json!({
                 "clip": a.clip, "name": a.name, "title": title_of(&a.name),
                 "bpm": (a.bpm * 10.0).round() / 10.0,
                 "bars": a.bars,
                 "beats": a.beats.round() as i64,
                 "flow": flow_map(&a.energy),
-                "vocals": vocal_map(&a.vocal),
+                "vocals": vocal_map(&(0..a.bars).map(|b| block_vocal(a, b, b)).collect::<Vec<_>>()),
                 "drums": drums_map(&a.onsets),
                 "blocks": a.blocks.iter().enumerate().map(|(i, (k, s, e))| json!({
                     "i": i, "kind": k, "bars": [s, e],
                     "beats": [s * 4, (e + 1) * 4 - 1],
+                    "cut_offsets": a.cut_offsets(i),
+                    "beat_drums": drums.get(s * 4..((e + 1) * 4).min(drums.len())).unwrap_or_default(),
+                    "bar_energy": &energy[*s..=(*e).min(energy.len() - 1)],
                     "energy": (mean(&a.energy[*s..=(*e).min(a.energy.len() - 1)]) * 100.0).round() / 100.0,
                     "vocal": (block_vocal(a, *s, *e) * 10.0).round() / 10.0,
                     "section_start": a.sections.iter().any(|(_, ss, _)| ss == s),
+                    "energy_delta": a.block_delta(i, &a.energy),
+                    "drums_delta": a.block_delta(i, &a.onsets),
                     "fill_bars": a.fills.iter().filter(|&&f| f >= *s && f <= *e).map(|f| f - s).collect::<Vec<_>>(),
+                    "roll_bars": a.rolls.iter().filter(|&&(f, _)| f >= *s && f <= *e).map(|&(f, _)| f - s).collect::<Vec<_>>(),
                     "stutter_beats": a.stutters.iter()
                         .filter(|st| st.0 >= (*s * 4) as f64 && st.0 < ((*e + 1) * 4) as f64)
                         .map(|st| json!([st.0 - (*s * 4) as f64, st.1]))
@@ -2578,6 +2842,24 @@ useful, plan from the analysis alone.",
     Err(anyhow!("empty response"))
 }
 
+fn chat_body(provider: AiProvider, model: &str, system: &str, user: &str) -> Value {
+    let mut body = json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ]
+    });
+    if provider == AiProvider::OpenAi {
+        // Some OpenAI models reject any non-default temperature.
+        body["response_format"] = json!({"type": "json_object"});
+    } else {
+        // Compatible endpoints vary in their support for JSON mode.
+        body["temperature"] = json!(0.6);
+    }
+    body
+}
+
 fn chat_completions(conf: &AiConf, system: &str, user: &str) -> Result<String> {
     if conf.provider == AiProvider::OpenAi && conf.key.is_empty() {
         return Err(anyhow!(
@@ -2587,18 +2869,7 @@ fn chat_completions(conf: &AiConf, system: &str, user: &str) -> Result<String> {
     if conf.model.is_empty() {
         return Err(anyhow!("no model set"));
     }
-    let mut body = json!({
-        "model": conf.model,
-        "temperature": 0.6,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user}
-        ]
-    });
-    // `response_format` is real-OpenAI-only; compatible endpoints vary.
-    if conf.provider == AiProvider::OpenAi {
-        body["response_format"] = json!({"type": "json_object"});
-    }
+    let body = chat_body(conf.provider, &conf.model, system, user);
     let auth = format!("Bearer {}", conf.key);
     let headers: &[(&str, &str)] = if conf.key.is_empty() {
         &[]
@@ -2868,7 +3139,6 @@ fn expand_plan(
         let mut recent: Vec<String> = Vec::new(); // last few scenes shown
         let mut swapped = 0usize; // scene picks moved for energy
         let mut n_cuts = 0usize;
-        let mut n_fills = 0usize;
         let mut n_stutters = 0usize;
         let sec_start: Vec<bool> = a
             .blocks
@@ -2898,7 +3168,14 @@ fn expand_plan(
                     scene.clone()
                 }))
             });
-            let effective = want.unwrap_or_else(|| scene.clone());
+            // The music has ended. Don't invent a return to a bright
+            // scene just because the previous shot hit its run limit.
+            let silent_tail = bi == last && kind == "silent" && !scene.is_empty();
+            let effective = if silent_tail && want.as_deref() != Some("void") {
+                scene.clone()
+            } else {
+                want.unwrap_or_else(|| scene.clone())
+            };
             if effective == scene {
                 run += 1;
             } else {
@@ -2907,7 +3184,7 @@ fn expand_plan(
             let mut emit = effective.clone();
             // A drop that keeps the old scene reads as nothing happening.
             let flat_drop = is_drop && effective == scene && bi > 0;
-            if (run > max_scene_run(kind) || flat_drop) && !effective.is_empty() {
+            if !silent_tail && (run > max_scene_run(kind) || flat_drop) && !effective.is_empty() {
                 // Force a cut: prefer the model's least-recent other pick,
                 // else rotate the palette away from the current scene.
                 let mut avoid = recent.clone();
@@ -2922,7 +3199,7 @@ fn expand_plan(
                         let mut s = effective.clone();
                         for _ in 0..scenes.len().max(1) {
                             palette = (palette + 1) % scenes.len().max(1);
-                            if scenes[palette] != effective {
+                            if scenes[palette] != effective && scenes[palette] != "void" {
                                 s = scenes[palette].clone();
                                 break;
                             }
@@ -2977,24 +3254,18 @@ fn expand_plan(
 
             let it = item.unwrap_or(&null);
 
-            // --- in-block cuts: extra scene changes on any beat, so scenes
-            // can run a bar or two instead of a whole block.
+            // Visit allowed offsets in musical order, even if the model
+            // returned unsorted, duplicate or off-phrase cuts.
             if let Some(arr) = it["cuts"].as_array() {
-                let mut placed: Vec<f64> = Vec::new();
-                for c in arr.iter().take(8) {
-                    let off = c["beat"].as_f64().or_else(|| c["at"].as_f64()).unwrap_or(-1.0).round();
-                    // On a bar line, except where a build accelerates: a cut
-                    // half a bar in (The Reflex's groove at beat 6) reads as
-                    // off the phrase. Fills and stutters cut on their own.
-                    let off = if kind == "build" || off < 0.0 { off } else { (off / 4.0).round() * 4.0 };
+                for offset in a.cut_offsets(bi) {
+                    let off = offset as f64;
+                    let Some(c) = arr.iter().find(|c| {
+                        c["beat"].as_f64().or_else(|| c["at"].as_f64()) == Some(off)
+                    }) else { continue };
                     let name = c["scene"].as_str().and_then(|n| find_name(n, scenes));
                     let Some(name) = name.filter(|n| n != "void" && *n != scene) else {
                         continue;
                     };
-                    if off < 1.0 || off >= span || placed.contains(&off) {
-                        continue;
-                    }
-                    placed.push(off);
                     cues.push(Cue {
                         clip: a.clip,
                         beat: beat + off,
@@ -3012,76 +3283,6 @@ fn expand_plan(
                     run = 1;
                     n_cuts += 1;
                 }
-            }
-
-            // --- drum fills: strobe / stutter / flash on the fill bar. A fill
-            // leading into a new section or a drop always gets one; strobes
-            // and flashes become a stutter on tunnel/flight scenes.
-            for &f in a.fills.iter().filter(|&&f| f >= *from_bar && f <= *to_bar) {
-                let into_change = f == *to_bar
-                    && a.blocks
-                        .get(bi + 1)
-                        .is_some_and(|(k, _, _)| k == "drop" || sec_start[bi + 1]);
-                let mut fx_kind = match it["fill"].as_str() {
-                    Some(k @ ("strobe" | "stutter" | "flash")) => k,
-                    _ if into_change => {
-                        if n_fills % 2 == 0 { "strobe" } else { "stutter" }
-                    }
-                    _ => continue,
-                };
-                let flight = scene_meta(&scene).flight;
-                if flight && fx_kind != "stutter" {
-                    fx_kind = "stutter";
-                }
-                let fb = (f * 4) as f64;
-                let (s0, s1) = fill_span(a, f);
-                match fx_kind {
-                    // Strobe cues gate the picture on the eighths with no
-                    // fade (blackout eases far too slowly for this).
-                    // The strobe covers the fill's real hits; playback then
-                    // flashes the picture on each drum hit it hears.
-                    "strobe" => cues.push(Cue {
-                        clip: a.clip,
-                        beat: s0,
-                        beats: s1 - s0,
-                        kind: CueKind::Strobe(true),
-                    }),
-                    "flash" => cues.push(Cue {
-                        clip: a.clip,
-                        beat: fb + 3.5,
-                        beats: 0.5,
-                        kind: CueKind::Strobe(true),
-                    }),
-                    _ => {
-                        // Flip to the next block's scene and back on the
-                        // eighths of the last two beats.
-                        let next = by_block
-                            .get(bi + 1)
-                            .copied()
-                            .flatten()
-                            .and_then(|n| n["scene"].as_str())
-                            .and_then(|n| find_name(n, scenes))
-                            .filter(|n| *n != scene && n != "void")
-                            .or_else(|| {
-                                let mut avoid = recent.clone();
-                                avoid.push(scene.clone());
-                                pick_scene(scenes, scene_target(kind).max(0.6), &avoid, bi)
-                            });
-                        if let Some(other) = next {
-                            let flips = (((s1 - s0) * 2.0) as usize).clamp(2, 8);
-                            for k in 0..flips {
-                                let s = if k % 2 == 0 { &other } else { &scene };
-                                cues.push(Cue {
-                                    clip: a.clip,
-                                    beat: s1 - (flips - k) as f64 * 0.5,
-                                    beats: 0.5,
-                                    kind: CueKind::Scene(s.clone()),
-                                });
-                            }
-                        }
-                    }
-                }
-                n_fills += 1;
             }
 
             // --- stutters: every one gets a hit (the plan's kind, else
@@ -3411,8 +3612,8 @@ fn expand_plan(
             if let Some(e) = echo_amt.filter(|e| *e > 0.05) {
                 cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Echo(e.clamp(0.1, 1.0)) });
             }
-            if let Some(x) = it["drive"].as_f64().filter(|x| *x > 1.02) {
-                cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Drive((x as f32).clamp(1.0, 1.8)) });
+            if let Some(x) = it["drive"].as_f64().filter(|x| *x >= 0.65 && (*x - 1.0).abs() > 0.02) {
+                cues.push(Cue { clip: a.clip, beat, beats: span, kind: CueKind::Drive((x as f32).clamp(0.65, 1.8)) });
             }
             if let Some(n) = it["accent"].as_str() {
                 let n = n.trim().to_ascii_lowercase();
@@ -3424,7 +3625,9 @@ fn expand_plan(
             }
 
             // --- one-shots
-            if it["blackout"].as_bool() == Some(true) {
+            if is_drop && bi > 0 && it["blackout"].as_bool() == Some(true)
+                && transition != crate::timeline::Transition::Flash
+            {
                 cues.push(Cue {
                     clip: a.clip,
                     beat: (beat - 1.0).max(0.0),
@@ -3492,7 +3695,10 @@ fn expand_plan(
                         let mut t = t.clone();
                         t["kind"] = json!("text");
                         t["beat"] = json!(beat + at);
-                        t["beats"] = json!(span - at);
+                        // A title punch held for a whole phrase hid the
+                        // planned answer on the drop. Sung lines above
+                        // retain their own durations.
+                        t["beats"] = json!(if is_title { (span - at).min(4.0) } else { span - at });
                         vec![t]
                     }
                 };
@@ -3528,6 +3734,8 @@ fn expand_plan(
                                     | CueKind::Blackout(true)
                                     | CueKind::Fx(_)
                                     | CueKind::FxAuto(true)
+                                    | CueKind::Transition(_)
+                                    | CueKind::Finish(_)
                                     | CueKind::Palette(_)
                                     | CueKind::Text(_)
                                     | CueKind::Look(_)
@@ -3537,7 +3745,7 @@ fn expand_plan(
                         .count()
                 };
                 let mut added = Vec::new();
-                if impact(cues) < 2 && bi > 0 {
+                if impact(cues) < 2 && bi > 0 && transition != crate::timeline::Transition::Flash {
                     cues.push(Cue {
                         clip: a.clip,
                         beat: (beat - 1.0).max(0.0),
@@ -3570,9 +3778,6 @@ fn expand_plan(
                 a.clip
             ));
         }
-        if n_cuts + n_fills > 0 {
-            warnings.push(format!("clip {}: {n_cuts} quick cut(s), {n_fills} fill hit(s)", a.clip));
-        }
 
         // No text at all: put the title on the first drop (or the loudest
         // block) — one impact card beats a show with no words.
@@ -3592,13 +3797,13 @@ fn expand_plan(
                 let words: Vec<&str> = title.split_whitespace().collect();
                 let base = json!({"style": "chrome", "pos": "middle", "anim": "zoom", "fx": "punch", "size": 1.5});
                 let items = if (2..=4).contains(&words.len()) {
-                    word_hits(&base, &words, s, 1.0, end.min(s + 16.0))
+                    word_hits(&base, &words, s, 1.0, end.min(s + 8.0))
                 } else {
                     let mut b = base.clone();
                     b["kind"] = json!("text");
                     b["text"] = json!(title);
                     b["beat"] = json!(s);
-                    b["beats"] = json!((end - s).min(16.0));
+                    b["beats"] = json!((end - s).min(4.0));
                     vec![b]
                 };
                 for t in items {
@@ -3687,9 +3892,100 @@ fn expand_plan(
         if trimmed > 0 {
             warnings.push(format!("clip {}: {trimmed} neon sign block(s) cut away after their words", a.clip));
         }
-        clear_for_text(a.clip, cues, warnings);
+        clear_for_text(a, cues, warnings);
+        let n_fills = add_fills(a, &by_block, scenes, cues);
+        if n_cuts + n_fills > 0 {
+            warnings.push(format!("clip {}: {n_cuts} quick cut(s), {n_fills} fill hit(s)", a.clip));
+        }
         warnings.push(pacing_note(a, cues));
     }
+}
+
+/// Schedule fills after pacing and text so the return uses the actual
+/// scene on air and the chop cannot collide with a lyric or planned cut.
+fn add_fills(a: &ClipAnalysis, plan: &[Option<&Value>], scenes: &[String], cues: &mut Vec<Cue>) -> usize {
+    use crate::timeline::Transition;
+    let clip = a.clip;
+    let mut count = 0;
+    let mut last_end = f64::NEG_INFINITY;
+    for &f in &a.fills {
+        let Some(bi) = a.blocks.iter().position(|&(_, s, e)| s <= f && f <= e) else { continue };
+        let (kind, start, end) = &a.blocks[bi];
+        let next = a.blocks.get(bi + 1).filter(|_| f == *end);
+        let roll = a.rolls.iter().any(|r| r.0 == f);
+        let treatment = match plan[bi].and_then(|it| it["fill"].as_str()) {
+            Some("none") => continue,
+            Some(k @ ("strobe" | "stutter" | "flash")) => k,
+            _ if roll || next.is_some() => "stutter",
+            _ => continue,
+        };
+        let (lo, hi) = fill_span(a, f);
+        let lo = lo.max((start * 4) as f64).max(hi - 2.0);
+        if hi > a.beats || hi - lo < 1.0 || lo - last_end < 4.0
+            || matches!(kind.as_str(), "outro" | "silent")
+            || next.is_some_and(|(k, _, _)| is_calm(k))
+            || a.lines.iter().any(|l| l.b0 < hi && l.b1 > lo)
+            || a.vocal.get(f).is_some_and(|v| *v > 0.65)
+            || a.stutters.iter().any(|&(s, len, _)| s < hi && s + len > lo)
+            || cues.iter().any(|c| c.clip == clip && c.beat < hi && match c.kind {
+                CueKind::Scene(_) | CueKind::Transition(_) => c.beat >= lo,
+                CueKind::Text(_) | CueKind::Blackout(true) | CueKind::Strobe(true) => c.beat + c.beats > lo,
+                _ => false,
+            })
+        {
+            continue;
+        }
+        let Some(scene) = scene_at(cues, clip, lo).filter(|s| s != "void") else { continue };
+        if treatment == "stutter" || scene_meta(&scene).flight {
+            let landing = scene_at(cues, clip, hi).filter(|s| *s != scene && s != "void");
+            let mut flips = ((hi - lo) * 2.0) as usize;
+            // A three-hit pickup ends on the alternate. Save the landing
+            // for the one. With no distinct landing, flip back and hold.
+            let alternate = || {
+                // A half-beat insert needs to read immediately. Avoid
+                // surprise holiday subjects, sign boards and fly-throughs.
+                let pool: Vec<_> = scenes.iter().filter(|s| {
+                    let m = scene_meta(s);
+                    s.as_str() != NEON_SIGN && !m.flight && !m.tags.contains("seasonal")
+                }).cloned().collect();
+                alt_scene(
+                    &pool, &[], &scene, &scene, landing.as_deref().unwrap_or_default(),
+                    scene_target(kind).max(0.6), f, &|s| scene_uses(cues, clip, s, lo),
+                )
+            };
+            let other = if flips % 2 == 1 {
+                let alt = alternate();
+                if landing.is_none() || alt.is_none() {
+                    flips -= 1;
+                }
+                alt.or(landing)
+            } else {
+                landing.clone().or_else(alternate)
+            };
+            let Some(other) = other else { continue };
+            // A two-beat dissolve would swallow every half-beat flip.
+            // Restore the latch unless the incoming phrase sets its own.
+            let prior = cues.iter().filter(|c| c.clip == clip && c.beat < lo)
+                .filter_map(|c| match c.kind { CueKind::Transition(t) => Some((c.beat, t)), _ => None })
+                .max_by(|x, y| x.0.total_cmp(&y.0)).map_or(Transition::Cut, |x| x.1);
+            if prior != Transition::Cut {
+                cues.push(Cue { clip, beat: lo, beats: hi - lo, kind: CueKind::Transition(Transition::Cut) });
+                if !cues.iter().any(|c| c.clip == clip && c.beat == hi && matches!(c.kind, CueKind::Transition(_))) {
+                    cues.push(Cue { clip, beat: hi, beats: 1.0, kind: CueKind::Transition(prior) });
+                }
+            }
+            for k in 0..flips {
+                let s = if k % 2 == 0 { &other } else { &scene };
+                cues.push(Cue { clip, beat: lo + k as f64 * 0.5, beats: 0.5, kind: CueKind::Scene(s.clone()) });
+            }
+        } else {
+            let beat = if treatment == "flash" { hi - 0.5 } else { lo };
+            cues.push(Cue { clip, beat, beats: hi - beat, kind: CueKind::Strobe(true) });
+        }
+        count += 1;
+        last_end = hi;
+    }
+    count
 }
 
 /// The scene on clip `clip` at beat `b` (the last scene cue at or before it).
@@ -3704,16 +4000,20 @@ fn scene_at(cues: &[Cue], clip: usize, b: f64) -> Option<String> {
         .map(|x| x.1)
 }
 
-/// A scene to cut to from `cur` that belongs with `home` (shares a tag, so
-/// a fast run reads as one look), near `target` energy: the model's own
-/// picks first, then the whole list.
-/// How many times a scene comes on in a clip's show so far.
-fn scene_uses(cues: &[Cue], clip: usize, scene: &str) -> usize {
-    cues.iter()
-        .filter(|c| c.clip == clip && matches!(&c.kind, CueKind::Scene(s) if s == scene))
-        .count()
+// Keep deliberate callbacks in the plan. Automatic answers should
+// first look outside both neighbouring phrases, even for future cues.
+fn scene_uses(cues: &[Cue], clip: usize, scene: &str, at: f64) -> (usize, bool) {
+    let mut visits = 0;
+    let mut nearby = false;
+    for c in cues.iter().filter(|c| c.clip == clip && matches!(&c.kind, CueKind::Scene(s) if s == scene)) {
+        visits += 1;
+        nearby |= (c.beat - at).abs() < 32.0;
+    }
+    (visits, nearby)
 }
 
+/// A scene to cut to from `cur` that shares a tag with `home` and is
+/// near `target` energy. Try the plan's picks before the whole list.
 fn alt_scene(
     scenes: &[String],
     chosen: &[String],
@@ -3722,7 +4022,7 @@ fn alt_scene(
     next: &str,
     target: f32,
     salt: usize,
-    uses: &dyn Fn(&str) -> usize,
+    uses: &dyn Fn(&str) -> (usize, bool),
 ) -> Option<String> {
     let tags = |s: &str| -> Vec<String> {
         scene_meta(s).tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
@@ -3734,23 +4034,33 @@ fn alt_scene(
     // every drop back to the same one or two scenes (sunburst 20 times).
     let score = |s: &String| {
         let shared = tags(s).iter().filter(|t| home_tags.contains(t)).count() as f32;
-        (scene_meta(s).energy - target).abs() - 0.25 * shared.min(2.0) + 0.2 * uses(s) as f32
+        scene_distance(s, target) - 0.25 * shared.min(2.0) + 0.2 * uses(s).0 as f32
     };
     let mut own: Vec<&String> = chosen
         .iter()
         .filter(ok)
         .filter(|s| s.as_str() != home)
-        .filter(|s| uses(s) + 1 < MAX_VISITS)
+        .filter(|s| {
+            let (count, nearby) = uses(s);
+            !nearby && count + 1 < MAX_VISITS
+        })
         .collect();
     own.sort_by(|x, y| score(x).total_cmp(&score(y)));
     if let Some(s) = own.get(salt % own.len().clamp(1, 3)) {
         return Some((*s).clone());
     }
     // The plan's own scenes are used up: a fresh one of the right energy.
-    let mut avoid: Vec<String> = scenes.iter().filter(|s| uses(s) > 0).cloned().collect();
+    let mut avoid: Vec<String> = scenes.iter().filter(|s| uses(s).0 > 0).cloned().collect();
     avoid.extend([cur.to_string(), home.to_string(), next.to_string()]);
     avoid.retain(|s| !s.is_empty());
-    pick_scene(scenes, target, &avoid, salt)
+    pick_scene(scenes, target, &avoid, salt).or_else(|| {
+        // A small enabled pool can run out halfway through a build.
+        // Relax distance, retaining the visit limit and the next landing.
+        scenes.iter().filter(ok)
+            .filter(|s| s.as_str() != home && uses(s).0 < MAX_VISITS)
+            .min_by(|x, y| score(x).total_cmp(&score(y)))
+            .cloned()
+    })
 }
 
 /// The pace the show needs whatever the plan said: drops and peaks change
@@ -3776,37 +4086,28 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
             if home == "void" {
                 continue;
             }
-            // Flights are journeys: give them 4 bars before a cut.
-            let hold = if scene_meta(&home).flight { 16.0 } else { 8.0 };
-            // Count from when the scene on screen came in (often the block
-            // before), so holds don't stack across a block edge.
-            let mut t = cues
-                .iter()
-                .filter(|c| c.clip == a.clip && c.beat <= b0 + 1e-6 && matches!(c.kind, CueKind::Scene(_)))
-                .map(|c| c.beat)
-                .fold(b0, |m, b| if m == b0 { b } else { m.max(b) })
-                .min(b0);
+            // Count the hold from the previous cut, but choose the next
+            // cut on the phrase. A stutter must never restart the grid.
             let mut k = 0;
-            loop {
-                let next = changes(cues, t + 0.01, b1).first().copied().unwrap_or(b1);
-                if next - t > hold + 0.01 && (t + hold).max(b0) < b1 {
-                    let at = (t + hold).max(b0);
-                    let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+            for at in std::iter::once(b0).chain(a.cut_offsets(bi).into_iter().map(|o| b0 + o as f64)) {
+                let last = cues.iter()
+                    .filter(|c| c.clip == a.clip && c.beat <= at && matches!(c.kind, CueKind::Scene(_)))
+                    .map(|c| c.beat)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let next = changes(cues, at + 0.01, b1).first().copied().unwrap_or(b1);
+                let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+                let hold = if scene_meta(&cur).flight { 16.0 } else { 8.0 };
+                if last.is_finite() && at - last >= hold - 0.01 && next - at >= 4.0 {
                     let after = changes(cues, at + 0.01, b1 + 0.01).first().and_then(|&b| scene_at(cues, a.clip, b)).unwrap_or_default();
                     // On through the drop's family, not back to its first
                     // scene: every drop ping-ponged to its home scene.
-                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    let uses = |s: &str| scene_uses(cues, a.clip, s, at);
                     let pick = alt_scene(scenes, chosen, &home, &cur, &after, 0.75, bi + k, &uses);
                     if let Some(p) = pick.filter(|p| *p != cur) {
                         cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
                         added += 1;
                     }
-                    t = at;
                     k += 1;
-                } else if next >= b1 {
-                    break;
-                } else {
-                    t = next;
                 }
             }
         }
@@ -3816,8 +4117,8 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
             if changes(cues, b0 + 0.01, b1).len() < 3 && span >= 8.0 {
                 let home = scene_at(cues, a.clip, b0).unwrap_or_default();
                 let drop_scene = scene_at(cues, a.clip, b1).unwrap_or_default();
-                for (j, off) in [8.0, 4.0, 2.0, 1.0].into_iter().enumerate() {
-                    let at = b1 - off;
+                for (j, off) in a.cut_offsets(bi).into_iter().enumerate() {
+                    let at = b0 + off as f64;
                     if at <= b0 || changes(cues, at - 0.5, at + 0.5).iter().any(|_| true) {
                         continue;
                     }
@@ -3828,7 +4129,7 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                         .first()
                         .and_then(|&b| scene_at(cues, a.clip, b))
                         .unwrap_or(drop_scene.clone());
-                    let uses = |s: &str| scene_uses(cues, a.clip, s);
+                    let uses = |s: &str| scene_uses(cues, a.clip, s, at);
                     if let Some(p) = alt_scene(scenes, chosen, &home, &cur, &after, 0.55 + 0.08 * j as f32, bi + j, &uses) {
                         cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
                         added += 1;
@@ -3842,13 +4143,37 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                 cues.push(Cue { clip: a.clip, beat: b0, beats: span, kind: CueKind::Drive(1.4) });
             }
         }
+        // A rise or release earns a speed ramp even if the model used the
+        // same cut pattern throughout. Keep existing drive, lyrics and
+        // camera flights intact. The ramp ends on the next phrase line.
+        if matches!(kind.as_str(), "groove" | "peak" | "breakdown") && b1 - b0 >= 16.0 {
+            let lift = a.phrase_lift(bi);
+            let falls_away = a.blocks.get(bi + 1).is_some_and(|(_, ns, ne)| {
+                mean(&a.energy[*s..=*e]) - mean(&a.energy[*ns..=*ne]) >= 0.25
+            });
+            // Thinner drums over a sustained loud chord can look like
+            // a fall. Save the slowdown for the actual release.
+            let ease = (lift < -0.12 && mean(&a.energy[*s..=*e]) < 0.75)
+                || (falls_away && lift < 0.1);
+            if (ease || (kind != "breakdown" && lift >= 0.12))
+                && scene_at(cues, a.clip, b0).is_some_and(|s| !scene_meta(&s).flight)
+                && !cues.iter().any(|c| c.clip == a.clip && c.beat < b1 && match &c.kind {
+                    CueKind::Drive(_) | CueKind::Text(_) => c.beat + c.beats > b0,
+                    CueKind::Scene(s) => c.beat >= b0 && scene_meta(s).flight,
+                    _ => false,
+                })
+            {
+                let speed = if ease { 0.72 } else { 1.2 + lift.min(0.35) };
+                cues.push(Cue { clip: a.clip, beat: b0, beats: b1 - b0, kind: CueKind::Drive(speed) });
+            }
+        }
         if !matches!(kind.as_str(), "drop" | "peak" | "silent") {
             held += hold_cap(a, cues, scenes, chosen, kind, b0, b1, bi);
         }
     }
     if added + held > 0 {
         warnings.push(format!(
-            "clip {}: {added} cut(s) added for pace (drops every 2 bars, builds accelerate), {held} long hold(s) split",
+            "clip {}: {added} cut(s) added for pace (phrase answers and build countdowns), {held} long hold(s) split",
             a.clip
         ));
     }
@@ -4238,8 +4563,7 @@ fn hold_limit(kind: &str, flight: bool) -> f64 {
     }
 }
 
-/// Splits a block's holds longer than `hold_limit` on the bar nearest
-/// their middle (not 3 bars + a 1-bar stub), never inside a stutter.
+/// Split long holds on phrase lines or two-bar answers, never inside a stutter.
 #[allow(clippy::too_many_arguments)]
 fn hold_cap(
     a: &ClipAnalysis,
@@ -4283,13 +4607,20 @@ fn hold_cap(
         let cur = scene_at(cues, a.clip, t.max(b0)).unwrap_or_default();
         let hold = hold_limit(kind, scene_meta(&cur).flight);
         let gap = next - t;
-        let step = if gap <= 2.0 * hold { gap / 2.0 } else { hold };
-        // On the block's 2-bar lines (it starts on the phrase), not just any
-        // bar: a split on an odd bar of the phrase read as off the music.
-        let at = (b0 + ((t + step - b0) / 8.0).round() * 8.0).clamp(b0, (b1 - 4.0).max(b0));
+        // A quiet hold can end on the next phrase. A groove can also
+        // answer at its midpoint. Never clamp a cut onto an odd bar.
+        let at = if t < b0 - 0.01 {
+            b0
+        } else if a.cut_offsets(bi).contains(&8) {
+            b0 + 8.0
+        } else {
+            b1
+        };
         let ok = !cur.is_empty()
             && cur != "void"
             && gap > hold + 0.01
+            && !(kind == "groove" && gap <= 16.0 && cues.iter().any(|c|
+                c.clip == a.clip && c.beat <= t && c.beat + c.beats >= next && matches!(c.kind, CueKind::Drive(_))))
             && at > t + 3.99
             && at < next - 3.99
             && !in_stutter(at);
@@ -4297,7 +4628,7 @@ fn hold_cap(
             .first()
             .and_then(|&b| scene_at(cues, a.clip, b))
             .unwrap_or_default();
-        let uses = |s: &str| scene_uses(cues, a.clip, s);
+        let uses = |s: &str| scene_uses(cues, a.clip, s, at);
         let pick = if ok { alt_scene(scenes, chosen, &cur, &cur, &after, target, bi + k, &uses) } else { None };
         match pick {
             Some(p) if p != cur => {
@@ -4473,7 +4804,8 @@ fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Ve
     }
 }
 
-fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+fn clear_for_text(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    let clip = a.clip;
     let span = |c: &Cue| (c.beat, c.beat + c.beats.max(0.0));
     let strobes: Vec<(f64, f64)> = cues
         .iter()
@@ -4499,6 +4831,24 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
             && strobes.iter().any(|&(s, e)| c.beat < e && c.beat + c.beats > s))
     });
     let dropped = before - cues.len();
+    // A lyric pickup just before a drop must not postpone the arrival by
+    // half a phrase. Never move a sung word to a different part of the song.
+    let mut pickups = 0;
+    cues.retain_mut(|c| {
+        if c.clip != clip || !matches!(c.kind, CueKind::Text(_)) { return true; }
+        for &bar in &a.drops {
+            let until = (bar * 4) as f64 - c.beat;
+            if until > 0.01 && until < c.beats {
+                pickups += 1;
+                if until < 2.0 || c.beats - until > 1.0 { return false; }
+                c.beats = until;
+            }
+        }
+        true
+    });
+    if pickups != 0 {
+        warnings.push(format!("clip {clip}: {pickups} text pickup(s) cleared for drop downbeats"));
+    }
     // The text windows, merged.
     let mut w: Vec<(f64, f64)> = cues
         .iter()
@@ -4519,6 +4869,16 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Scene(_)))
         .map(|c| c.beat)
         .collect();
+    // A lyric can delay a scene to a phrase line or its two-bar answer.
+    // Never turn the end of a word into the start of a new visual phrase.
+    let mut landings = Vec::new();
+    for (i, (_, start, _)) in a.blocks.iter().enumerate() {
+        let beat = (start * 4) as f64;
+        landings.push(beat);
+        if a.cut_offsets(i).contains(&8) {
+            landings.push(beat + 8.0);
+        }
+    }
     let mut late: Vec<usize> = Vec::new();
     for &(s, e) in &merged {
         // The transform on when the words arrive (folded from the fx cues).
@@ -4542,13 +4902,11 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         for (ci, c) in cues.iter_mut().enumerate().filter(|(_, c)| c.clip == clip) {
             let inside = c.beat > s + 0.01 && c.beat < e;
             match &c.kind {
-                // A cut at the card's first beat lands with it; later ones
-                // wait for the bar line after the words (at the words' own
-                // end, 177.4 or 212.9, every later cut read off the phrase),
-                // or go if another cut comes first.
+                // Keep a cut on the card's first beat. Drop a delayed
+                // cut if the next scene would already have taken over.
                 CueKind::Scene(_) if inside => {
-                    let to = (e / 4.0 - 1e-6).ceil() * 4.0;
-                    if scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
+                    let to = landings.iter().copied().find(|&b| b >= e - 1e-6).unwrap_or(a.beats);
+                    if to >= a.beats || scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
                         late.push(ci);
                     } else {
                         c.beats -= to - c.beat;
@@ -4561,7 +4919,7 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
                     fx_moved = true;
                     moved += 1;
                 }
-                CueKind::Echo(_) | CueKind::Accent(_) => {
+                CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_) => {
                     let (cs, ce) = (c.beat, c.beat + c.beats);
                     if cs < e && ce > s {
                         if cs < s {
@@ -4592,7 +4950,7 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
     for i in late.into_iter().rev() {
         cues.remove(i);
     }
-    cues.retain(|c| !(c.clip == clip && matches!(c.kind, CueKind::Echo(_) | CueKind::Accent(_)) && c.beats <= 0.01));
+    cues.retain(|c| !(c.clip == clip && matches!(c.kind, CueKind::Echo(_) | CueKind::Accent(_) | CueKind::Drive(_)) && c.beats <= 0.01));
     // Two cuts pushed to the same beat: the later pick wins.
     let mut seen: Vec<f64> = Vec::new();
     for i in (0..cues.len()).rev() {
@@ -4730,7 +5088,7 @@ fn raw_to_cue(item: &Value, clips: &[Clip], scenes: &[String], routines: &[Strin
                 .ok_or_else(|| anyhow!("unknown transition"))?,
         ),
         "echo" => CueKind::Echo(get("amount").and_then(Value::as_f64).unwrap_or(0.7).clamp(0.1, 1.0) as f32),
-        "drive" => CueKind::Drive(get("drive").or_else(|| get("x")).and_then(Value::as_f64).unwrap_or(1.4).clamp(1.0, 1.8) as f32),
+        "drive" => CueKind::Drive(get("drive").or_else(|| get("x")).and_then(Value::as_f64).unwrap_or(1.4).clamp(0.65, 1.8) as f32),
         "accent" => CueKind::Accent(
             get("accent")
                 .or_else(|| get("name"))
@@ -4864,6 +5222,18 @@ fn find_name(want: &str, pool: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_options_follow_provider() {
+        let openai = chat_body(AiProvider::OpenAi, "gpt-6.2-sol", "Return JSON", "Plan");
+        assert!(openai.get("temperature").is_none());
+        assert_eq!(openai["response_format"]["type"], "json_object");
+        assert_eq!(openai["model"], "gpt-6.2-sol");
+
+        let compatible = chat_body(AiProvider::Compatible, "local", "Return JSON", "Plan");
+        assert_eq!(compatible["temperature"], 0.6);
+        assert!(compatible.get("response_format").is_none());
+    }
 
     #[test]
     fn driving_and_flying_video_scenes_are_flight_scenes() {
@@ -5024,7 +5394,7 @@ mod tests {
             Cue { clip: 0, beat: 42.0, beats: 2.0, kind: CueKind::Strobe(true) },
         ];
         let mut w = Vec::new();
-        clear_for_text(0, &mut cues, &mut w);
+        clear_for_text(&analysis(), &mut cues, &mut w);
         let at = |pred: &dyn Fn(&CueKind) -> bool| -> Vec<f64> {
             let mut v: Vec<f64> = cues.iter().filter(|c| pred(&c.kind)).map(|c| c.beat).collect();
             v.sort_by(f64::total_cmp);
@@ -5311,6 +5681,186 @@ mod tests {
     }
 
     #[test]
+    fn two_bar_bridge_needs_repeated_evidence_to_move_the_grid() {
+        let mut energy = [0.36; 160];
+        let mut drums = [0.12; 160];
+        for (lo, hi) in [(82, 98), (118, 150)] {
+            energy[lo..hi].fill(0.9);
+            drums[lo..hi].fill(0.8);
+        }
+        assert_eq!(repeated_half_phrase(&[0, 82, 98], 0, &energy, &drums), None);
+        assert_eq!(repeated_half_phrase(&[0, 82, 98, 118, 150], 0, &energy, &drums), Some(82));
+        assert_eq!(repeated_half_phrase(&[0, 82, 98, 118], 0, &energy, &[0.5; 160]), None);
+        let flat = [0.1; 160];
+        let (_, marks) = find_boundaries(&energy, &drums, &flat, &flat, &flat, &[], &[], &[0, 80]);
+        assert_eq!(marks, [0, 80]);
+    }
+
+    #[test]
+    fn leave_the_silent_tail_alone() {
+        let mut a = analysis();
+        a.blocks[7].0 = "silent".into();
+        let scenes = ["aurora", "levels", "void"].map(String::from);
+        for requested in ["levels", "aurora", "void"] {
+            let plan = json!([
+                {"block":0,"scene":"levels"}, {"block":5,"scene":"aurora"},
+                {"block":6,"scene":"aurora"}, {"block":7,"scene":requested}
+            ]);
+            let mut cues = Vec::new();
+            expand_plan(plan.as_array().unwrap(), std::slice::from_ref(&a), &scenes, &[], &[], &mut cues, &mut vec![]);
+            // The pace pass can split a long hold in the preceding
+            // breakdown. Whichever shot is live at its end must stay.
+            let previous = scene_at(&cues, 0, 111.9).unwrap();
+            let expected = if requested == "void" { "void" } else { &previous };
+            assert_eq!(scene_at(&cues, 0, 127.0).as_deref(), Some(expected));
+            if requested != "void" {
+                assert!(!cues.iter().any(|c| c.beat >= 112. && matches!(c.kind, CueKind::Scene(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn fills_respect_the_vocal_rest_and_planned_silence() {
+        let mut a = analysis();
+        a.vocal[5] = 1.0;
+        a.fills = vec![5, 15, 23];
+        let scenes = ["levels", "aurora", "rave_hall"].map(String::from);
+        let plan = json!([
+            {"block":0,"scene":"aurora"}, {"block":1,"scene":"levels","fill":"strobe"},
+            {"block":3,"scene":"levels","fill":"none"},
+            {"block":4,"scene":"rave_hall","blackout":true,"transition":"flash"},
+            {"block":5,"scene":"levels","fill":"flash"},
+            {"block":6,"scene":"aurora"}
+        ]);
+        let mut cues = Vec::new();
+        expand_plan(plan.as_array().unwrap(), &[a], &scenes, &[], &[], &mut cues, &mut vec![]);
+        assert!(!cues.iter().any(|c| matches!(c.kind, CueKind::Strobe(true) | CueKind::Blackout(true))));
+    }
+
+    #[test]
+    fn roll_needs_a_run_above_the_local_groove() {
+        let mut hits = vec![0.1; 12 * 8];
+        for b in hits.chunks_exact_mut(8) {
+            b[0] = 1.0;
+            b[4] = 1.0;
+        }
+        hits[5 * 8 + 4] = 0.1;
+        hits[5 * 8 + 5..6 * 8].fill(0.9);
+        hits[9 * 8 + 4..10 * 8].fill(0.9);
+        assert_eq!(roll_bars(&hits), [(5, 3), (9, 4)]);
+        assert!(roll_bars(&[0.9; 96]).is_empty());
+        assert!(roll_bars(&[0.0; 96]).is_empty());
+    }
+
+    #[test]
+    fn bass_run_needs_no_broadband_fill_and_follows_the_grid() {
+        let mut bass = vec![0.0; 2400];
+        let grid = |beat: f64| 0.3 + beat * 0.5 + (beat - 16.0).max(0.0) * 0.04;
+        for beat in [22.5, 23.0, 23.5] {
+            bass[(grid(beat) * 100.0).round() as usize] = 0.12;
+        }
+        assert_eq!(roll_fills(&[], &bass, 100.0, &grid, 10), [(5, 3)]);
+        bass.fill(0.12);
+        assert!(roll_fills(&[], &bass, 100.0, &grid, 10).is_empty());
+    }
+
+    #[test]
+    fn chops_use_the_current_scene_and_restore_the_transition() {
+        use crate::timeline::Transition;
+        let mut a = analysis();
+        a.fills = vec![5, 7];
+        a.rolls = vec![(5, 3), (7, 4)];
+        let scenes = ["aurora", "levels", "helix"].map(String::from);
+        let mut cues = vec![
+            Cue { clip: 0, beat: 16.0, beats: 4.0, kind: CueKind::Transition(Transition::Dissolve) },
+            Cue { clip: 0, beat: 16.0, beats: 112.0, kind: CueKind::Scene(scenes[0].clone()) },
+            Cue { clip: 0, beat: 24.0, beats: 104.0, kind: CueKind::Scene(scenes[1].clone()) },
+            Cue { clip: 0, beat: 32.0, beats: 96.0, kind: CueKind::Scene(scenes[2].clone()) },
+            Cue { clip: 0, beat: 32.0, beats: 4.0, kind: CueKind::Transition(Transition::Zoom) },
+        ];
+        assert_eq!(add_fills(&a, &[None; 8], &scenes, &mut cues), 2);
+        for (beat, name) in [(22.5, 2), (23.0, 0), (23.5, 2), (24.0, 1), (30.0, 2), (30.5, 1), (31.0, 2), (31.5, 1), (32.0, 2)] {
+            assert_eq!(scene_at(&cues, 0, beat).as_ref(), Some(&scenes[name]));
+        }
+        let trans: Vec<_> = cues.iter().filter_map(|c| match c.kind {
+            CueKind::Transition(t) => Some((c.beat, t)), _ => None,
+        }).collect();
+        assert_eq!(&trans[2..], &[(22.5, Transition::Cut), (24.0, Transition::Dissolve), (30.0, Transition::Cut)]);
+    }
+
+    #[test]
+    fn a_pickup_with_no_spare_scene_returns_before_the_downbeat() {
+        let mut a = analysis();
+        a.fills = vec![7];
+        a.rolls = vec![(7, 3)];
+        let scenes = ["aurora", "levels", "halloween", "block_tunnel", NEON_SIGN].map(String::from);
+        let initial = vec![scene(16.0, "aurora"), scene(32.0, "levels")];
+        let mut cues = initial.clone();
+        assert_eq!(add_fills(&a, &[None; 8], &scenes, &mut cues), 1);
+        assert_eq!(scene_at(&cues, 0, 30.5), Some(scenes[1].clone()));
+        assert_eq!(scene_at(&cues, 0, 31.5), Some(scenes[0].clone()));
+        assert_eq!(scene_at(&cues, 0, 32.0), Some(scenes[1].clone()));
+        for kind in [CueKind::Blackout(true), CueKind::Text(Default::default()), CueKind::Scene("levels".into())] {
+            let mut cues = initial.clone();
+            cues.push(Cue { clip: 0, beat: 31.0, beats: 1.0, kind });
+            assert_eq!(add_fills(&a, &[None; 8], &scenes, &mut cues), 0);
+        }
+        a.lines.push(SungLine { b0: 31.0, b1: 33.0, ..Default::default() });
+        assert_eq!(add_fills(&a, &[None; 8], &scenes, &mut initial.clone()), 0);
+    }
+
+    #[test]
+    fn a_sustained_chorus_is_not_a_fill() {
+        let mut onsets = vec![0.1; 128];
+        onsets[82..84].copy_from_slice(&[0.74, 0.69]);
+        onsets[89..91].copy_from_slice(&[0.82, 0.8]);
+        assert_eq!(playable_fills(&[81, 82, 83, 89, 90, 118], &[82, 118], &onsets), [81, 89]);
+    }
+
+    #[test]
+    fn quiet_build_and_long_peak_change_pace_without_moving_the_grid() {
+        let mut a = analysis();
+        a.onsets[12..16].fill(0.02);
+        assert!(a.cut_offsets(3).is_empty());
+        for i in 5..8 { a.blocks[i].0 = "peak".into(); }
+        assert_eq!(a.cut_offsets(5), [8]);
+        assert!(a.cut_offsets(6).is_empty());
+        assert_eq!(a.cut_offsets(7), [8]);
+        a.energy[24..28].copy_from_slice(&[0.55, 0.55, 0.87, 0.88]);
+        assert_eq!(a.cut_offsets(6), [8]);
+        assert_eq!(a.block_delta(6, &a.energy), 21);
+    }
+
+    #[test]
+    fn protect_the_drop_and_release_motion_for_words() {
+        let a = analysis();
+        let title = |beat, beats| Cue {
+            clip: 0, beat, beats, kind: CueKind::Text(crate::text::TextSpec::default()),
+        };
+        let mut cues = vec![scene(48.0, "aurora"), scene(64.0, "levels"),
+            title(62.5, 8.0), title(72.0, 4.0),
+            Cue { clip: 0, beat: 64., beats: 16., kind: CueKind::Drive(1.4) }];
+        clear_for_text(&a, &mut cues, &mut vec![]);
+        assert!(cues.iter().any(|q| q.beat == 64. && matches!(q.kind, CueKind::Scene(_))));
+        assert!(!cues.iter().any(|q| q.beat == 62.5));
+        assert!(cues.iter().any(|q| matches!(q.kind, CueKind::Drive(_)) && q.beats == 8.));
+    }
+
+    #[test]
+    fn groove_motion_follows_phrase_dynamics() {
+        let mut a = analysis();
+        a.energy[4..12].copy_from_slice(&[0.9, 0.8, 0.6, 0.5, 0.5, 0.6, 0.8, 0.9]);
+        assert!(a.cut_offsets(1).is_empty());
+        assert_eq!(a.cut_offsets(2), [8]);
+        let scenes = ["aurora", "levels", "pulse_grid", "led_wall"].map(String::from);
+        let mut cues = vec![scene(16., "pulse_grid"), scene(32., "levels"), scene(48., "aurora")];
+        pace_show(&a, &mut cues, &scenes, &scenes, &mut vec![]);
+        assert!(!cues.iter().any(|c| c.beat == 24.));
+        assert!(cues.iter().any(|c| c.beat == 16. && matches!(c.kind, CueKind::Drive(x) if x < 1.0)));
+        assert!(cues.iter().any(|c| c.beat == 32. && c.beats == 16. && matches!(c.kind, CueKind::Drive(x) if x > 1.3)));
+    }
+
+    #[test]
     fn no_scene_comes_on_more_than_four_times() {
         // Three drops each ping-ponging stage_rig and beam_sweep.
         let mut cues: Vec<Cue> = (0..18)
@@ -5445,6 +5995,7 @@ mod tests {
             builds: vec![],
             vocals: vec![],
             fills: vec![],
+            rolls: vec![],
             beat_onsets: vec![],
             first_beat: 0.0,
             beat_times: Vec::new(),
@@ -5454,6 +6005,28 @@ mod tests {
             stutters: vec![],
             phrase_marks: vec![],
         }
+    }
+
+    #[test]
+    fn prompt_distinguishes_drum_activity_from_allowed_cut_offsets() {
+        let mut a = analysis();
+        a.energy[4..8].copy_from_slice(&[0.25, 0.5, 0.75, 1.0]);
+        a.beat_onsets = vec![1.0; 126]; // final bar is only two beats
+        a.beat_onsets[16..22].fill(0.05);
+        let scenes = ["aurora".into(), "video_city_drive".into()];
+        let prompt = user_prompt(&[a], &[], &scenes, &[], &[], &SceneHistory::default());
+        let data: Value = serde_json::from_str(&prompt).unwrap();
+        let blocks = &data["clips"][0]["blocks"];
+        assert_eq!(blocks[0]["cut_offsets"], json!([]));
+        assert_eq!(blocks[1]["cut_offsets"], json!([8]));
+        assert_eq!(blocks[3]["cut_offsets"], json!([8, 12, 14, 15]));
+        assert_eq!(blocks[1]["bar_energy"], json!([25, 50, 75, 100]));
+        assert_eq!(blocks[1]["beat_drums"], "......##########");
+        assert_eq!(blocks[7]["beat_drums"], "##############");
+        let catalogue = data["scenes"].as_array().unwrap();
+        let drive = catalogue.iter().find(|s| s["name"] == "video_city_drive").unwrap();
+        assert_eq!(drive["flight"], true);
+        assert_eq!(drive["clean"], true);
     }
 
     /// Every scene the AI can plan has a catalogue entry (what it shows, its
@@ -5689,6 +6262,35 @@ mod tests {
     }
 
     #[test]
+    fn drum_hits_and_lyric_ends_do_not_move_scene_changes_off_phrase() {
+        let scenes = ["aurora", "levels", "pulse_grid", "rave_hall", "led_wall"].map(String::from);
+        let a = analysis();
+        let text = r#"{"plan":[
+            {"block":0,"scene":"aurora","cuts":[{"beat":8,"scene":"levels"}]},
+            {"block":1,"scene":"levels","cuts":[{"beat":4,"scene":"led_wall"},
+                {"beat":6,"scene":"aurora"},{"beat":8,"scene":"pulse_grid"},
+                {"beat":12,"scene":"led_wall"}]},
+            {"block":2,"scene":"aurora"},
+            {"block":3,"scene":"levels","cuts":[{"beat":3,"scene":"aurora"}]},
+            {"block":4,"scene":"rave_hall"}
+        ]}"#;
+        let (cues, _) = parse_response(text, &[clip()], std::slice::from_ref(&a), &scenes, &[], &[]).unwrap();
+        let changes: Vec<_> = cues.iter().filter_map(|c| match &c.kind {
+            CueKind::Scene(n) if c.beat < 32.0 => Some((c.beat, n.as_str())),
+            _ => None,
+        }).collect();
+        assert_eq!(changes, [(0.0, "aurora"), (16.0, "levels"), (24.0, "pulse_grid")]);
+        assert!(!cues.iter().any(|c| c.beat == 51.0 && matches!(c.kind, CueKind::Scene(_))));
+
+        let mut cues = vec![scene(16.0, "levels"), Cue {
+            clip: 0, beat: 14.0, beats: 5.5,
+            kind: CueKind::Text(crate::text::TextSpec { text: "HI".into(), ..Default::default() }),
+        }];
+        clear_for_text(&a, &mut cues, &mut vec![]);
+        assert_eq!(cues[0].beat, 24.0);
+    }
+
+    #[test]
     fn plan_cuts_fills_and_text_seq() {
         let scenes: Vec<String> = ["aurora", "rave_hall", "tunnel", "levels", "void"]
             .iter()
@@ -5715,14 +6317,11 @@ mod tests {
             cues.iter().filter(|c| matches!(&c.kind, CueKind::Scene(_)) && c.beat > 16.0 && c.beat < 32.0).count(),
             1
         );
-        // The fill into the drop (bar 15) gets an automatic hit — on a
-        // non-flight scene, a strobe over the fill's last two beats.
-        let strobe: Vec<(f64, f64)> = cues
-            .iter()
-            .filter(|c| matches!(c.kind, CueKind::Strobe(true)))
-            .map(|c| (c.beat, c.beats))
-            .collect();
-        assert_eq!(strobe, vec![(62.0, 2.0)]);
+        // The fill into the drop (bar 15) defaults to a short chop.
+        for b in [62.0, 62.5, 63.0, 63.5] {
+            assert!(at(b).any(|c| matches!(c.kind, CueKind::Scene(_)) && c.beats == 0.5));
+        }
+        assert!(!cues.iter().any(|c| matches!(c.kind, CueKind::Strobe(true))));
         // The strobe asked for on the tunnel scene (bar 21) becomes a stutter.
         assert!(!cues.iter().any(|c| matches!(c.kind, CueKind::Strobe(true)) && c.beat >= 84.0 && c.beat < 88.0));
         assert!(at(86.0).any(|c| matches!(c.kind, CueKind::Scene(_))));
@@ -5744,6 +6343,19 @@ mod tests {
         );
         // "at" lands a word mid-block.
         assert!(at(102.0).any(|c| matches!(&c.kind, CueKind::Text(s) if s.text == "FREE" && s.fx == crate::text::TextFx::Bounce)));
+    }
+
+    #[test]
+    fn an_editor_phrase_shift_survives_a_flat_section() {
+        let flat = |marks: &[usize]| finish_analysis(
+            0, "x", 120.0, 92.0, vec![0.7; 23], vec![0.5; 23],
+            vec![0.0; 23], vec![0.0; 23], vec![0.0; 23], &[], marks,
+        );
+        let a = flat(&[0, 11]);
+        let starts: Vec<_> = a.blocks.iter().map(|b| b.1).collect();
+        assert_eq!(starts, [0, 4, 8, 11, 15, 19]);
+        assert!(a.cut_offsets(2).is_empty());
+        assert_eq!(flat(&[]).phrase_marks, [0]);
     }
 
     #[test]

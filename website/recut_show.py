@@ -17,10 +17,10 @@ crystal_cave canyon_run subway_rush prism_field rave_hall arch_run sunburst beam
 gyroid_drift torus_dance cathedral light_trails sparks vortex""".split()
 GROOVE = """city_rain bokeh_lights nebula eq_skyline ink fluid dot_wave bubble_room wire_terrain synthwave polar_bloom
 helix plasma comets ribbons orbiters stardrive moire echo_tunnel cosmic_nest julia_portal kaleido voronoi_pulse
-warp_grid sunset_waves caustics glow_surf firefly_forest deep_blue orbit_night chrome_bloom led_wall tunnel
+warp_grid sunset_waves caustics glow_surf firefly_forest orbit_night chrome_bloom led_wall tunnel
 desert_highway salt_flats""".split()
-CALM = """aurora_veil aurora_wave deep_blue glacier_cave rain_window orbit_night salt_flats cathedral firefly_forest
-glow_surf bokeh_lights nebula ocean caustics sunset_waves infinity_room chrome_bloom light_trails clouds""".split()
+CALM = """aurora_veil aurora_wave glacier_cave rain_window orbit_night salt_flats cathedral firefly_forest
+glow_surf bokeh_lights nebula ocean caustics sunset_waves infinity_room chrome_bloom light_trails""".split()
 
 
 class Pool:

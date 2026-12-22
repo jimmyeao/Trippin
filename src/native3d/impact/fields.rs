@@ -120,8 +120,9 @@ impl Stage<'_> {
         }
     }
 
-    pub(super) fn rain(&mut self) {
-        let swing = 0.49 * self.t.sin();
+    pub(super) fn rain(&mut self, clock: f64, strike: u32) {
+        let width = self.o.aspect.clamp(0.4, 1.);
+        let swing = 0.49 * self.t.sin() * width;
         self.o.cam = Cam {
             pos: [swing, 0.79 + 0.15 * self.t.cos(), -4.2],
             look: [swing * 0.45, 0.44, 0.],
@@ -167,27 +168,75 @@ impl Stage<'_> {
                 0.,
             );
         }
-        // Crown lips and ejecta travel with the same kick waves as the floor.
+        // g[18..22] are the four kick fronts. Keep the same world-space
+        // origin when a newer kick pushes an older one down the queue.
         for (j, age) in self.o.g[6].into_iter().enumerate() {
-            if !(0.0..0.84).contains(&age) {
-                continue;
+            self.o.g[18 + j] = [0.; 4];
+            if age >= 0. {
+                let id = strike.wrapping_sub(j as u32);
+                let side = if id % 2 == 0 { 1. } else { -1. };
+                let across = side * (0.12 + 0.54 * width * hash(id ^ 137));
+                let z = -1.28 + 2.34 * hash(id ^ 197);
+                let size = (0.78 + 0.19 * hash(id ^ 463)) * width.sqrt();
+                self.splash(18 + j, id, across, z, age, size);
             }
-            let x = age / 0.84;
-            for i in 0..108 {
-                let h = hash(i);
-                let a = i as f32 * TAU / 108.;
-                let r = 0.08 + x * (1.07 + 0.62 * h);
-                let height = 4. * x * (1. - x) * (0.12 + 0.48 * h * h);
-                let p = [r * a.cos(), height, r * a.sin() - 0.62];
-                let size = 0.023 * (1. - x) * (0.41 + 0.88 * h);
-                self.part(
-                    BEAD,
-                    Xf::trs(p, I3, [size, size * 1.7, size]),
-                    DROP,
-                    mix(self.a, self.c, h),
-                    j as f32,
-                );
-            }
+        }
+
+        // Stagger smaller drops even between kicks. Jump across the pool
+        // in coprime steps so consecutive contacts rarely overlap.
+        // Each slot changes position only after its last ripple has faded.
+        for j in 0..13u32 {
+            let cycle = clock / 1.8 + (j as f64 + 0.63 * f64::from(hash(j + 41))) / 13.;
+            let age = cycle.fract() as f32 * 1.8 - 0.48;
+            let id = (cycle as u32).wrapping_mul(13).wrapping_add(j + 1000);
+            let lane = (j * 5 % 13) as f32;
+            let across = (lane - 6.) * 0.125 + (hash(id) - 0.5) * 0.14;
+            let z = -1.96 + 4.07 * hash(id ^ 71);
+            self.splash(22 + j as usize, id, across, z, age, 0.28 + 0.22 * hash(id ^ 79));
+        }
+    }
+
+    fn splash(&mut self, slot: usize, id: u32, across: f32, z: f32, age: f32, scale: f32) {
+        // Place impacts across the visible width at this depth. The
+        // moving camera can pass them without dragging the water along.
+        let half_width = (z - self.o.cam.pos[2]) * (0.5 * self.o.cam.fov).to_radians().tan();
+        let x = across * half_width * self.o.aspect;
+        // Ballistic flight time grows with the square root of height.
+        // The wet surface uses exactly the same centre, age and scale.
+        let root = scale.sqrt();
+        let t = age / root;
+        self.o.g[slot] = [x, z, t, scale];
+        if age < 0. {
+            let h = 3.4 * (1. - (1. + age / 0.48).powi(2));
+            let wind = 0.11 * self.t.sin();
+            let r = 0.035 * scale;
+            self.part(
+                SPECIAL,
+                Xf::trs([x + wind * h, h, z], euler(0., 0., -wind.to_degrees()), [r, r * 4., r]),
+                DROP,
+                mix(self.a, self.c, hash(id)),
+                0.,
+            );
+            return;
+        }
+        if t >= 0.84 {
+            return;
+        }
+        let life = t / 0.84;
+        let count = if slot < 22 { 96 } else { 44 };
+        for i in 0..count {
+            let h = hash(id.wrapping_mul(113).wrapping_add(i));
+            let a = (i as f32 + h * 0.47) * TAU / count as f32;
+            let r = scale * (0.08 + life * (1.07 + 0.62 * h));
+            let height = scale * 4. * life * (1. - life) * (0.12 + 0.48 * h * h);
+            let size = 0.023 * root * (1. - life) * (0.41 + 0.88 * h);
+            self.part(
+                BEAD,
+                Xf::trs([x + r * a.cos(), height, z + r * a.sin()], I3, [size, size * 1.7, size]),
+                DROP,
+                mix(self.a, self.c, h),
+                slot as f32,
+            );
         }
     }
 
