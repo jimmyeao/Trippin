@@ -358,7 +358,6 @@ impl Panel {
             "Trippin — control",
             winit::dpi::LogicalSize::new(980, 640),
             anchor,
-            true, // floats above a fullscreen visuals window
         )?;
         // Library grid + inspector need room; below this it gets cramped.
         win.window

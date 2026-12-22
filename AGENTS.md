@@ -222,6 +222,13 @@ overlays.
   (master failed from 1.1 build 3 until 1.2 build 4).
 - **Never commit:** `trippin.json` (user settings), `snaps/`, `target/`,
   recordings, or API keys.
+- **Control and editor windows** use normal stacking. F1 raises a covered
+  panel and hides a focused one. F2 restores and focuses the editor.
+- **Timeline selection** (`src/editor/selection.rs`) follows cue indices
+  through a stable time sort, even when the copies are identical. Group
+  moves snap one beat delta for all lanes. Keep the cue history separate
+  from song and phrase changes. The clipboard accepts a single cue or an
+  array of cues under the same `trippin-cue\n` prefix.
 - **Timeline editor:** cue blocks draw clamped to the next same-track cue's
   start (`vis_end` in `editor.rs`) — AI scene cues all run to the song end
   and would otherwise stack. egui-winit turns Ctrl+X/C/V into

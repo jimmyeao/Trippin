@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{Icon, Window, WindowLevel};
+use winit::window::{Icon, Window};
 
 use crate::render::Gpu;
 
@@ -65,8 +65,7 @@ pub struct EguiWin {
 }
 
 impl EguiWin {
-    /// `on_top` floats the window (the control panel wants this); `anchor`
-    /// positions the window near another window's monitor.
+    /// Both tools use normal window stacking on the anchor's monitor.
     pub fn new(
         event_loop: &ActiveEventLoop,
         gpu: Gpu,
@@ -77,16 +76,11 @@ impl EguiWin {
         // quarter of the area on Macs.
         size: winit::dpi::LogicalSize<u32>,
         anchor: Option<&Window>,
-        on_top: bool,
     ) -> anyhow::Result<Self> {
         let mut attrs = Window::default_attributes()
             .with_title(title)
             .with_inner_size(size)
             .with_window_icon(icon);
-        if on_top {
-            // A floating console must never hide behind a fullscreen frame.
-            attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
-        }
         // Spawn on the same monitor as the visuals window — the OS default
         // position can land on another screen or behind the fullscreen window.
         if let Some(main) = anchor {
@@ -94,14 +88,11 @@ impl EguiWin {
                 let mp = mon.position();
                 let ms = mon.size();
                 attrs = attrs.with_position(winit::dpi::PhysicalPosition::new(
-                    mp.x + ms.width as i32 - size.width as i32 - 24,
+                    mp.x + ms.width.saturating_sub(size.to_physical::<u32>(mon.scale_factor()).width + 24) as i32,
                     mp.y + 24,
                 ));
             }
         }
-        // Deliberately NOT focused: the visuals keep keyboard focus so hotkeys
-        // behave identically whether the window is up or not. Clicking it
-        // focuses it as usual.
         let window = Arc::new(event_loop.create_window(attrs)?);
         let surface = gpu.instance.create_surface(window.clone())?;
         let wsize = window.inner_size();

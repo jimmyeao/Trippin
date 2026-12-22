@@ -152,7 +152,7 @@ impl Clip {
 /// A visual action pinned to a beat inside one clip. `beat` counts from 0 at
 /// the clip's `first_beat`, so integer beats are the grid and quarters are
 /// `x.25`/`x.5`/`x.75`. The cue moves with its clip if the clip is dragged.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Cue {
     /// Index into `Timeline::clips`.
     #[serde(default)]

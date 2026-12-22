@@ -2658,6 +2658,15 @@ fn apply_render(
     shared.dirty.store(true, Ordering::Relaxed);
 }
 
+fn show_tool(window: &Window) {
+    window.set_visible(true);
+    if window.is_minimized() == Some(true) {
+        window.set_minimized(false);
+    }
+    window.request_redraw();
+    window.focus_window();
+}
+
 struct App {
     /// Moved into the render thread once the window exists.
     audio: Option<AudioEngine>,
@@ -2805,16 +2814,17 @@ impl App {
                     // The panel is created once and hidden/shown — no window or
                     // surface churn per press, nothing can half-open.
                     Some(p) => {
-                        let show = p.window.is_visible() == Some(false);
-                        p.window.set_visible(show);
-                        if !show {
+                        // A visible panel can be behind the editor or visuals.
+                        let show = !p.window.has_focus();
+                        if show {
+                            show_tool(&p.window);
+                        } else {
+                            p.window.set_visible(false);
                             // A pending learn behind a hidden window would
                             // eat the next pad press.
                             p.midi_learn = None;
                         }
-                        if show {
-                            p.window.request_redraw();
-                        } else if let Some(w) = &self.window {
+                        if !show && let Some(w) = &self.window {
                             // Hand focus back to the visuals so hotkeys keep
                             // working after the panel disappears.
                             w.focus_window();
@@ -2968,14 +2978,15 @@ impl App {
     /// Show the timeline editor, creating it on first use.
     fn open_editor(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(e) = &self.editor {
-            e.window.set_visible(true);
-            e.window.request_redraw();
-            e.window.focus_window();
+            show_tool(&e.window);
             return;
         }
         let Some(gpu) = self.gpu.clone() else { return };
         match editor::Editor::new(event_loop, gpu, self.icon.clone(), self.window.as_deref()) {
-            Ok(e) => self.editor = Some(e),
+            Ok(e) => {
+                show_tool(&e.window);
+                self.editor = Some(e);
+            }
             Err(e) => eprintln!("timeline editor failed to open: {e:#}"),
         }
     }
@@ -3852,7 +3863,8 @@ impl ApplicationHandler<AppEvent> for App {
                         // The hotkey map keys on the letter alone, so Ctrl+C
                         // would otherwise fire C's binding (next routine).
                         let ctrl_char = matches!(event.logical_key, Key::Character(_))
-                            && self.mods.control_key();
+                            && (self.mods.control_key()
+                                || (cfg!(target_os = "macos") && self.mods.super_key()));
                         // Text-producing keys plus the editing keys belong to a
                         // focused field; arrows stay global (scene next/prev).
                         let text_like = matches!(event.logical_key, Key::Character(_))
@@ -3867,7 +3879,9 @@ impl ApplicationHandler<AppEvent> for App {
                                         | winit::keyboard::NamedKey::Tab
                                 )
                             );
-                        if (typing && text_like) || ctrl_char {
+                        let clear_selection = matches!(event.logical_key, Key::Named(winit::keyboard::NamedKey::Escape))
+                            && self.editor.as_ref().is_some_and(|ed| ed.has_selection());
+                        if (typing && text_like) || ctrl_char || clear_selection {
                             // The queued op and the Copy/Cut/Paste event
                             // egui-winit generates for the same press merge
                             // into one action in the editor's run_ui.

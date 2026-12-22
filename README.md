@@ -199,7 +199,7 @@ Default keys (all rebindable in the panel):
 | N | show the now-playing card again |
 | K | save a clip (the replay buffer) |
 | J | record the whole set: start / stop |
-| F1 | show / hide the control panel |
+| F1 | bring controls forward, or hide them if already focused |
 | Esc | leave fullscreen (it never quits; close the window to quit) |
 | (unbound) | **hold** effects, best on a MIDI pad: echo trails while held; the dancer (and logo) burst out while held and re-form when you let go |
 | (unbound) | Look 1 to 8: recall the saved Look on that slot (bind keys or pads on the Keys page) |
@@ -932,6 +932,15 @@ boundaries and cue transitions land on the "one", not just on beats.
 - **Play** (`T`) plays the track through the speakers *and* the analyser, so
   the visuals react to the song itself; live input resumes when it ends or
   you stop it. Click/drag empty strip space to scrub the edit cursor.
+- **Select cues** in the editor with Ctrl+click (Cmd+click on Mac). Shift+click
+  selects a range on one lane, or all lanes between two times if you click
+  another lane. Shift+drag draws a box. Ctrl+A selects all and Esc clears.
+- **Move a group** by dragging any selected cue. The inspector can shift the
+  group by a quarter beat, a beat, a bar or four bars. Cues stay on their own
+  songs and lanes. Click one cue to trim its edges or change its text lane.
+- **Edit a group** with Ctrl+C/X/V or Delete. Paste starts at the edit cursor.
+  Ctrl+Z undoes a cue edit and Ctrl+Shift+Z redoes it. Use Cmd on Mac.
+  Changing songs, shifting phrases or rebuilding a show resets cue history.
 - **Cues** are dragged from the editor's left palette onto the strip,
   snapped to quarter-beats (the `snap` toggle), edited below, or
   right-clicked to delete. A cue can cut to a scene, step scenes, switch
