@@ -20,6 +20,7 @@ use crate::render::Gpu;
 use crate::timeline::{Cue, CueKind, PlayMode, SongCtl, Timeline, TimelineState};
 use crate::ui_theme as t;
 
+mod choices;
 mod selection;
 use selection::{History, Selection};
 
@@ -75,6 +76,7 @@ pub struct Editor {
     text_draft: crate::text::TextSpec,
     /// AI show-builder dialog open.
     ai_open: bool,
+    ai_picker: choices::Picker,
     /// Clear existing cues before applying the generated show.
     ai_replace: bool,
     /// Shared state with the AI worker thread (analysis + API call).
@@ -155,6 +157,7 @@ impl Editor {
                 ..Default::default()
             },
             ai_open: false,
+            ai_picker: choices::Picker::default(),
             ai_replace: true,
             lib_tab: LibTab::Scenes,
             lib_filter: String::new(),
@@ -205,9 +208,10 @@ impl Editor {
         let mut cmd = Vec::new();
         // Read before the timeline lock is taken (lock order: AGENTS.md);
         // a change goes back as a command.
-        let (accent_shows, lyrics_online, camera_enabled) = {
+        let (accent_shows, lyrics_online, camera_enabled, mut ai_conf) = {
             let s = settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.accent_shows, s.lyrics_online, !s.camera.trim().is_empty())
+            (s.accent_shows, s.lyrics_online, !s.camera.trim().is_empty(),
+                self.ai_open.then(|| crate::ai::AiConf::from_settings(&s)))
         };
 
         // Scene thumbnails rendered on the render thread land in the shared
@@ -296,6 +300,7 @@ impl Editor {
         let (lib_tab, lib_filter) = (&mut self.lib_tab, &mut self.lib_filter);
         let text_draft = &mut self.text_draft;
         let (ai_open, ai_replace, ai_job) = (&mut self.ai_open, &mut self.ai_replace, &self.ai_job);
+        let ai_picker = &mut self.ai_picker;
         let file_pick = &self.file_pick;
 
         let frame = self.win.frame(|ui| {
@@ -539,6 +544,7 @@ impl Editor {
                                         .clicked()
                                     {
                                         *ai_open = !*ai_open;
+                                        if *ai_open { crate::video::rescan(); }
                                     }
                                     if ui
                                         .checkbox(&mut doc.dancers, "Dancers")
@@ -646,19 +652,18 @@ impl Editor {
                     Err(e) => *message = format!("AI failed: {e}"),
                 }
             }
-            if *ai_open {
+            if *ai_open && let Some(conf) = ai_conf.as_mut() {
                 let mut open = true;
                 egui::Window::new("AI show builder")
                     .open(&mut open)
                     .collapsible(false)
-                    .default_width(430.0)
+                    .default_width(480.0)
+                    .default_height(545.0)
+                    .default_pos(egui::pos2(20.0, 20.0))
+                    .vscroll(true)
                     .show(ui, |ui| {
                         // Provider, model and key live on the control
                         // panel's Settings page — summarise them here.
-                        let conf = {
-                            let s = settings.lock().unwrap_or_else(|e| e.into_inner());
-                            crate::ai::AiConf::from_settings(&s)
-                        };
                         let model = if conf.model.is_empty() {
                             "default model".to_string()
                         } else {
@@ -669,8 +674,15 @@ impl Editor {
                         if conf.key.is_empty() && conf.provider != crate::ai::AiProvider::Compatible {
                             ui.colored_label(t::WARN, "No API key set.");
                         }
-                        ui.checkbox(ai_replace, "replace existing cues");
+                        ui.add_space(2.0);
                         let busy = ai_job.lock().unwrap_or_else(|e| e.into_inner()).busy;
+                        let original = conf.choices.clone();
+                        let can_build = ui.add_enabled_ui(!busy, |ui| {
+                            ai_picker.show(ui, &mut conf.choices, conf.camera, scenes, scene_titles)
+                        }).inner;
+                        if original != conf.choices {
+                            cmd.push(UiCommand::AiChoices(conf.choices.clone()));
+                        }
                         // Lyrics still being placed by ear: the show would be built on
                         // the old timings (or wait inside the build with no word why).
                         let ear = doc_opt.as_ref().is_some_and(|d| d.clips.iter().any(|c| crate::whisper::listening(&c.song)));
@@ -681,8 +693,8 @@ impl Editor {
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
-                                    !busy && !ear && doc_opt.is_some(),
-                                    egui::Button::new("Build cues"),
+                                    !busy && !ear && can_build && doc_opt.is_some(),
+                                    egui::Button::new("Build cues").fill(t::ACCENT_SEL),
                                 )
                                 .on_hover_text(
                                     "analyse the tracks locally, then the model\n\
@@ -715,9 +727,12 @@ impl Editor {
                                     j.result = Some(r);
                                 });
                             }
+                            ui.add_enabled(!busy, egui::Checkbox::new(ai_replace, "Replace existing cues"));
                             if busy {
                                 ui.spinner();
                             }
+                        });
+                        {
                             let st = ai_job
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
@@ -726,7 +741,7 @@ impl Editor {
                             if !st.is_empty() {
                                 ui.small(&st);
                             }
-                        });
+                        }
                         // Teach by example (teach.rs): a show made by hand
                         // goes into every later build's prompt.
                         ui.separator();
@@ -2942,9 +2957,9 @@ fn inspector(
             t::section_label(ui, "move together");
             for (label, step) in [("¼ beat", 0.25), ("1 beat", 1.0), ("1 bar", 4.0), ("4 bars", 16.0)] {
                 ui.horizontal(|ui| {
-                    let back = ui.button("←").on_hover_text(format!("{label} earlier")).clicked();
-                    ui.add_sized([65.0, 20.0], egui::Label::new(label));
-                    let ahead = ui.button("→").on_hover_text(format!("{label} later")).clicked();
+                    let back = ui.button("Earlier").on_hover_text(format!("{label} earlier")).clicked();
+                    ui.add_sized([54.0, 20.0], egui::Label::new(label));
+                    let ahead = ui.button("Later").on_hover_text(format!("{label} later")).clicked();
                     if back || ahead {
                         sel_cue.begin_move(doc);
                         *dirty |= sel_cue.shift(doc, if back { -step } else { step }, true);
@@ -3116,21 +3131,41 @@ fn inspector(
             }
         });
     } else {
-        // Empty state: hints only — no card box, muted 11px (review G4).
-        ui.add_space(4.0);
-        for line in [
-            "click a block to edit it",
-            "drag edges to resize · drag body to move",
-            "Ctrl/Cmd+click toggles cues · Shift+click selects a range",
-            "Shift+drag draws a selection across lanes",
-            "Ctrl/Cmd+A selects all · Esc clears",
-            "Ctrl/Cmd+C / V copies and pastes · Del removes",
-            "Ctrl/Cmd+Z undoes a cue edit · Shift+Z with Ctrl/Cmd redoes",
-            "drag from the library to add",
-            "space plays · drag empty space pans",
-            "Ctrl+scroll zooms · wheel pans",
+        let ctrl = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+        ui.label("Click a cue to edit it, or drag a new one from the library.");
+        ui.add_space(10.0);
+        for (title, rows) in [
+            ("select", [
+                (format!("{ctrl}+click"), "toggle a cue"),
+                ("Shift+click".into(), "select a range"),
+                ("Shift+drag".into(), "select a box"),
+                (format!("{ctrl}+A"), "select all"),
+                ("Esc".into(), "clear selection"),
+            ]),
+            ("edit", [
+                ("Drag".into(), "move selected cues"),
+                ("Drag edge".into(), "trim one cue"),
+                (format!("{ctrl}+X / C / V"), "cut, copy, paste"),
+                (format!("{ctrl}+Z"), "undo cue edit"),
+                (format!("{ctrl}+Shift+Z"), "redo cue edit"),
+            ]),
+            ("navigate", [
+                ("Space".into(), "play or pause"),
+                ("Wheel".into(), "scroll timeline"),
+                (format!("{ctrl}+wheel"), "zoom at pointer"),
+                ("Drag space".into(), "pan timeline"),
+                ("F1".into(), "show controls"),
+            ]),
         ] {
-            ui.label(egui::RichText::new(line).size(11.0).color(t::MUTED));
+            t::section_label(ui, title);
+            egui::Grid::new(("editor_help", title)).min_col_width(78.0).spacing([6.0, 4.0]).show(ui, |ui| {
+                for (shortcut, action) in rows {
+                    ui.label(egui::RichText::new(shortcut).size(12.0).color(t::ACCENT));
+                    ui.label(egui::RichText::new(action).size(12.0).color(t::TEXT));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(10.0);
         }
     }
 }

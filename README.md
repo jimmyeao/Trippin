@@ -980,6 +980,13 @@ boundaries and cue transitions land on the "one", not just on beats.
   entrance animation, a card can **punch** (pops on every beat), **shake**
   (jolts on kicks), **strobe** (eighth-note flicker), **bounce** (a wave
   through the letters) or **shatter** (blocks jump apart on kicks).
+- **AI show… → Scenes / FX** lets you choose what the builder can use.
+  Search by scene name, toggle individual scenes or enable and disable
+  the filtered list. Keep at least one available scene besides Void.
+  The FX tab controls full-screen transforms. Excluding any transform
+  switches off Auto FX for generated shows so it cannot pick that effect
+  during playback. Text animations are separate. Choices persist across
+  builds and leave existing cues and live rotation alone.
 - **✦ AI show…** (editor toolbar) writes the cue list for you. Trippin
   analyses each clip locally — per-bar energy, onset density, a vocal
   likelihood, >5 kHz "air" — and segments the track into labelled ~4-bar

@@ -708,6 +708,7 @@ pub struct Settings {
     /// Let the model look each track up online (Anthropic web search)
     /// before planning — genre, mood, hook words.
     pub ai_web_search: bool,
+    pub ai_choices: crate::ai::choices::Choices,
     /// Look song lyrics up on LRCLIB (lrclib.net) when the file's tags have
     /// none: artist, title, album and length are sent (lyrics.rs).
     pub lyrics_online: bool,
@@ -922,6 +923,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ai_key: String::new(),
             ai_web_search: true,
+            ai_choices: Default::default(),
             lyrics_online: true,
             lyrics_by_ear: false,
             update_check: true,

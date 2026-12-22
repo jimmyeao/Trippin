@@ -177,6 +177,7 @@ pub enum UiCommand {
     ApplyLook(String),
     /// Accents in timeline shows on/off (the editor's toggle).
     AccentShows(bool),
+    AiChoices(crate::ai::choices::Choices),
     /// Save the live state as a new Look with this name.
     SaveLook(String),
     DeleteLook(String),

@@ -3541,6 +3541,10 @@ impl App {
                 }
             }
             UiCommand::PerfCheck => self.send(Msg::PerfCheck),
+            UiCommand::AiChoices(choices) => {
+                lock(&shared.settings).ai_choices = choices;
+                self.mark_dirty();
+            }
             UiCommand::AccentShows(on) => {
                 lock(&shared.settings).accent_shows = on;
                 self.mark_dirty();

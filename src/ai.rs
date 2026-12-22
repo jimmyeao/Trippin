@@ -8,6 +8,8 @@
 //! Ollama…) — keys live in `trippin.json` (gitignored) or the provider's
 //! usual env var.
 
+pub mod choices;
+
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
@@ -116,6 +118,7 @@ pub struct AiConf {
     pub camera: bool,
     /// Dancers in the show (Timeline::dancers); off plans none.
     pub dancers: bool,
+    pub choices: choices::Choices,
 }
 
 impl AiConf {
@@ -153,6 +156,7 @@ impl AiConf {
             lyrics_online: s.lyrics_online,
             camera: !s.camera.trim().is_empty(),
             dancers: true,
+            choices: s.ai_choices.clone(),
         }
     }
 }
@@ -1213,11 +1217,12 @@ pub fn build_show(
     // Omit retired player stubs and scenes without their input or local clip.
     let scenes: Vec<String> = scenes
         .iter()
-        .filter(|s| !s.starts_with("unity_"))
-        .filter(|s| !s.starts_with("camera_") || conf.camera)
-        .filter(|s| crate::video::scene_ready(s))
+        .filter(|s| choices::available(s, conf.camera) && !conf.choices.disabled_scenes.contains(*s))
         .cloned()
         .collect();
+    if !scenes.iter().any(|s| s != "void") {
+        return Err(anyhow!("Enable at least one available scene besides Void in the AI show builder."));
+    }
     let routines: Vec<String> = if conf.dancers { routines.to_vec() } else { Vec::new() };
     let routines = routines.as_slice();
     let scenes = scenes.as_slice();
@@ -1279,7 +1284,10 @@ pub fn build_show(
         }
     }
     let energies = routine_energies(routines);
-    let mut system = system_prompt() + &crate::teach::prompt_examples();
+    let mut system = system_prompt(&conf.choices) + &crate::teach::prompt_examples();
+    if !conf.choices.disabled_scenes.is_empty() || !conf.choices.auto_allowed() {
+        system.push_str("\nUse only scenes in this request and the listed transform fx values, even when earlier examples use other choices.\n");
+    }
     if !conf.dancers {
         system.push_str(
             "
@@ -1341,6 +1349,7 @@ DANCERS ARE OFF for this show: leave out \"dancer\", \"look\", \"trails\" and \"
     if !swapped.is_empty() {
         notes.push(format!("spread out scenes used too often: {}", swapped.join(", ")));
     }
+    conf.choices.enforce(&mut cues, scenes, clips.len());
     history.record(&cues);
     history.save();
     if !grids.is_empty() {
@@ -1394,7 +1403,8 @@ pub struct ShowBuild {
     pub note: String,
 }
 
-fn system_prompt() -> String {
+fn system_prompt(choices: &choices::Choices) -> String {
+    let (fx_names, fx_guidance) = choices.fx_prompt();
     "You are the show director for Trippin, a music-reactive DJ visuals app. For each song \
 clip you are given a flow map (one char per bar: `.` silent, `-` low, `+` mid, `*` high, \
 `#` peak energy; a `v` on the vocals line marks sung bars), the track's `sections` (where \
@@ -1418,7 +1428,7 @@ order, covering EVERY block of every clip:\n\
   \"dancer\": \"off\" | \"on\" | \"ROUTINE_NAME\",  // optional; routine name implies on\n\
   \"look\": 0|1|2|3|4,   // optional: 0=shadow, 1=neon, 2=strobe, 3=comic (pencil sketch), 4=wire (neon CGI)\n\
   \"trails\": true|false, \"canon\": \"auto\"|\"on\"|\"off\", // optional dancer extras\n\
-  \"fx\": \"off\"|\"mirror_x\"|\"mirror_y\"|\"quad\"|\"kaleido6\"|\"kaleido8\"|\"glass_ribs\"|\"glass_fan\"|\"fly_eye\"|\"anamorphic\"|\"melt\"|\"pixels\"|\"tiles\"|\"twist\"|\"auto\", // optional\n\
+  \"fx\": __FX_NAMES__, // optional\n\
   \"palette\": \"PALETTE_NAME\", // optional: global colour palette, latches\n\
   \"finish\": \"clean|cinematic|dreamy|club lights|old film|glitch|starburst\", // optional: lens & film finish, latches\n\
   \"transition\": \"cut|dissolve|zoom|whip|flash|iris|hex|chevron\", // optional: how scene changes move from here, latches\n\
@@ -1552,17 +1562,7 @@ timed lyrics, use the web lookup's hook if you have it.\n\
 its own: keep the scene cuts on the phrases. neon_wall_3d is an ordinary scene (a neon \
 sign wall that spells the words on itself while it's on).\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
-- fx: use 1-3 short stretches in a full track where the scene supports it. Match the \
-transform to the subject and pick a different family each time. Two kaleidoscope counts are \
-the same idea. Prefer a named effect to auto. Set \"fx\":\"off\" in the next block. Check \
-ALL cuts in the stretch. No transforms under text. Scenes marked \"clean\" (footage, \
-lasers, beams, stage rigs) allow only off or anamorphic.\n\
-What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
-kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
-refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
-anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
-down (woozy); pixels pixelates it (retro, digital); tiles breaks it into tiles (glitchy); \
-twist swirls it round the centre (dizzy, falling); auto picks for you.\n\
+- fx: __FX_GUIDANCE__\n\
 - palette: recolours the WHOLE look — mark section shifts (drop, breakdown) with it. 2-4 \
 switches per track.\n\
 - finish: the camera and film the show is seen through, over every scene. clean = none; \
@@ -1577,7 +1577,8 @@ Before returning JSON, check every block is present and every name comes from th
 lists. Compare consecutive phrases. Check cuts against cut_offsets. If the same scenes or effects \
 keep recurring, rewrite the weaker phrase around its own musical detail. Keep deliberate \
 holds, lyric callbacks and stutters. Check every fx reset. Return only themes and plan."
-        .to_string()
+        .replace("__FX_NAMES__", &fx_names)
+        .replace("__FX_GUIDANCE__", &fx_guidance)
 }
 
 /// `--analyze <file>`: decode + analyse one track and print the summary the
@@ -2986,7 +2987,7 @@ fn expand_plan(
                         let mut s = effective.clone();
                         for _ in 0..scenes.len().max(1) {
                             palette = (palette + 1) % scenes.len().max(1);
-                            if scenes[palette] != effective {
+                            if scenes[palette] != effective && scenes[palette] != "void" {
                                 s = scenes[palette].clone();
                                 break;
                             }

@@ -224,6 +224,11 @@ overlays.
   recordings, or API keys.
 - **Control and editor windows** use normal stacking. F1 raises a covered
   panel and hides a focused one. F2 restores and focuses the editor.
+- **AI show choices** (`Settings::ai_choices`) are separate from the live
+  rotation and Auto FX skip list. Filter before prompting and expanding the
+  plan, then enforce again after local passes. Auto FX draws from the live
+  pool at playback time, so turn it off in generated shows while any named
+  transform is excluded. Preserve FX Off to clear latched effects.
 - **Timeline selection** (`src/editor/selection.rs`) follows cue indices
   through a stable time sort, even when the copies are identical. Group
   moves snap one beat delta for all lanes. Keep the cue history separate
