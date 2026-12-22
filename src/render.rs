@@ -347,7 +347,7 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "parallax_vault_3d" | "black_quarry_3d" | "blade_field_3d"
         | "flux_drive_3d" | "opal_drift"
         | "pelagic_lace_3d" | "cathode_orchard"
-        | "malachite_coil_3d" | "opal_narrows"
+        | "malachite_coil_3d"
         | "gloaming_gill_3d" | "mercury_cadence"
         | "amber_draw" | "oxide_waltz"
         | "vermilion_lock" | "borrowed_noon"
@@ -3310,7 +3310,7 @@ mod tests {
             "parallax_vault_3d", "black_quarry_3d", "blade_field_3d",
             "flux_drive_3d", "opal_drift",
             "pelagic_lace_3d", "cathode_orchard",
-            "malachite_coil_3d", "opal_narrows",
+            "malachite_coil_3d",
             "gloaming_gill_3d", "mercury_cadence",
             "amber_draw", "oxide_waltz",
             "vermilion_lock", "borrowed_noon",

@@ -1081,6 +1081,7 @@ pub fn data_dir() -> PathBuf {
 /// their Unity shows (owner: "as we replace the unity scenes, we should be
 /// removing them").
 pub const REPLACED_SCENES: &[(&str, &str)] = &[
+    ("opal_narrows", "prism_lance"),
     ("unity_neon_hall", "neon_hall_3d"),
     ("unity_neon_wall", "neon_wall_3d"),
     ("unity_bulb_grid", "bulb_grid_3d"),

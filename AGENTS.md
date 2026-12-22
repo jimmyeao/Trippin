@@ -152,6 +152,8 @@ overlays.
   titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
+- Opal Narrows is retired. Saved shows resolve `opal_narrows` to
+  `prism_lance`. Opal Drift and Opal Eye are separate scenes.
 - **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,
   Trefoil Cable, Spine Garden, Opal Eye, Quicksilver, Phase Stack, Prism Lance,
   Golden Recursion, Through Bore, Flood Gates, Split Flap and Star Engine.
