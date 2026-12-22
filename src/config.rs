@@ -1087,6 +1087,7 @@ pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("nacre_vow_3d", "endless_fold_3d"),
     ("ember_rise", "ember_meridian"),
     ("deep_blue", "caustics"),
+    ("clouds", "salt_flats"),
     ("unity_neon_hall", "neon_hall_3d"),
     ("unity_neon_wall", "neon_wall_3d"),
     ("unity_bulb_grid", "bulb_grid_3d"),

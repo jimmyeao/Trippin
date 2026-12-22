@@ -82,7 +82,6 @@
   "chrome_ferro": ["abstract", "slow", "dark"],
   "chrome_spheres": ["abstract", "geometric", "slow"],
   "city_rain": ["urban", "neon", "dark"],
-  "clouds": ["organic", "slow", "bright"],
   "cosmic_nest": ["space", "abstract", "dark"],
   "crown_tide_3d": ["organic", "dark", "driving"],
   "cube_spin": ["geometric", "retro", "neon"],

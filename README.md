@@ -298,7 +298,7 @@ dancer, as they are on screen right now. One tap recalls it.
   per band), `tunnel` and `synthwave`. These move on `u.flow`, a smooth
   tempo clock that never jumps, and they have no beat flashes, so the flight
   stays fluid.
-- **Scenery:** `ocean` (sunset sea), `clouds` (sunset cloud flight),
+- **Scenery:** `ocean` (sunset sea),
   `city_rain` (neon street in the rain, wet-asphalt reflections),
   `highlands` (misty mountain valley at dawn), `dunes` (desert at dusk),
   `beach` (palm silhouettes and surf), `aurora` (northern lights whose

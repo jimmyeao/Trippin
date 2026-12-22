@@ -153,7 +153,7 @@ overlays.
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
 - On 2026-12-22 the owner retired Koi Current, Pearl Diver, Nacre Vow
-  (the vase), Ember Rise and Deep Blue. Keep the saved-show
+  (the vase), Ember Rise, Deep Blue and Clouds. Keep the saved-show
   mappings in `config::REPLACED_SCENES`.
 - Opal Narrows is retired. Saved shows resolve `opal_narrows` to
   `prism_lance`. Opal Drift and Opal Eye are separate scenes.
