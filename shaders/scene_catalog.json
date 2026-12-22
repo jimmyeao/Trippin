@@ -121,7 +121,7 @@
   "halloween": {"see": "haunted house, graveyard, full moon, bats, jack-o'-lanterns, fog", "mood": "spooky, eerie, gothic", "colour": "fixed: moonlit blue, pumpkin orange"},
   "harbour_lights": {"see": "the DJ's logo on a waterfront sign framed by curving spectrum lights, shimmering reflections in dark water", "mood": "celebratory, personal, night show", "colour": "original logo colours and palette lights over deep blue water"},
   "hot_shop_3d": {"see": "a suspended piece of molten glass with spiral ribs, twin bulbs and threads of colour twisting through the centre", "mood": "fluid, luxurious, hypnotic", "colour": "palette glass with warm highlights and cobalt reflections"},
-  "helix": {"see": "DNA double helix", "mood": "scientific, rising, life", "colour": "palette"},
+  "helix": {"see": "glowing DNA double helix, kicks spread the coils, snares twist them and spectrum bands stretch individual rungs", "mood": "scientific, rising, life", "colour": "palette"},
   "highlands": {"see": "misty mountains at dawn, river valley, flying over hills", "mood": "epic, free, hopeful, new day, homeland", "colour": "fixed: dawn gold, misty greens"},
   "hypno": {"see": "hypnotic spinning spiral", "mood": "hypnotic, trance, dizzy", "colour": "palette, high contrast"},
   "infinity_room": {"see": "infinity mirror room, endless LED points", "mood": "infinite, wonder, art gallery, dreamy", "colour": "palette points"},

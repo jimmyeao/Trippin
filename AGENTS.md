@@ -807,6 +807,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   feed after Reactivity, the onset, eased kick and values bound for the GPU.
   `TRIPPIN_LASERS_DEBUG=1` reports the formation, peak kick, onset count,
   spread range and outer beam's angular step on hits once per second.
+- **Checking musical response** with `--snap-react`: compare the same audio
+  passage and resolution. The beat ratio rewards any grid pulse. Old
+  Helix stretched the frame on every beat and scored 4.23x on Paradise
+  while its motion barely followed the kicks (r=0.21). Check the kick and
+  loudness correlations too, then inspect the frames around actual hits.
 - **Flight scenes:** a scene is a flight if its name/blurb says so
   (`ai::is_flight`) *or* it has the `flight` tag. Their architecture never
   changes shape and they never flash on the beat: put the music into light
