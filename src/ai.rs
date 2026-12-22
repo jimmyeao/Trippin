@@ -2578,6 +2578,24 @@ useful, plan from the analysis alone.",
     Err(anyhow!("empty response"))
 }
 
+fn chat_body(provider: AiProvider, model: &str, system: &str, user: &str) -> Value {
+    let mut body = json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ]
+    });
+    if provider == AiProvider::OpenAi {
+        // Some OpenAI models reject any non-default temperature.
+        body["response_format"] = json!({"type": "json_object"});
+    } else {
+        // Compatible endpoints vary in their support for JSON mode.
+        body["temperature"] = json!(0.6);
+    }
+    body
+}
+
 fn chat_completions(conf: &AiConf, system: &str, user: &str) -> Result<String> {
     if conf.provider == AiProvider::OpenAi && conf.key.is_empty() {
         return Err(anyhow!(
@@ -2587,18 +2605,7 @@ fn chat_completions(conf: &AiConf, system: &str, user: &str) -> Result<String> {
     if conf.model.is_empty() {
         return Err(anyhow!("no model set"));
     }
-    let mut body = json!({
-        "model": conf.model,
-        "temperature": 0.6,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user}
-        ]
-    });
-    // `response_format` is real-OpenAI-only; compatible endpoints vary.
-    if conf.provider == AiProvider::OpenAi {
-        body["response_format"] = json!({"type": "json_object"});
-    }
+    let body = chat_body(conf.provider, &conf.model, system, user);
     let auth = format!("Bearer {}", conf.key);
     let headers: &[(&str, &str)] = if conf.key.is_empty() {
         &[]
@@ -4864,6 +4871,18 @@ fn find_name(want: &str, pool: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_options_follow_provider() {
+        let openai = chat_body(AiProvider::OpenAi, "gpt-6.2-sol", "Return JSON", "Plan");
+        assert!(openai.get("temperature").is_none());
+        assert_eq!(openai["response_format"]["type"], "json_object");
+        assert_eq!(openai["model"], "gpt-6.2-sol");
+
+        let compatible = chat_body(AiProvider::Compatible, "local", "Return JSON", "Plan");
+        assert_eq!(compatible["temperature"], 0.6);
+        assert!(compatible.get("response_format").is_none());
+    }
 
     #[test]
     fn driving_and_flying_video_scenes_are_flight_scenes() {

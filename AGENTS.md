@@ -1308,6 +1308,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   and endpoint are user-editable), and the fallback only to
   api.anthropic.com. When bumping a default model, add the old id to the
   retired-id reset in `Settings::load`.
+  - For OpenAI, omit `temperature` in `ai.rs::chat_body`. Some models
+    only accept the default and return HTTP 400 for 0.6. Keep JSON mode
+    for OpenAI and reserve the 0.6 override for the Compatible provider.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.
