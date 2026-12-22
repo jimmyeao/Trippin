@@ -1311,6 +1311,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - For OpenAI, omit `temperature` in `ai.rs::chat_body`. Some models
     only accept the default and return HTTP 400 for 0.6. Keep JSON mode
     for OpenAI and reserve the 0.6 override for the Compatible provider.
+  - Keep fixed scene lists and sample shows out of `system_prompt` to
+    avoid steering every song towards the same choices. Owner examples
+    still come from `teach`. In `user_prompt`, `bar_energy` runs from 0 to
+    100 and `beat_drums` uses one character per beat, scaled across the
+    whole clip. Its index is the beat offset for a cut in that block.
+    Cached analysis can lack beat data, so retain the per-bar drums map.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.

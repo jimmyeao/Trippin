@@ -1381,47 +1381,52 @@ order, covering EVERY block of every clip:\n\
   \"blackout\": true, // optional: 1-beat dip to black just before the block starts\n\
   \"text\": {\"text\":\"...\",\"style\":\"neon|fire|wave|glitch|pulse|chrome\",\"pos\":\"top|middle|bottom\",\"anim\":\"fade|rise|drop|slide|zoom|type\",\"fx\":\"punch|shake|strobe|bounce|shatter\",\"size\":0.7-2.0,\"at\":0,\"seq\":\"beat|bar|sung\"}\n\
 }\n\
-Omit optional fields when there's nothing to change — they all latch.\n\
-\n\
+Omit unchanged settings. The last scene (including a cut), dancer, look, trails, fx, \
+palette, finish and transition carry forward. Write explicit resets. Drive, echo and accent \
+last ONE block. Cuts, fill, stutter, blackout and text are local events.\n\
 Show-craft rules:\n\
 - EVERY block gets a plan entry, even repeats — no gaps. Scenes latch, so the last \
 block's scene plays the song out.\n\
-- Follow the SECTIONS: the big changes (scene family, palette, dancer in/out, routine \
-change) land on section_start blocks and drops, not at random block edges. Inside a section, \
-vary with the energy.\n\
-- PACING is what makes a show main-stage, not a slideshow. A show that changes scene on \
-every block edge, at the same rate all song, is the thing to avoid. Targets (bars per scene):\n\
-  - intro, breakdown, outro: HOLD — 4-8 bars on one scene; slow dissolves; let it breathe.\n\
-  - groove: 2-4 bars, with a 1-bar cut on a vocal hook or a fill.\n\
-  - build: ACCELERATE — 4, then 2, then 1 bar, then a cut on each of the last beats (\"cuts\" \
-at beats 8, 12, 14, 15 of a 16-beat build), with \"drive\" pushing the scenes faster and \
-\"echo\" smearing them, into a zoom or flash transition on the drop.\n\
-  - drop and peak: 1-2 bars per scene, a run through 3-5 scenes of one family (use \
-\"cuts\"), each on once or twice, not ping-pong back to one. EVERY drop gets its own run: \
-the second drop is not the first one again. The drop's first beat is the hardest change in \
-the show.\n\
-  The contrast between these speeds IS the dynamics. Across a track expect 25-40 different \
-scenes, and NO scene on more than 4 times in a song (the app swaps out any further visit); \
-a key image coming back for each chorus counts too. The \"drums\" map shows where the drums are busy (cut faster) and where they drop out \
-(hold).\n\
-- Scene FAMILIES: fast runs (drops, build cuts) stay inside one family — scenes that share a \
-tag and colour, so the cuts read as one look moving, not a random channel-flip. Change family \
-on section starts.\n\
+- Plan the arc first. Find the biggest release, the quietest stretch and the hook. Save a \
+new visual family and your boldest change of scale or direction for that release. Carry one \
+motif from the theme through the song. Let a returning hook recall it briefly, then take \
+the picture somewhere new.\n\
+- Read each block's bar_energy (0-100 per bar) and beat_drums (one character per beat, \
+quiet to busy . - + * #). Index 0 is the block start. Use a sudden return of drums, a \
+burst, or a gap to time a cut or hold. The index of the returning hit is the beat offset \
+for a cut. Ignore small fluctuations. When energy stays level, follow changes in drums, \
+vocals and fills. If beat_drums is empty, use the clip's drums map by bar.\n\
+- PACE in bars per scene. Vary the spacing inside each section. Put changes of family, \
+palette or dancer on section_start or a drop.\n\
+  - Intro, breakdown, outro: hold 4-6 bars. Strip back the layers and let the subject \
+travel.\n\
+  - Groove: 2-3 bars. Answer a held phrase with a tight 1-bar insert on a hook or fill. \
+When the groove repeats, change the framing, direction or rhythm of cuts.\n\
+  - Build: shorten the intervals towards the landing. Use drive to gather speed. If the \
+drums roll, cut tighter on the final beats. If they fall away, leave space before the hit. \
+Keep the drop's opening scene in reserve.\n\
+  - Drop and peak: 1-2 bars per scene. Use cuts to move through related scenes. Give \
+flights up to 4 bars. Let a peak breathe after a burst so the next burst registers.\n\
+- Choose scenes that share a tag or colour within a run. Use \"see\" and \"about\" to vary \
+scale and motion, from close detail to a wide view, from rotation to forward travel, or \
+from a still subject to an expanding shape. Make the music move the picture. Avoid solving \
+a lift with brightness or strobing alone.\n\
+- Prefer a fresh scene each cut. Avoid A-B-A loops outside stutters. Count cuts as visits \
+too. Aim for 25-40 different scenes on a full song if available, fewer on short clips. \
+Reserve returns for the hook and never exceed four visits per scene.\n\
 - VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
 remembers the scenes that carried the last songs. Each scene in the list may carry \
 \"lately\": how many of the last songs' shows it led (was among their five longest on \
-screen). Build this song round scenes with no \"lately\": there are far more good scenes than \
-any one show uses, so reach past the obvious festival rigs and sunbursts. A scene marked \
-\"resting\" led too many recent shows: use it at most for a moment, and only where the \
-words name what it shows (the app swaps out any further use).
+screen). Build this song round scenes with no \"lately\". Skip \"resting\" scenes unless \
+the lyric specifically calls for one. Give each clip in a set its own lead scenes.\n\
 - transition: how cuts move, latching until the next one. cut (hard, the default for fast \
 runs), dissolve (calm sections: intros, breakdowns, outros), zoom (flies through the old scene: \
 into a drop or a new section), whip (a fast pan: grooves, a section change mid-energy), flash \
 (a white hit: the drop's first beat, big moments), iris / hex / chevron (a neon-edged shape \
-wipe, a beat long: a lift between grooves, a new phrase in a build; sparingly). Set it per section: dissolve in the \
-breakdown, zoom on the block before the drop (it moves the drop's cut), cut inside the drop.\n\
-- accent: a light overlay over the scene for a block (\"accents\" lists them). For lift in a \
-groove or a peak, 2-4 per track; never in breakdowns, never over flight or 3D scenes.\n\
+wipe, a beat long: use sparingly). Match the transition to the movement. Return to cut \
+for fast runs. Avoid recycling the same wipe at every section change.\n\
+- accent: choose distinct overlays from \"accents\" for 2-4 lifts in a full track. Leave \
+clean space between them. Never in breakdowns, over flights or 3D scenes, or under text.\n\
 - Match scene ENERGY (1 calm .. 5 intense, in the scene list) to the block: 1-2 for intro, \
 breakdown and outro; 3 for groove; 4-5 for drop and peak; rising through a build. Use the \
 \"about\" line for character (mellow, festival, tunnel…).\n\
@@ -1460,7 +1465,7 @@ outro. Never anywhere else.\n\
   - groove: medium. build: medium, going fast at the drop. drop and peak: FAST.\n\
   - Bring her in or out, and change routine, on section starts and drops — routines start \
 from the top on the bar they're switched in, so the movement lands on the phrase. Change \
-routine every new section while she's on; off for roughly a third of a track.\n\
+routine every new section while she's on; off for at least half the song, on at most 16 bars at a time.\n\
 - Vocals (a block's \"vocal\" share, and v in the vocals map): a sung breakdown is the \
 dancer's moment — calm routine with \"look\":1 (neon). An instrumental breakdown or intro: \
 dancer off. When vocals come back in a groove, bring her back on.\n\
@@ -1470,15 +1475,15 @@ when that instrument is featured: the drummer over drum intros, fills and breaks
 on the fill), the guitarist over riffs and solos, keys over keyboard parts, or when the words \
 name the instrument (\"play the guitar\"). Their pace label doesn't apply: they follow the \
 instrument. On electronic tracks keep to dancers.\n\
-- Drops are the big moments. On EVERY drop block change the scene AND at least one more \
-thing: \"blackout\":true, \"fx\":\"auto\" or a kaleido, a palette change, a look change, \
-or a text hit. Release the fx a block or two later (\"fx\":\"off\") so the next drop can \
-hit again.\n\
-- Contrast: a breakdown into a drop is the biggest change in the show — dark, calm and \
-still, then bright, fast and transformed. Quiet blocks should actually be quiet; don't stack \
-dancer+trails+canon+fx everywhere.\n\
-- builds: accelerate — quick cuts, \"drive\" 1.3-1.6, \"echo\" 0.6-0.9, trails on, canon \
-on, a fill hit at the end.\n\
+- Each drop needs a fresh opening scene and a second visible change. Vary the way it lands. \
+One might open wide after a tight build, another snap from a one-beat blackout into a new \
+colour world, another bring the dancer back on the downbeat. Give successive drops \
+different families AND different cut rhythms. Save the most dramatic contrast for the \
+strongest return.\n\
+- On builds vary the treatment. A short echo can stretch motion, a change in scale can \
+create tension, or a fill can interrupt a smooth acceleration. Choose one idea and release \
+it on the downbeat. Keep echo, flash and strobe off scenes marked \"flight\". Reserve canon \
+for occasional drop or peak blocks.\n\
 - text is a performance, not a caption. 3-6 text moments per track, each designed:\n\
   - WORDS GET THE SCREEN: while text is up, no fx transform, no strobe or fill, no echo, \
 no accent and no scene cut (the app holds them until the words are gone, so planning both \
@@ -1499,10 +1504,12 @@ timed lyrics, use the web lookup's hook if you have it.\n\
 its own: keep the scene cuts on the phrases. neon_wall_3d is an ordinary scene (a neon \
 sign wall that spells the words on itself while it's on).\n\
   Vary style, anim and fx across the track; never generic labels like \"DROP\" or \"BUILD\".\n\
-- fx: a show with no transforms looks flat — 1-3 fx stretches per track, never the \
-whole song, never where text is up, and never over a video scene (names starting \
-\"video_\": real footage is never distorted) or a laser, beam or stage-rig scene (their \
-clean lines are the look): only anamorphic is allowed on those, and the app drops the rest. What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
+- fx: use 1-3 short stretches in a full track where the scene supports it. Match the \
+transform to the subject and pick a different family each time. Two kaleidoscope counts are \
+the same idea. Prefer a named effect to auto. Set \"fx\":\"off\" in the next block. Check \
+ALL cuts in the stretch. No transforms under text. Scenes marked \"clean\" (footage, \
+lasers, beams, stage rigs) allow only off or anamorphic.\n\
+What they do: mirror_x, mirror_y and quad mirror the picture; kaleido6 and \
 kaleido8 kaleidoscope it (psychedelic, peaks); glass_ribs (fluted glass) and glass_fan \
 refract it through glass (dreamy, breakdowns); fly_eye is an insect's-eye honeycomb (trippy); \
 anamorphic adds long blue lens streaks off the lights (cinematic); melt drips the picture \
@@ -1517,21 +1524,11 @@ star glare and light rays off the lights (club drops, stage scenes); old film = 
 grainy print with light leaks (old, nostalgic or retro songs, memories); glitch = digital \
 tears and a colour split (electronic, techno, robotic, broken); starburst = big star filters \
 and flares (euphoric peaks, the last chorus). Pick one for the song's world in the first \
-block and change it at most 1-2 times (e.g. clean or dreamy in the breakdown, club lights or \
-starburst on the drop). Video footage looks best with cinematic or old film.\n\
-\n\
-Example excerpt (blocks 0-7: intro, groove, groove, build with a fill on its last bar, drop, \
-peak, sung breakdown, instrumental breakdown):\n\
-{\"themes\":[{\"clip\":0,\"theme\":\"A house anthem about letting go on the dance floor: festival stages and lasers on the drops, a warm fire palette, soft lights for the sung break.\"}],\"plan\":[\n\
- {\"block\":0,\"scene\":\"aurora\",\"dancer\":\"off\",\"text\":{\"text\":\"KRUSH\",\"style\":\"neon\",\"anim\":\"type\",\"size\":0.8,\"pos\":\"bottom\"}},\n\
- {\"block\":1,\"scene\":\"levels\"},\n\
- {\"block\":2,\"scene\":\"pulse_grid\",\"dancer\":\"stock_disco\",\"cuts\":[{\"beat\":8,\"scene\":\"led_wall\"}]},\n\
- {\"block\":3,\"scene\":\"warp_grid\",\"trails\":true,\"canon\":\"on\",\"drive\":1.5,\"echo\":0.8,\"transition\":\"zoom\",\"cuts\":[{\"beat\":8,\"scene\":\"laser_fan\"},{\"beat\":12,\"scene\":\"stripes_flow\"},{\"beat\":14,\"scene\":\"moire\"},{\"beat\":15,\"scene\":\"laser_fan\"}],\"fill\":\"stutter\"},\n\
- {\"block\":4,\"scene\":\"rave_hall\",\"dancer\":\"stock_spin\",\"blackout\":true,\"palette\":\"fire\",\"transition\":\"cut\",\"text\":{\"text\":\"HOUSE ARREST\",\"seq\":\"beat\",\"style\":\"chrome\",\"anim\":\"zoom\",\"fx\":\"punch\",\"size\":1.6},\"cuts\":[{\"beat\":4,\"scene\":\"laser_show\"},{\"beat\":8,\"scene\":\"rave_hall\"},{\"beat\":12,\"scene\":\"stage_rig\"}]},\n\
- {\"block\":5,\"scene\":\"sunburst\",\"dancer\":\"stock_break\",\"fx\":\"kaleido6\",\"accent\":\"streaks\",\"cuts\":[{\"beat\":4,\"scene\":\"prism_field\"},{\"beat\":8,\"scene\":\"sunburst\"},{\"beat\":12,\"scene\":\"lattice\"}]},\n\
- {\"block\":6,\"scene\":\"bokeh_lights\",\"dancer\":\"stock_dress\",\"look\":1,\"fx\":\"off\",\"transition\":\"dissolve\",\"trails\":false,\"canon\":\"off\",\"palette\":\"ocean\",\"text\":{\"text\":\"FREE\",\"at\":4,\"style\":\"wave\",\"fx\":\"bounce\"}},\n\
- {\"block\":7,\"scene\":\"ink\",\"dancer\":\"off\"}\n\
-]}"
+block and change it at most twice, when the mood shifts.\n\
+Before returning JSON, check every block is present and every name comes from the supplied \
+lists. Compare consecutive phrases. If the same scenes, cut offsets or effect combinations \
+keep recurring, rewrite the weaker phrase around its own musical detail. Keep deliberate \
+holds, lyric callbacks and stutters. Check every fx reset. Return only themes and plan."
         .to_string()
 }
 
@@ -1559,11 +1556,7 @@ pub fn analyze_file(path: &std::path::Path) -> Result<String> {
     Ok(payload)
 }
 
-/// Per-bar energy as a single string — a contour the model can read at a
-/// glance instead of inferring from a float array. `.` silent, `-` low,
-/// `+` mid, `*` high, `#` peak.
-/// Drum business per bar against the track's own busiest (its 90th
-/// percentile), in the flow map's characters.
+/// Drum activity per bar or beat relative to the clip's 90th percentile.
 fn drums_map(onsets: &[f32]) -> String {
     let mut v: Vec<f32> = onsets.to_vec();
     v.sort_by(f32::total_cmp);
@@ -1580,6 +1573,7 @@ fn drums_map(onsets: &[f32]) -> String {
         .collect()
 }
 
+/// Per-bar energy from silence (.) to peak (#).
 fn flow_map(energy: &[f32]) -> String {
     energy
         .iter()
@@ -1929,6 +1923,14 @@ fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
                 if !x.is_empty() {
                     v[k] = json!(x);
                 }
+            }
+            // Use the same restrictions as the renderer, including flight
+            // scenes whose names alone don't give them away.
+            if m.flight {
+                v["flight"] = json!(true);
+            }
+            if m.clean {
+                v["clean"] = json!(true);
             }
             let led = history.led(s);
             if led > 0 {
@@ -2345,6 +2347,10 @@ fn user_prompt(
     let clips: Vec<Value> = analyses
         .iter()
         .map(|a| {
+            // Scale once per clip so a quiet phrase stays quiet. Each ASCII
+            // character then lines up with a block-relative cut offset.
+            let drums = drums_map(&a.beat_onsets);
+            let energy: Vec<u8> = a.energy.iter().map(|v| (v * 100.0).round() as u8).collect();
             let mut c = json!({
                 "clip": a.clip, "name": a.name, "title": title_of(&a.name),
                 "bpm": (a.bpm * 10.0).round() / 10.0,
@@ -2356,6 +2362,8 @@ fn user_prompt(
                 "blocks": a.blocks.iter().enumerate().map(|(i, (k, s, e))| json!({
                     "i": i, "kind": k, "bars": [s, e],
                     "beats": [s * 4, (e + 1) * 4 - 1],
+                    "beat_drums": drums.get(s * 4..((e + 1) * 4).min(drums.len())).unwrap_or_default(),
+                    "bar_energy": &energy[*s..=(*e).min(energy.len() - 1)],
                     "energy": (mean(&a.energy[*s..=(*e).min(a.energy.len() - 1)]) * 100.0).round() / 100.0,
                     "vocal": (block_vocal(a, *s, *e) * 10.0).round() / 10.0,
                     "section_start": a.sections.iter().any(|(_, ss, _)| ss == s),
@@ -5473,6 +5481,25 @@ mod tests {
             stutters: vec![],
             phrase_marks: vec![],
         }
+    }
+
+    #[test]
+    fn prompt_maps_beats_to_cut_offsets_and_flags_scene_restrictions() {
+        let mut a = analysis();
+        a.energy[4..8].copy_from_slice(&[0.25, 0.5, 0.75, 1.0]);
+        a.beat_onsets = vec![1.0; 126]; // final bar is only two beats
+        a.beat_onsets[16..22].fill(0.05);
+        let scenes = ["aurora".into(), "video_city_drive".into()];
+        let prompt = user_prompt(&[a], &[], &scenes, &[], &[], &SceneHistory::default());
+        let data: Value = serde_json::from_str(&prompt).unwrap();
+        let blocks = &data["clips"][0]["blocks"];
+        assert_eq!(blocks[1]["bar_energy"], json!([25, 50, 75, 100]));
+        assert_eq!(blocks[1]["beat_drums"], "......##########");
+        assert_eq!(blocks[7]["beat_drums"], "##############");
+        let catalogue = data["scenes"].as_array().unwrap();
+        let drive = catalogue.iter().find(|s| s["name"] == "video_city_drive").unwrap();
+        assert_eq!(drive["flight"], true);
+        assert_eq!(drive["clean"], true);
     }
 
     /// Every scene the AI can plan has a catalogue entry (what it shows, its
