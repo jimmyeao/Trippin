@@ -1952,7 +1952,7 @@ fn render_loop(
         // A show's Drive cue: scenes speed up across the block (a build),
         // easing back after it.
         let drive_target = match show_fx.drive {
-            Some((x, p)) if player.is_some() => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            Some((x, p)) if in_show => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
             _ => 1.0,
         };
         drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);

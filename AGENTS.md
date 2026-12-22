@@ -1326,6 +1326,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     on their own timing. A delayed cut after text or a pacing cut after
     a stutter must return to the phrase grid. Honour editor phrase
     marks even when a steady section has no detected boundary.
+  - A falling groove holds the phrase. A clear rise in energy or drum
+    activity can earn a Drive ramp on a groove or peak without adding a
+    cut. Respect existing ramps, text and flights. Apply Drive in both
+    editor playback and follow-live. Keep `nacre_vow_3d` (the vase) to
+    one visit per AI song and out of automatic filler picks.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.

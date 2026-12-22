@@ -213,6 +213,18 @@ pub struct ClipAnalysis {
 }
 
 impl ClipAnalysis {
+    /// Compare the two halves of this phrase. A busy drum return can
+    /// move a level mastered track even when its loudness barely changes.
+    fn phrase_lift(&self, i: usize) -> f32 {
+        let (_, s, e) = self.blocks[i];
+        let mid = s + (e + 1 - s) / 2;
+        if mid == s {
+            return 0.0;
+        }
+        let change = |v: &[f32]| mean(&v[mid..=e]) - mean(&v[s..mid]);
+        change(&self.energy) + change(&self.onsets) * 0.5
+    }
+
     /// Optional scene changes within a phrase, in beats from its downbeat.
     /// Fills and stutters have their own timing from the recording.
     fn cut_offsets(&self, i: usize) -> Vec<usize> {
@@ -225,6 +237,8 @@ impl ClipAnalysis {
                 .filter(|&remaining| remaining < span)
                 .map(|remaining| span - remaining)
                 .collect(),
+            // Let a groove that pulls back breathe for the whole phrase.
+            "groove" if self.phrase_lift(i) < -0.1 => Vec::new(),
             "groove" | "drop" | "peak" | "build" if span >= 16 => vec![8],
             _ => Vec::new(),
         }
@@ -1432,21 +1446,23 @@ the opening image of the next section for its first downbeat.\n\
 that block's cut_offsets. Empty means hold. A repeated cut rhythm can be musical. Vary \
 what the audience sees on those counts, keeping the timing locked.\n\
   - Intro, breakdown, outro: hold whole phrases. Leave space around the vocal.\n\
-  - Groove: use the two-bar answer at beat 8 to develop the same visual idea.\n\
+  - Groove: hold when drums thin out. Use a two-bar answer only when listed.\n\
   - Build into a drop: accelerate towards the next downbeat using the listed countdown. \
 Use drive to build tension, then release it on the one.\n\
   - Drop and peak: land on the one, answer halfway through with a related shot. Give \
 flights a full phrase.\n\
 - Read bar_energy (0-100) and beat_drums (one character per beat, quiet to busy . - + * #) \
-for intensity. Drum hits and gaps never move a phrase line or authorise extra cuts. Use \
-fill and stutter only for the detected events. Keep sung words on their own timing.\n\
+for intensity. On a rising phrase increase motion with drive. On a pullback clear the \
+layers so the next return feels bigger. Drum hits never authorise extra cuts. Use fill \
+and stutter only for detected events. Keep sung words on their own timing.\n\
 - Choose scenes that share a tag or colour within a run. Use \"see\" and \"about\" to vary \
 scale and motion, from close detail to a wide view, from rotation to forward travel, or \
 from a still subject to an expanding shape. Make the music move the picture. Avoid solving \
 a lift with brightness or strobing alone.\n\
 - Prefer a fresh scene each cut. Avoid A-B-A loops outside stutters. Count cuts as visits \
 too. Aim for 25-40 different scenes on a full song if available, fewer on short clips. \
-Reserve returns for the hook and never exceed four visits per scene.\n\
+Reserve returns for the hook and never exceed four visits per scene. A scene with \
+max_visits has its own lower limit. Respect it even when a hook repeats.\n\
 - VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
 remembers the scenes that carried the last songs. Each scene in the list may carry \
 \"lately\": how many of the last songs' shows it led (was among their five longest on \
@@ -1807,7 +1823,7 @@ fn scene_target(kind: &str) -> f32 {
 fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> Option<String> {
     let mut c: Vec<(&String, f32)> = scenes
         .iter()
-        .filter(|s| s.as_str() != "void" && !avoid.contains(s))
+        .filter(|s| s.as_str() != "void" && visit_limit(s) > 1 && !avoid.contains(s))
         .map(|s| (s, (scene_meta(s).energy - target).abs()))
         .collect();
     c.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -1965,6 +1981,9 @@ fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
             if m.clean {
                 v["clean"] = json!(true);
             }
+            if visit_limit(s) < MAX_VISITS {
+                v["max_visits"] = json!(visit_limit(s));
+            }
             let led = history.led(s);
             if led > 0 {
                 v["lately"] = json!(led);
@@ -2118,6 +2137,12 @@ fn lead_scenes(cues: &[Cue], clip: usize) -> Vec<String> {
 /// How many times one scene may come on in a song (`spread_scenes`).
 const MAX_VISITS: usize = 4;
 
+// The porcelain vase is a distinctive subject. A second appearance
+// reads as a repeat even with different lighting or palette.
+fn visit_limit(scene: &str) -> usize {
+    if scene == "nacre_vow_3d" { 1 } else { MAX_VISITS }
+}
+
 /// Each scene comes on at most `MAX_VISITS` times in a song (`REST_KEEP`
 /// when it's resting: it led too many recent shows). Drops cut back and
 /// forth, and every drop went back to the same few scenes, so a song with
@@ -2133,9 +2158,9 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
     clips.dedup();
     let cap = |s: &str| {
         if history.resting(s) {
-            REST_KEEP
+            REST_KEEP.min(visit_limit(s))
         } else {
-            MAX_VISITS
+            visit_limit(s)
         }
     };
     let mut swaps = Vec::new();
@@ -2169,7 +2194,7 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
                     let best = scenes
                         .iter()
                         .filter(|c| c.as_str() != "void" && !history.resting(c) && !used.contains(c))
-                        .filter(|c| !c.starts_with("camera_"))
+                        .filter(|c| !c.starts_with("camera_") && visit_limit(c) > 1)
                         .map(|c| {
                             let cm = scene_meta(c);
                             let shared = cm.tags.split(',').filter(|t| tags.contains(t)).count() as f32;
@@ -3173,7 +3198,7 @@ fn expand_plan(
                             .find(|c| {
                                 **c != scene
                                     && c.as_str() != "void"
-                                    && scene_meta(c).flight == flight
+                                    && visit_limit(c) > 1 && scene_meta(c).flight == flight
                             })
                             .cloned()
                             .or_else(|| {
@@ -3783,7 +3808,7 @@ fn alt_scene(
         .iter()
         .filter(ok)
         .filter(|s| s.as_str() != home)
-        .filter(|s| uses(s) + 1 < MAX_VISITS)
+        .filter(|s| uses(s) + 1 < visit_limit(s))
         .collect();
     own.sort_by(|x, y| score(x).total_cmp(&score(y)));
     if let Some(s) = own.get(salt % own.len().clamp(1, 3)) {
@@ -3874,6 +3899,23 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                 .any(|c| c.clip == a.clip && matches!(c.kind, CueKind::Drive(_)) && c.beat < b1 && c.beat + c.beats > b0);
             if !driven {
                 cues.push(Cue { clip: a.clip, beat: b0, beats: span, kind: CueKind::Drive(1.4) });
+            }
+        }
+        // A rising phrase earns a speed ramp even if the model used the
+        // same cut pattern throughout. Keep existing drive, lyrics and
+        // camera flights intact. The ramp ends on the next phrase line.
+        if matches!(kind.as_str(), "groove" | "peak") && b1 - b0 >= 16.0 {
+            let lift = a.phrase_lift(bi);
+            if lift >= 0.12
+                && scene_at(cues, a.clip, b0).is_some_and(|s| !scene_meta(&s).flight)
+                && !cues.iter().any(|c| c.clip == a.clip && c.beat < b1 && match &c.kind {
+                    CueKind::Drive(_) | CueKind::Text(_) => c.beat + c.beats > b0,
+                    CueKind::Scene(s) => c.beat >= b0 && scene_meta(s).flight,
+                    _ => false,
+                })
+            {
+                let speed = 1.2 + lift.min(0.35);
+                cues.push(Cue { clip: a.clip, beat: b0, beats: b1 - b0, kind: CueKind::Drive(speed) });
             }
         }
         if !matches!(kind.as_str(), "drop" | "peak" | "silent") {
@@ -5367,6 +5409,28 @@ mod tests {
         c[30].1 = 1.5; // a lone beat just over the line: no
         c[50].1 = 2.6; // a lone beat that stands right out: yes
         assert_eq!(stutter_spans(&c), vec![(10.0, 3.0, 2), (50.0, 1.0, 2)]);
+    }
+
+    #[test]
+    fn the_vase_appears_only_once_even_when_the_model_repeats_it() {
+        let scenes = ["nacre_vow_3d", "aurora", "pulse_grid", "prism_lance"].map(String::from);
+        let mut cues = vec![scene(0., &scenes[0]), scene(8., "aurora"), scene(16., &scenes[0])];
+        spread_scenes(&mut cues, &SceneHistory::default(), &scenes);
+        assert_eq!(scene_uses(&cues, 0, "nacre_vow_3d"), 1);
+        assert_ne!(scene_at(&cues, 0, 16.).unwrap(), "aurora");
+    }
+
+    #[test]
+    fn groove_motion_follows_phrase_dynamics() {
+        let mut a = analysis();
+        a.energy[4..12].copy_from_slice(&[0.9, 0.8, 0.6, 0.5, 0.5, 0.6, 0.8, 0.9]);
+        assert!(a.cut_offsets(1).is_empty());
+        assert_eq!(a.cut_offsets(2), [8]);
+        let scenes = ["aurora", "levels", "pulse_grid", "led_wall"].map(String::from);
+        let mut cues = vec![scene(16., "pulse_grid"), scene(32., "levels"), scene(48., "aurora")];
+        pace_show(&a, &mut cues, &scenes, &scenes, &mut vec![]);
+        assert!(!cues.iter().any(|c| c.beat == 24.));
+        assert!(cues.iter().any(|c| c.beat == 32. && c.beats == 16. && matches!(c.kind, CueKind::Drive(x) if x > 1.3)));
     }
 
     #[test]
