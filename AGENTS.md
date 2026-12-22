@@ -259,6 +259,16 @@ overlays.
   cues from it by the offset. The owner asked
   for this after detection kept missing Silence's dropped bar ("if we
   cant do this in code with detection rules…").
+- **AI dynamics** ([Paradise review](docs/design/paradise-show-review.md)).
+  The first two bars of a drop are a landing. Their density relative to
+  the preceding quiet bars can trigger false drum fills. Keep novelty
+  evidence for analysis, then filter playback fills. Respect explicit
+  phrase marks, including a lone zero. A fresh analysis needs an empty
+  grid. `scene_motion.json` rates visible change separately from energy.
+  Regenerate with `tools/scene_motion.py` using available footage. Drive
+  can ease down to 0.65x as well as accelerate. To test a saved timeline
+  offline use `--ai-build <timeline.json>` with `TRIPPIN_AI_REPLAY`
+  set to a saved plan and `TRIPPIN_AI_OUT` set to a scratch folder.
 - **If your change is a durable rule or gotcha, add it here** in the same
   commit, so the next agent doesn't relearn it.
 

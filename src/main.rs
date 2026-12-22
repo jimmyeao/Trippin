@@ -1944,10 +1944,10 @@ fn render_loop(
 
         // Tempo changes ease in; position only ever moves forward smoothly.
         flow_bpm += (f.bpm - flow_bpm) * (dt * 1.5).min(1.0);
-        // A show's Drive cue: scenes speed up across the block (a build),
+        // A show's Drive cue: scenes gather speed or ease off across the block,
         // easing back after it.
         let drive_target = match show_fx.drive {
-            Some((x, p)) if in_show => 1.0 + (x.clamp(1.0, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            Some((x, p)) if in_show => 1.0 + (x.clamp(0.65, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
             _ => 1.0,
         };
         drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
@@ -4277,22 +4277,30 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     // Lyrics by ear as in the app (it sets this each frame from settings):
     // without it the CLI placed sung text by the vocal curve alone.
     whisper::set_enabled(Settings::load().lyrics_by_ear || std::env::var_os("TRIPPIN_WHISPER").is_some());
-    let song = song::load(path)?;
-    let clip = timeline::Clip::from_song(&song, 0.0);
+    // A saved timeline carries the editor's phrase corrections, lyric
+    // offset and dancer switch. Build a separate review copy when replaying.
+    let mut doc = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        let mut doc = timeline::Timeline::load(path)?;
+        doc.name.push_str(" - AI review");
+        doc
+    } else {
+        let song = song::load(path)?;
+        let mut doc = timeline::Timeline::default();
+        doc.name = song.name.clone();
+        doc.clips.push(timeline::Clip::from_song(&song, 0.0));
+        doc
+    };
     let scenes = packs::scene_names(&render::find_shader_dir()?);
     let routines: Vec<String> = dancer::find_dancer_dir()
         .map(|d| dancer::list_clips(&d).into_iter().map(|c| c.name).collect())
         .unwrap_or_default();
-    let conf = ai::AiConf::from_settings(&Settings::load());
-    println!(
-        "{} ({}) — {} at {:.1} BPM, {:.0} beats",
-        conf.provider.label(),
-        conf.model,
-        song.name,
-        song.bpm,
-        timeline::grid_beat(song.bpm, song.first_beat, &song.beat_times, song.duration)
-    );
-    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&[clip.clone()], &scenes, &routines, &conf)?;
+    let mut conf = ai::AiConf::from_settings(&Settings::load());
+    conf.dancers = doc.dancers;
+    for clip in &doc.clips {
+        println!("{} ({}) — {} at {:.1} BPM, {:.0} beats", conf.provider.label(),
+            conf.model, clip.name, clip.bpm, clip.beat_at(clip.duration_s));
+    }
+    let ai::ShowBuild { cues, note, grids, phrases } = ai::build_show(&doc.clips, &scenes, &routines, &conf)?;
     println!("{note}");
     for cue in &cues {
         println!("  {:>6.1} bt  clip {}  {:?}", cue.beat, cue.clip, cue.kind);
@@ -4300,18 +4308,15 @@ fn ai_build(path: &std::path::Path) -> Result<()> {
     // TRIPPIN_AI_OUT=<dir>: save it as a show there too (open it with
     // `--song <dir>/<name>.json`), on the re-detected grid the cues use.
     if let Some(dir) = std::env::var_os("TRIPPIN_AI_OUT") {
-        let mut clip = clip;
-        if let Some((_, bpm, fb, map)) = grids.into_iter().find(|g| g.0 == 0) {
+        for (i, bpm, fb, map) in grids {
+            let clip = &mut doc.clips[i];
             clip.bpm = bpm;
             clip.first_beat = fb;
             clip.beat_times = map;
         }
-        if let Some((_, marks)) = phrases.into_iter().find(|p| p.0 == 0) {
-            clip.phrases = marks;
+        for (i, marks) in phrases {
+            doc.clips[i].phrases = marks;
         }
-        let mut doc = timeline::Timeline::default();
-        doc.name = song.name.clone();
-        doc.clips = vec![clip];
         doc.cues = cues;
         doc.sort_cues();
         println!("saved {}", doc.save(std::path::Path::new(&dir))?.display());

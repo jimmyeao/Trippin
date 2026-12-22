@@ -215,7 +215,7 @@ pub enum CueKind {
     /// the block's span.
     Accent(String),
     /// Scene speed for the block's span: from 1x at its start to `x` at its
-    /// end (a build), back to 1x after it.
+    /// end (a build or deceleration), back to 1x after it.
     Drive(f32),
     /// Show a text overlay (lane 0/1 chooses which of the two text tracks).
     Text(crate::text::TextSpec),

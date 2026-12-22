@@ -1023,6 +1023,7 @@ impl Editor {
                                     .collect();
                                 moves.push(("echo build".into(), CueKind::Echo(0.7)));
                                 moves.push(("drive (speed up)".into(), CueKind::Drive(1.5)));
+                                moves.push(("drive (slow down)".into(), CueKind::Drive(0.75)));
                                 for (n, _) in crate::accent::catalogue() {
                                     moves.push((format!("accent: {n}"), CueKind::Accent(n)));
                                 }

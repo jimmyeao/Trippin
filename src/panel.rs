@@ -4324,7 +4324,7 @@ pub(crate) fn cue_param_ui(
             changed
         }
         CueKind::Echo(a) => ui.add(egui::Slider::new(a, 0.1..=1.0).text("amount")).changed(),
-        CueKind::Drive(x) => ui.add(egui::Slider::new(x, 1.0..=1.8).text("speed at the end")).changed(),
+        CueKind::Drive(x) => ui.add(egui::Slider::new(x, 0.65..=1.8).text("speed at the end")).changed(),
         CueKind::Accent(n) => {
             let opts: Vec<String> = crate::accent::catalogue().into_iter().map(|(n, _)| n).collect();
             pick_str(ui, id.with("acc"), n, &opts)
