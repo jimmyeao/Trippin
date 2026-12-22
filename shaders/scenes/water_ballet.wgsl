@@ -50,19 +50,35 @@ fn wb_bank(p: vec2f, phase: f32, cue: vec2f, beat: f32, tint: vec3f, tip: vec3f)
         if a < -0.02 || a > 1.02 { continue; }
         let h = form.y*(WB_HIGH+WB_THROW*rx_kick()+WB_LIFT*rx_bass())*(0.87+0.13*lift);
         let slope = 4.0*h*(1.0-2.0*a)/span;
-        let dist = (p.y-4.0*a*(1.0-a)*h)*inverseSqrt(1.0+slope*slope);
+        let normal_y = inverseSqrt(1.0+slope*slope);
+        let dist = (p.y-4.0*a*(1.0-a)*h)*normal_y;
         let mist = smoothstep(0.14,0.94,a);
         let width = 0.008+0.024*mist;
         if abs(dist) > width*5.2 { continue; }
-        // The upward stream is coherent. Break it into windblown spray
-        // over the crest, carrying the noise with the water as it falls.
-        let droplets = tnoise(vec3f(1.8*a-phase,dist*4.6,f*0.73));
+        // Horizontal distance along a ballistic arc is proportional to
+        // flight time. Sample the nozzle at emission time so a pause
+        // travels over the crest and down into the lake with the spray.
+        // Project onto the tangent so the ends stay round on steep jets.
+        let along = a+clamp(dist*slope*normal_y/span,-0.055,0.055);
+        let water = 1.8*along-1.375*phase;
+        let pulse = 1.5*water+1.65*f;
+        // The energy clock wraps after 4096 beats (2112 valve cycles).
+        let valve = hash22(vec2f(floor(pulse)-2112.0*floor(pulse/2112.0),f32(i)));
+        let gap = abs(fract(pulse)-(0.32+0.36*valve.x))-(0.06+0.09*valve.y);
+        let droplets = tnoise(vec3f(water,dist*4.6,f*0.73));
+        let beads = tnoise(vec3f(water*4.0,dist*6.0,f*0.53));
+        let flow = smoothstep(-0.025,0.041,gap+(beads.g-0.5)*(0.04+0.18*mist));
+        // Taper the broken ends, leaving a few detached drops in the mist.
         let d = dist/width+(droplets.b-0.5)*(1.0+4.3*mist);
+        let spray = (1.0-smoothstep(0.17,0.40,beads.a))*wb_soft(d*0.78)
+            *smoothstep(-0.105,-0.015,gap)*(0.05+0.22*mist+0.45*(1.0-flow));
+        let core = d/(0.54+0.46*flow);
         let scatter = clamp(0.84+3.9*(droplets.b-0.5)+mist*1.4*(droplets.r-0.22),0.08,1.49);
-        let body = wb_soft(d*1.31)*(1.0-0.68*mist);
+        let body = wb_soft(core*1.31)*(1.0-0.68*mist);
         let haze = 0.086*wb_soft(d*0.39);
         let colour = mix(tint,tip,0.12+0.78*f);
-        light += scatter*(colour*(body+haze)+vec3f(0.64,0.76,0.94)*wb_soft(d*3.0)*(0.39-0.34*mist));
+        light += scatter*flow*(colour*(body+haze)+vec3f(0.64,0.76,0.94)*wb_soft(core*3.0)*(0.39-0.34*mist))
+            +spray*(colour+0.12);
     }
     return light;
 }
