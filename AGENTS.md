@@ -650,6 +650,10 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   later beats leave airborne water on its trajectory. The second half of
   the draw reflects the first. Moving holes through a continuous parabola
   looked like broken lines to the owner.
+- **Aurora** needs to stay visible over long drumless breaks. Its sky
+  responds to eased mids and spectrum bands. Keep the camera over the
+  lake. An unbounded forward offset from `u.time` eventually travelled
+  past the curtains in a live set, which short snaps missed.
 - **Sim scenes** (`// @sim <count>`, `src/sim.rs`, `shaders/sim.wgsl`):
   stateful GPU particles, for music that *pushes* things (owner: the
   stateless particle scenes' motion was "extremely basic"). Each particle
