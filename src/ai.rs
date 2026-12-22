@@ -212,6 +212,25 @@ pub struct ClipAnalysis {
     pub phrase_marks: Vec<usize>,
 }
 
+impl ClipAnalysis {
+    /// Optional scene changes within a phrase, in beats from its downbeat.
+    /// Fills and stutters have their own timing from the recording.
+    fn cut_offsets(&self, i: usize) -> Vec<usize> {
+        let (kind, start, end) = &self.blocks[i];
+        let span = (end + 1 - start) * 4;
+        let into_drop = self.blocks.get(i + 1).is_some_and(|(k, _, _)| k == "drop");
+        match kind.as_str() {
+            "build" if into_drop && span >= 8 => [8, 4, 2, 1]
+                .into_iter()
+                .filter(|&remaining| remaining < span)
+                .map(|remaining| span - remaining)
+                .collect(),
+            "groove" | "drop" | "peak" | "build" if span >= 16 => vec![8],
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// One placed lyric line in beats: from its first word to where the singing
 /// of it ends, and its words' run in `ClipAnalysis::words`.
 #[derive(Clone, Debug, Default)]
@@ -714,9 +733,8 @@ fn finish_analysis(
         vocals.push((s, bars - 1));
     }
 
-    // Blocks: 4-bar phrases from each section start (a 2-3 bar remainder
-    // stays its own block, a 1-bar one joins the previous). The first block
-    // of a drop section is the "drop", builds override the bars they cover.
+    // Follow the editor's phrase lines even through a section with no
+    // detectable change. A pickup or an edit can shorten a phrase.
     let mut sections: Vec<(String, usize, usize)> = Vec::new();
     let mut blocks: Vec<(String, usize, usize)> = Vec::new();
     for (i, &(s, e)) in spans.iter().enumerate() {
@@ -724,9 +742,20 @@ fn finish_analysis(
         sections.push((kind.to_string(), s, e));
         let mut b = s;
         while b <= e {
-            let mut be = (b + 3).min(e);
-            if e > be && e - be < 2 {
-                be = e; // a 1-bar remainder joins this block
+            let run = phrase_marks.partition_point(|&m| m <= b);
+            let origin = if run == 0 { 0 } else { phrase_marks[run - 1] };
+            let mut next = b + 4 - (b - origin) % 4;
+            if let Some(&mark) = phrase_marks.get(run) {
+                next = next.min(mark);
+            }
+            // Fold a lone pickup into the opening block when there is no
+            // silent lead-in. An explicit editor mark always wins.
+            if b == 0 && next == 1 && marks.is_empty() && e >= 4 {
+                next = phrase_marks.get(1).copied().unwrap_or(5).min(5);
+            }
+            let mut be = (next - 1).min(e);
+            if e == be + 1 && !phrase_marks.contains(&e) {
+                be = e;
             }
             let k = if kind == "drop" && b > s {
                 if mean(&energy[b..=be]) >= p75 { "peak" } else { "groove" }
@@ -892,7 +921,8 @@ fn find_boundaries(
         votes[b % 4] += score[b];
     }
     votes[start % 4] += 0.3 * votes.iter().sum::<f32>();
-    let mut phase = (0..4).max_by(|&a, &b| votes[a].total_cmp(&votes[b])).unwrap_or(0);
+    // With no evidence all four votes tie. max_by would choose bar 3.
+    let mut phase = (0..4).fold(start, |best, b| if votes[b] > votes[best] { b } else { best });
     // (bar after which, new phase) for each drop that moves the grid.
     let mut shifts: Vec<(usize, usize)> = Vec::new();
     if marks.is_empty() {
@@ -964,7 +994,7 @@ fn find_boundaries(
     }
     // The lead-in is a block of its own, so the music's first phrase starts
     // where it does.
-    if (1..4).contains(&start) && out.get(1).is_none_or(|&b| b > start + 1) {
+    if marks.is_empty() && (1..4).contains(&start) && out.get(1).is_none_or(|&b| b > start + 1) {
         out.insert(1, start);
     }
     // Long stretches with no change in sound (a lot of classic house) still
@@ -989,6 +1019,9 @@ fn find_boundaries(
         }
     }
     out.sort_unstable();
+    if !marks.is_empty() {
+        return (out, marks.to_vec());
+    }
     // The grid it phrased on, as the bars each run of phrases starts on.
     let used: Vec<usize> = std::iter::once(phase)
         .chain(shifts.iter().map(|&(from, q)| (from + 1..).find(|b| b % 4 == q).unwrap_or(from + 1)))
@@ -1365,7 +1398,7 @@ order, covering EVERY block of every clip:\n\
   \"clip\": 0,       // clip index, optional (default 0)\n\
   \"block\": 3,      // the block's \"i\" from the table — required\n\
   \"scene\": \"name\", // REQUIRED: scene at the block start (ONLY names from the scene list)\n\
-  \"cuts\": [{\"beat\":4,\"scene\":\"name\"}], // optional: more scene changes INSIDE the block, beat = offset from its start (1..last beat)\n\
+  \"cuts\": [{\"beat\":8,\"scene\":\"name\"}], // optional: only from this block's cut_offsets, in order\n\
   \"fill\": \"strobe\"|\"stutter\"|\"flash\", // optional: hit on the block's fill bar\n\
   \"stutter\": \"cuts\"|\"strobe\"|\"flash\", // optional: how to hit the block's stutters (see STUTTERS)\n\
   \"dancer\": \"off\" | \"on\" | \"ROUTINE_NAME\",  // optional; routine name implies on\n\
@@ -1391,22 +1424,22 @@ block's scene plays the song out.\n\
 new visual family and your boldest change of scale or direction for that release. Carry one \
 motif from the theme through the song. Let a returning hook recall it briefly, then take \
 the picture somewhere new.\n\
-- Read each block's bar_energy (0-100 per bar) and beat_drums (one character per beat, \
-quiet to busy . - + * #). Index 0 is the block start. Use a sudden return of drums, a \
-burst, or a gap to time a cut or hold. The index of the returning hit is the beat offset \
-for a cut. Ignore small fluctuations. When energy stays level, follow changes in drums, \
-vocals and fills. If beat_drums is empty, use the clip's drums map by bar.\n\
-- PACE in bars per scene. Vary the spacing inside each section. Put changes of family, \
-palette or dancer on section_start or a drop.\n\
-  - Intro, breakdown, outro: hold 4-6 bars. Strip back the layers and let the subject \
-travel.\n\
-  - Groove: 2-3 bars. Answer a held phrase with a tight 1-bar insert on a hook or fill. \
-When the groove repeats, change the framing, direction or rhythm of cuts.\n\
-  - Build: shorten the intervals towards the landing. Use drive to gather speed. If the \
-drums roll, cut tighter on the final beats. If they fall away, leave space before the hit. \
-Keep the drop's opening scene in reserve.\n\
-  - Drop and peak: 1-2 bars per scene. Use cuts to move through related scenes. Give \
-flights up to 4 bars. Let a peak breathe after a burst so the next burst registers.\n\
+- PHRASING comes first. Follow the supplied blocks exactly, including pickups and shortened \
+phrases. Count from each block's downbeat. Let two or four phrases tell one story. Land \
+the big changes of subject, palette, finish and dancer on section_start or a drop. Reserve \
+the opening image of the next section for its first downbeat.\n\
+- A scene can carry across a phrase line. For an internal change, choose only a beat from \
+that block's cut_offsets. Empty means hold. A repeated cut rhythm can be musical. Vary \
+what the audience sees on those counts, keeping the timing locked.\n\
+  - Intro, breakdown, outro: hold whole phrases. Leave space around the vocal.\n\
+  - Groove: use the two-bar answer at beat 8 to develop the same visual idea.\n\
+  - Build into a drop: accelerate towards the next downbeat using the listed countdown. \
+Use drive to build tension, then release it on the one.\n\
+  - Drop and peak: land on the one, answer halfway through with a related shot. Give \
+flights a full phrase.\n\
+- Read bar_energy (0-100) and beat_drums (one character per beat, quiet to busy . - + * #) \
+for intensity. Drum hits and gaps never move a phrase line or authorise extra cuts. Use \
+fill and stutter only for the detected events. Keep sung words on their own timing.\n\
 - Choose scenes that share a tag or colour within a run. Use \"see\" and \"about\" to vary \
 scale and motion, from close detail to a wide view, from rotation to forward travel, or \
 from a still subject to an expanding shape. Make the music move the picture. Avoid solving \
@@ -1478,7 +1511,7 @@ instrument. On electronic tracks keep to dancers.\n\
 - Each drop needs a fresh opening scene and a second visible change. Vary the way it lands. \
 One might open wide after a tight build, another snap from a one-beat blackout into a new \
 colour world, another bring the dancer back on the downbeat. Give successive drops \
-different families AND different cut rhythms. Save the most dramatic contrast for the \
+different families and movement within the phrase. Save the most dramatic contrast for the \
 strongest return.\n\
 - On builds vary the treatment. A short echo can stretch motion, a change in scale can \
 create tension, or a fill can interrupt a smooth acceleration. Choose one idea and release \
@@ -1526,7 +1559,7 @@ tears and a colour split (electronic, techno, robotic, broken); starburst = big 
 and flares (euphoric peaks, the last chorus). Pick one for the song's world in the first \
 block and change it at most twice, when the mood shifts.\n\
 Before returning JSON, check every block is present and every name comes from the supplied \
-lists. Compare consecutive phrases. If the same scenes, cut offsets or effect combinations \
+lists. Compare consecutive phrases. Check cuts against cut_offsets. If the same scenes or effects \
 keep recurring, rewrite the weaker phrase around its own musical detail. Keep deliberate \
 holds, lyric callbacks and stutters. Check every fx reset. Return only themes and plan."
         .to_string()
@@ -2362,6 +2395,7 @@ fn user_prompt(
                 "blocks": a.blocks.iter().enumerate().map(|(i, (k, s, e))| json!({
                     "i": i, "kind": k, "bars": [s, e],
                     "beats": [s * 4, (e + 1) * 4 - 1],
+                    "cut_offsets": a.cut_offsets(i),
                     "beat_drums": drums.get(s * 4..((e + 1) * 4).min(drums.len())).unwrap_or_default(),
                     "bar_energy": &energy[*s..=(*e).min(energy.len() - 1)],
                     "energy": (mean(&a.energy[*s..=(*e).min(a.energy.len() - 1)]) * 100.0).round() / 100.0,
@@ -2992,24 +3026,18 @@ fn expand_plan(
 
             let it = item.unwrap_or(&null);
 
-            // --- in-block cuts: extra scene changes on any beat, so scenes
-            // can run a bar or two instead of a whole block.
+            // Visit allowed offsets in musical order, even if the model
+            // returned unsorted, duplicate or off-phrase cuts.
             if let Some(arr) = it["cuts"].as_array() {
-                let mut placed: Vec<f64> = Vec::new();
-                for c in arr.iter().take(8) {
-                    let off = c["beat"].as_f64().or_else(|| c["at"].as_f64()).unwrap_or(-1.0).round();
-                    // On a bar line, except where a build accelerates: a cut
-                    // half a bar in (The Reflex's groove at beat 6) reads as
-                    // off the phrase. Fills and stutters cut on their own.
-                    let off = if kind == "build" || off < 0.0 { off } else { (off / 4.0).round() * 4.0 };
+                for offset in a.cut_offsets(bi) {
+                    let off = offset as f64;
+                    let Some(c) = arr.iter().find(|c| {
+                        c["beat"].as_f64().or_else(|| c["at"].as_f64()) == Some(off)
+                    }) else { continue };
                     let name = c["scene"].as_str().and_then(|n| find_name(n, scenes));
                     let Some(name) = name.filter(|n| n != "void" && *n != scene) else {
                         continue;
                     };
-                    if off < 1.0 || off >= span || placed.contains(&off) {
-                        continue;
-                    }
-                    placed.push(off);
                     cues.push(Cue {
                         clip: a.clip,
                         beat: beat + off,
@@ -3702,7 +3730,7 @@ fn expand_plan(
         if trimmed > 0 {
             warnings.push(format!("clip {}: {trimmed} neon sign block(s) cut away after their words", a.clip));
         }
-        clear_for_text(a.clip, cues, warnings);
+        clear_for_text(a, cues, warnings);
         warnings.push(pacing_note(a, cues));
     }
 }
@@ -3791,22 +3819,18 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
             if home == "void" {
                 continue;
             }
-            // Flights are journeys: give them 4 bars before a cut.
-            let hold = if scene_meta(&home).flight { 16.0 } else { 8.0 };
-            // Count from when the scene on screen came in (often the block
-            // before), so holds don't stack across a block edge.
-            let mut t = cues
-                .iter()
-                .filter(|c| c.clip == a.clip && c.beat <= b0 + 1e-6 && matches!(c.kind, CueKind::Scene(_)))
-                .map(|c| c.beat)
-                .fold(b0, |m, b| if m == b0 { b } else { m.max(b) })
-                .min(b0);
+            // Count the hold from the previous cut, but choose the next
+            // cut on the phrase. A stutter must never restart the grid.
             let mut k = 0;
-            loop {
-                let next = changes(cues, t + 0.01, b1).first().copied().unwrap_or(b1);
-                if next - t > hold + 0.01 && (t + hold).max(b0) < b1 {
-                    let at = (t + hold).max(b0);
-                    let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+            for at in std::iter::once(b0).chain(a.cut_offsets(bi).into_iter().map(|o| b0 + o as f64)) {
+                let last = cues.iter()
+                    .filter(|c| c.clip == a.clip && c.beat <= at && matches!(c.kind, CueKind::Scene(_)))
+                    .map(|c| c.beat)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let next = changes(cues, at + 0.01, b1).first().copied().unwrap_or(b1);
+                let cur = scene_at(cues, a.clip, at).unwrap_or_default();
+                let hold = if scene_meta(&cur).flight { 16.0 } else { 8.0 };
+                if last.is_finite() && at - last >= hold - 0.01 && next - at >= 4.0 {
                     let after = changes(cues, at + 0.01, b1 + 0.01).first().and_then(|&b| scene_at(cues, a.clip, b)).unwrap_or_default();
                     // On through the drop's family, not back to its first
                     // scene: every drop ping-ponged to its home scene.
@@ -3816,12 +3840,7 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
                         cues.push(Cue { clip: a.clip, beat: at, beats: a.beats - at, kind: CueKind::Scene(p) });
                         added += 1;
                     }
-                    t = at;
                     k += 1;
-                } else if next >= b1 {
-                    break;
-                } else {
-                    t = next;
                 }
             }
         }
@@ -3831,8 +3850,8 @@ fn pace_show(a: &ClipAnalysis, cues: &mut Vec<Cue>, scenes: &[String], chosen: &
             if changes(cues, b0 + 0.01, b1).len() < 3 && span >= 8.0 {
                 let home = scene_at(cues, a.clip, b0).unwrap_or_default();
                 let drop_scene = scene_at(cues, a.clip, b1).unwrap_or_default();
-                for (j, off) in [8.0, 4.0, 2.0, 1.0].into_iter().enumerate() {
-                    let at = b1 - off;
+                for (j, off) in a.cut_offsets(bi).into_iter().enumerate() {
+                    let at = b0 + off as f64;
                     if at <= b0 || changes(cues, at - 0.5, at + 0.5).iter().any(|_| true) {
                         continue;
                     }
@@ -4253,8 +4272,7 @@ fn hold_limit(kind: &str, flight: bool) -> f64 {
     }
 }
 
-/// Splits a block's holds longer than `hold_limit` on the bar nearest
-/// their middle (not 3 bars + a 1-bar stub), never inside a stutter.
+/// Split long holds on phrase lines or two-bar answers, never inside a stutter.
 #[allow(clippy::too_many_arguments)]
 fn hold_cap(
     a: &ClipAnalysis,
@@ -4298,10 +4316,15 @@ fn hold_cap(
         let cur = scene_at(cues, a.clip, t.max(b0)).unwrap_or_default();
         let hold = hold_limit(kind, scene_meta(&cur).flight);
         let gap = next - t;
-        let step = if gap <= 2.0 * hold { gap / 2.0 } else { hold };
-        // On the block's 2-bar lines (it starts on the phrase), not just any
-        // bar: a split on an odd bar of the phrase read as off the music.
-        let at = (b0 + ((t + step - b0) / 8.0).round() * 8.0).clamp(b0, (b1 - 4.0).max(b0));
+        // A quiet hold can end on the next phrase. A groove can also
+        // answer at its midpoint. Never clamp a cut onto an odd bar.
+        let at = if t < b0 - 0.01 {
+            b0
+        } else if a.cut_offsets(bi).contains(&8) {
+            b0 + 8.0
+        } else {
+            b1
+        };
         let ok = !cur.is_empty()
             && cur != "void"
             && gap > hold + 0.01
@@ -4488,7 +4511,8 @@ fn text_off_other_words(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Ve
     }
 }
 
-fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+fn clear_for_text(a: &ClipAnalysis, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) {
+    let clip = a.clip;
     let span = |c: &Cue| (c.beat, c.beat + c.beats.max(0.0));
     let strobes: Vec<(f64, f64)> = cues
         .iter()
@@ -4534,6 +4558,16 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         .filter(|c| c.clip == clip && matches!(c.kind, CueKind::Scene(_)))
         .map(|c| c.beat)
         .collect();
+    // A lyric can delay a scene to a phrase line or its two-bar answer.
+    // Never turn the end of a word into the start of a new visual phrase.
+    let mut landings = Vec::new();
+    for (i, (_, start, _)) in a.blocks.iter().enumerate() {
+        let beat = (start * 4) as f64;
+        landings.push(beat);
+        if a.cut_offsets(i).contains(&8) {
+            landings.push(beat + 8.0);
+        }
+    }
     let mut late: Vec<usize> = Vec::new();
     for &(s, e) in &merged {
         // The transform on when the words arrive (folded from the fx cues).
@@ -4557,13 +4591,11 @@ fn clear_for_text(clip: usize, cues: &mut Vec<Cue>, warnings: &mut Vec<String>) 
         for (ci, c) in cues.iter_mut().enumerate().filter(|(_, c)| c.clip == clip) {
             let inside = c.beat > s + 0.01 && c.beat < e;
             match &c.kind {
-                // A cut at the card's first beat lands with it; later ones
-                // wait for the bar line after the words (at the words' own
-                // end, 177.4 or 212.9, every later cut read off the phrase),
-                // or go if another cut comes first.
+                // Keep a cut on the card's first beat. Drop a delayed
+                // cut if the next scene would already have taken over.
                 CueKind::Scene(_) if inside => {
-                    let to = (e / 4.0 - 1e-6).ceil() * 4.0;
-                    if scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
+                    let to = landings.iter().copied().find(|&b| b >= e - 1e-6).unwrap_or(a.beats);
+                    if to >= a.beats || scene_beats.iter().any(|&b| b > c.beat + 1e-6 && b <= to + 1e-6) {
                         late.push(ci);
                     } else {
                         c.beats -= to - c.beat;
@@ -5051,7 +5083,7 @@ mod tests {
             Cue { clip: 0, beat: 42.0, beats: 2.0, kind: CueKind::Strobe(true) },
         ];
         let mut w = Vec::new();
-        clear_for_text(0, &mut cues, &mut w);
+        clear_for_text(&analysis(), &mut cues, &mut w);
         let at = |pred: &dyn Fn(&CueKind) -> bool| -> Vec<f64> {
             let mut v: Vec<f64> = cues.iter().filter(|c| pred(&c.kind)).map(|c| c.beat).collect();
             v.sort_by(f64::total_cmp);
@@ -5484,7 +5516,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_maps_beats_to_cut_offsets_and_flags_scene_restrictions() {
+    fn prompt_distinguishes_drum_activity_from_allowed_cut_offsets() {
         let mut a = analysis();
         a.energy[4..8].copy_from_slice(&[0.25, 0.5, 0.75, 1.0]);
         a.beat_onsets = vec![1.0; 126]; // final bar is only two beats
@@ -5493,6 +5525,9 @@ mod tests {
         let prompt = user_prompt(&[a], &[], &scenes, &[], &[], &SceneHistory::default());
         let data: Value = serde_json::from_str(&prompt).unwrap();
         let blocks = &data["clips"][0]["blocks"];
+        assert_eq!(blocks[0]["cut_offsets"], json!([]));
+        assert_eq!(blocks[1]["cut_offsets"], json!([8]));
+        assert_eq!(blocks[3]["cut_offsets"], json!([8, 12, 14, 15]));
         assert_eq!(blocks[1]["bar_energy"], json!([25, 50, 75, 100]));
         assert_eq!(blocks[1]["beat_drums"], "......##########");
         assert_eq!(blocks[7]["beat_drums"], "##############");
@@ -5735,6 +5770,35 @@ mod tests {
     }
 
     #[test]
+    fn drum_hits_and_lyric_ends_do_not_move_scene_changes_off_phrase() {
+        let scenes = ["aurora", "levels", "pulse_grid", "rave_hall", "led_wall"].map(String::from);
+        let a = analysis();
+        let text = r#"{"plan":[
+            {"block":0,"scene":"aurora","cuts":[{"beat":8,"scene":"levels"}]},
+            {"block":1,"scene":"levels","cuts":[{"beat":4,"scene":"led_wall"},
+                {"beat":6,"scene":"aurora"},{"beat":8,"scene":"pulse_grid"},
+                {"beat":12,"scene":"led_wall"}]},
+            {"block":2,"scene":"aurora"},
+            {"block":3,"scene":"levels","cuts":[{"beat":3,"scene":"aurora"}]},
+            {"block":4,"scene":"rave_hall"}
+        ]}"#;
+        let (cues, _) = parse_response(text, &[clip()], std::slice::from_ref(&a), &scenes, &[], &[]).unwrap();
+        let changes: Vec<_> = cues.iter().filter_map(|c| match &c.kind {
+            CueKind::Scene(n) if c.beat < 32.0 => Some((c.beat, n.as_str())),
+            _ => None,
+        }).collect();
+        assert_eq!(changes, [(0.0, "aurora"), (16.0, "levels"), (24.0, "pulse_grid")]);
+        assert!(!cues.iter().any(|c| c.beat == 51.0 && matches!(c.kind, CueKind::Scene(_))));
+
+        let mut cues = vec![scene(16.0, "levels"), Cue {
+            clip: 0, beat: 14.0, beats: 5.5,
+            kind: CueKind::Text(crate::text::TextSpec { text: "HI".into(), ..Default::default() }),
+        }];
+        clear_for_text(&a, &mut cues, &mut vec![]);
+        assert_eq!(cues[0].beat, 24.0);
+    }
+
+    #[test]
     fn plan_cuts_fills_and_text_seq() {
         let scenes: Vec<String> = ["aurora", "rave_hall", "tunnel", "levels", "void"]
             .iter()
@@ -5790,6 +5854,19 @@ mod tests {
         );
         // "at" lands a word mid-block.
         assert!(at(102.0).any(|c| matches!(&c.kind, CueKind::Text(s) if s.text == "FREE" && s.fx == crate::text::TextFx::Bounce)));
+    }
+
+    #[test]
+    fn an_editor_phrase_shift_survives_a_flat_section() {
+        let flat = |marks: &[usize]| finish_analysis(
+            0, "x", 120.0, 92.0, vec![0.7; 23], vec![0.5; 23],
+            vec![0.0; 23], vec![0.0; 23], vec![0.0; 23], &[], marks,
+        );
+        let a = flat(&[0, 11]);
+        let starts: Vec<_> = a.blocks.iter().map(|b| b.1).collect();
+        assert_eq!(starts, [0, 4, 8, 11, 15, 19]);
+        assert!(a.cut_offsets(2).is_empty());
+        assert_eq!(flat(&[]).phrase_marks, [0]);
     }
 
     #[test]

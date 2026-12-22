@@ -1315,8 +1315,15 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     avoid steering every song towards the same choices. Owner examples
     still come from `teach`. In `user_prompt`, `bar_energy` runs from 0 to
     100 and `beat_drums` uses one character per beat, scaled across the
-    whole clip. Its index is the beat offset for a cut in that block.
-    Cached analysis can lack beat data, so retain the per-bar drums map.
+    whole clip. These guide intensity only. Cached analysis can lack
+    beat data, so retain the per-bar drums map.
+  - **Phrasing comes first.** `ClipAnalysis::cut_offsets` supplies and
+    enforces the allowed scene changes within a block. Hold quiet
+    phrases, answer at two bars in grooves and peaks, count back from
+    the drop in a build. Keep detected fills, stutters and sung words
+    on their own timing. A delayed cut after text or a pacing cut after
+    a stutter must return to the phrase grid. Honour editor phrase
+    marks even when a steady section has no detected boundary.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.
