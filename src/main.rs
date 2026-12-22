@@ -485,11 +485,12 @@ fn fire_cue(
                 return;
             }
             let neon = r.prepare_words(spec);
-            let (aspect, grow, fill_w) = if neon {
+            let (aspect, grow, fill_w, lines) = if neon {
                 // No system font or distance-field upload needed for tube cues.
-                (0., 1., 1.)
+                (0., 1., 1., 1.)
             } else {
-                let Some(bmp) = text::rasterize_sdf(&spec.text) else {
+                let wrapped = text::overlay_lines(&spec.text);
+                let Some(bmp) = text::rasterize_sdf(&wrapped) else {
                     lock(&shared.timeline).message = "text: no usable font found — drop a .ttf in fonts/".into();
                     return;
                 };
@@ -499,7 +500,7 @@ fn fire_cue(
                 let grow = bmp.height as f32 / (glyph_h + 2.0 * (text::SDF_PX * 0.12).ceil()).max(1.0);
                 let fill_w = (1.0 - 2.0 * bmp.pad / bmp.width as f32).max(0.1);
                 r.set_text_bitmap(lane, &bmp);
-                (aspect, grow, fill_w)
+                (aspect, grow, fill_w, wrapped.lines().count().max(1) as f32)
             };
             // A word in the same place replaces the one before it.
             for (k, other) in text_slots.iter_mut().enumerate() {
@@ -514,7 +515,7 @@ fn fire_cue(
                 aspect,
                 grow,
                 fill_w,
-                lines: spec.text.lines().count().max(1) as f32,
+                lines,
                 born: now_t,
                 out_at: None,
             });
@@ -2357,12 +2358,19 @@ fn render_loop(
             // Each line of a wrapped card a little smaller than a one-liner.
             let mut half_h = 0.11f32 * ts.spec.size.unwrap_or(1.0).clamp(0.4, 2.5) * ts.grow * (1.0 + (ts.lines - 1.0) * 0.82);
             let mut half_w = half_h * ts.aspect;
-            if half_w * ts.fill_w > screen_asp * 0.92 {
-                half_w = screen_asp * 0.92 / ts.fill_w;
+            // Fit at maximum beat expansion (see text.wgsl), including
+            // when Pulse and Punch are used on the same line.
+            let pulse = if ts.spec.style == text::TextStyle::Pulse { 1.14 } else { 1.0 };
+            let punch = if ts.spec.fx == text::TextFx::Punch { 1.22 } else { 1.0 };
+            let scale = pulse * punch;
+            let max_w = screen_asp * 0.92 / (ts.fill_w * scale);
+            if half_w > max_w {
+                half_w = max_w;
                 half_h = half_w / ts.aspect;
             }
+            let y_room = (0.96 - half_h * scale).max(0.0);
             text_u.slots[slot] = text::TextSlotU {
-                quad: [0.0, ts.spec.pos.y(), half_w, half_h],
+                quad: [0.0, ts.spec.pos.y().clamp(-y_room, y_room), half_w, half_h],
                 aspect: ts.aspect,
                 style: ts.spec.style.index(),
                 opacity,

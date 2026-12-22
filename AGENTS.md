@@ -1515,6 +1515,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   `fill_w`), so cue sizes didn't change. `TRIPPIN_TEXT_TEST` takes
   `WORDS|fx|style|size|pos`. Coverage `rasterize` stays for the editor
   thumbnails and the title texture.
+- **Long lyric cards** must wrap before SDF rasterisation. The Reflex's
+  Pulse and Glitch lines exceeded the 4096-pixel mask limit and silently
+  vanished. `text::overlay_lines` wraps the display copy. Keep the saved
+  words and cue timing intact. Fit Pulse and Punch at maximum expansion
+  and limit glitch displacement in mask pixels for legibility.
 - **AI text lands where it's sung, a whole line at a time:** any plan
   text whose words are a run of the lyrics snaps onto it (`sung_hits`: in
   its block, else within 16 bars), whatever `seq` says; the model put "RED

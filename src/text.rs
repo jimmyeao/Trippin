@@ -276,7 +276,7 @@ pub const SDF_PX: f32 = 160.0;
 /// and blotchy), and the shader draws real glows, outlines and shadows from
 /// it.
 pub fn rasterize_sdf(text: &str) -> Option<TextBitmap> {
-    let b = rasterize_pad(text, SDF_PX, SDF_SPREAD + 4.0)?;
+    let b = rasterize_pad(text, SDF_PX, SDF_SPREAD + 4.0, true)?;
     let (w, h) = (b.width as usize, b.height as usize);
     let cov = |i: usize| b.mask[i] as f32 / 255.0;
     // Squared distance to the nearest pixel inside / outside the glyphs.
@@ -434,14 +434,23 @@ pub fn font() -> Option<&'static FontVec> {
 /// length (fewest lines that keep each under `SIGN_LINE` characters, never
 /// more than 3), every word kept. Text with its own line breaks is left.
 pub fn wrap_lines(text: &str) -> String {
-    const SIGN_LINE: usize = 16;
+    wrap_to(text, 16)
+}
+
+/// Keep a whole sung line together in the timeline. Balance long cards
+/// over up to three rows before laying out the distance field.
+pub fn overlay_lines(text: &str) -> String {
+    wrap_to(text, 28)
+}
+
+fn wrap_to(text: &str, columns: usize) -> String {
     let text = text.trim();
     if text.contains('\n') {
         return text.to_string();
     }
     let words: Vec<&str> = text.split_whitespace().collect();
     let total = words.iter().map(|w| w.chars().count() + 1).sum::<usize>().saturating_sub(1);
-    let lines = (1..=3).find(|n| total.div_ceil(*n) <= SIGN_LINE).unwrap_or(3).min(words.len().max(1));
+    let lines = (1..=3).find(|n| total.div_ceil(*n) <= columns).unwrap_or(3).min(words.len().max(1));
     if lines <= 1 {
         return words.join(" ");
     }
@@ -472,10 +481,10 @@ pub fn wrap_lines(text: &str) -> String {
 /// Rasterise `text` into a coverage mask at `px` cap height. Kerning and
 /// side bearings come from the font; missing glyphs are skipped.
 pub fn rasterize(text: &str, px: f32) -> Option<TextBitmap> {
-    rasterize_pad(text, px, (px * 0.12).ceil())
+    rasterize_pad(text, px, (px * 0.12).ceil(), false)
 }
 
-fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
+fn rasterize_pad(text: &str, px: f32, pad: f32, fit: bool) -> Option<TextBitmap> {
     let font = font()?;
     let scaled = font.as_scaled(PxScale::from(px));
     let ascent = scaled.ascent();
@@ -546,6 +555,13 @@ fn rasterize_pad(text: &str, px: f32, pad: f32) -> Option<TextBitmap> {
     let w = ((max_x - min_x).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
     let h = ((max_y - min_y).ceil() as i32 + (pad * 2.0) as i32).max(1) as u32;
     if w > 4096 || h > 1024 {
+        // Explicit line breaks and single long words can still overflow.
+        // Reduce the glyph resolution once, retaining the SDF halo width.
+        if fit {
+            let scale = ((4096.0 - 2.0 * pad) / (w as f32 - 2.0 * pad))
+                .min((1024.0 - 2.0 * pad) / (h as f32 - 2.0 * pad));
+            return rasterize_pad(text, px * scale * 0.98, pad, false);
+        }
         eprintln!("Text: bitmap too big ({w}x{h}) — shorten the cue text");
         return None;
     }
@@ -624,6 +640,22 @@ mod tests {
 }
 #[cfg(test)]
 mod wrap_tests {
+    #[test]
+    fn long_overlay_cards_fit_the_mask_without_losing_words() {
+        if super::font().is_none() {
+            return;
+        }
+        let line = "WIDE WORDS AND MORE WIDE WORDS TO FILL THE SCREEN TWICE";
+        let wrapped = super::overlay_lines(line);
+        assert_eq!(wrapped.lines().count(), 2);
+        assert_eq!(wrapped.replace('\n', " "), line);
+        for words in [wrapped, "W".repeat(65)] {
+            let b = super::rasterize_sdf(&words).expect("a visible card");
+            assert!(b.width <= 4096 && b.height <= 1024);
+            assert!(b.mask.iter().any(|&p| p > 128));
+        }
+    }
+
     #[test]
     fn long_lines_wrap_to_three_with_every_word() {
         assert_eq!(super::wrap_lines("SILENCE"), "SILENCE");
