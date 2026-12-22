@@ -1424,7 +1424,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     `scene_meta` lifts laser/festival rigs to ≥0.6 and flags tunnel/flight
     scenes, which never get strobe/flash fills (they stutter instead).
   - Plan dialect extras: `cuts` (in-block scene changes), `fill`
-    (strobe/stutter/flash on fill bars), text `fx`/`size`/`at`/`seq`.
+    (none/strobe/stutter/flash on fill bars), text `fx`/`size`/`at`/`seq`.
+  - Short bass and drum rolls (`roll_fills`) are performance cues. Detect
+    them after the phrase grid is fixed. Compare runs of three eighths
+    with nearby bars and exclude sustained drop arrivals. `add_fills`
+    defaults to half-beat chops on rolls and phrase-ending fills, after
+    pacing and lyrics. Temporarily latch Cut for the flips, since a
+    dissolve can last longer than the entire fill. Preserve the landing's
+    scene and transition. Explicit `"fill":"none"` still holds.
   - **Strobe** is `CueKind::Strobe`, not blackout: blackout eases `master`
     at ~3/s so sub-beat pulses never got dark. The strobe gate in the render
     loop is hard (no easing) and opens only while the live analyser's
