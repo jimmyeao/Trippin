@@ -1461,8 +1461,7 @@ from a still subject to an expanding shape. Make the music move the picture. Avo
 a lift with brightness or strobing alone.\n\
 - Prefer a fresh scene each cut. Avoid A-B-A loops outside stutters. Count cuts as visits \
 too. Aim for 25-40 different scenes on a full song if available, fewer on short clips. \
-Reserve returns for the hook and never exceed four visits per scene. A scene with \
-max_visits has its own lower limit. Respect it even when a hook repeats.\n\
+Reserve returns for the hook and never exceed four visits per scene.\n\
 - VARIETY ACROSS THE SET: these shows play back to back through a DJ set, and the audience \
 remembers the scenes that carried the last songs. Each scene in the list may carry \
 \"lately\": how many of the last songs' shows it led (was among their five longest on \
@@ -1823,7 +1822,7 @@ fn scene_target(kind: &str) -> f32 {
 fn pick_scene(scenes: &[String], target: f32, avoid: &[String], salt: usize) -> Option<String> {
     let mut c: Vec<(&String, f32)> = scenes
         .iter()
-        .filter(|s| s.as_str() != "void" && visit_limit(s) > 1 && !avoid.contains(s))
+        .filter(|s| s.as_str() != "void" && !avoid.contains(s))
         .map(|s| (s, (scene_meta(s).energy - target).abs()))
         .collect();
     c.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -1981,9 +1980,6 @@ fn scene_catalogue(scenes: &[String], history: &SceneHistory) -> Vec<Value> {
             if m.clean {
                 v["clean"] = json!(true);
             }
-            if visit_limit(s) < MAX_VISITS {
-                v["max_visits"] = json!(visit_limit(s));
-            }
             let led = history.led(s);
             if led > 0 {
                 v["lately"] = json!(led);
@@ -2137,12 +2133,6 @@ fn lead_scenes(cues: &[Cue], clip: usize) -> Vec<String> {
 /// How many times one scene may come on in a song (`spread_scenes`).
 const MAX_VISITS: usize = 4;
 
-// The porcelain vase is a distinctive subject. A second appearance
-// reads as a repeat even with different lighting or palette.
-fn visit_limit(scene: &str) -> usize {
-    if scene == "nacre_vow_3d" { 1 } else { MAX_VISITS }
-}
-
 /// Each scene comes on at most `MAX_VISITS` times in a song (`REST_KEEP`
 /// when it's resting: it led too many recent shows). Drops cut back and
 /// forth, and every drop went back to the same few scenes, so a song with
@@ -2158,9 +2148,9 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
     clips.dedup();
     let cap = |s: &str| {
         if history.resting(s) {
-            REST_KEEP.min(visit_limit(s))
+            REST_KEEP
         } else {
-            visit_limit(s)
+            MAX_VISITS
         }
     };
     let mut swaps = Vec::new();
@@ -2194,7 +2184,7 @@ fn spread_scenes(cues: &mut [Cue], history: &SceneHistory, scenes: &[String]) ->
                     let best = scenes
                         .iter()
                         .filter(|c| c.as_str() != "void" && !history.resting(c) && !used.contains(c))
-                        .filter(|c| !c.starts_with("camera_") && visit_limit(c) > 1)
+                        .filter(|c| !c.starts_with("camera_"))
                         .map(|c| {
                             let cm = scene_meta(c);
                             let shared = cm.tags.split(',').filter(|t| tags.contains(t)).count() as f32;
@@ -3198,7 +3188,7 @@ fn expand_plan(
                             .find(|c| {
                                 **c != scene
                                     && c.as_str() != "void"
-                                    && visit_limit(c) > 1 && scene_meta(c).flight == flight
+                                    && scene_meta(c).flight == flight
                             })
                             .cloned()
                             .or_else(|| {
@@ -3808,7 +3798,7 @@ fn alt_scene(
         .iter()
         .filter(ok)
         .filter(|s| s.as_str() != home)
-        .filter(|s| uses(s) + 1 < visit_limit(s))
+        .filter(|s| uses(s) + 1 < MAX_VISITS)
         .collect();
     own.sort_by(|x, y| score(x).total_cmp(&score(y)));
     if let Some(s) = own.get(salt % own.len().clamp(1, 3)) {
@@ -5409,15 +5399,6 @@ mod tests {
         c[30].1 = 1.5; // a lone beat just over the line: no
         c[50].1 = 2.6; // a lone beat that stands right out: yes
         assert_eq!(stutter_spans(&c), vec![(10.0, 3.0, 2), (50.0, 1.0, 2)]);
-    }
-
-    #[test]
-    fn the_vase_appears_only_once_even_when_the_model_repeats_it() {
-        let scenes = ["nacre_vow_3d", "aurora", "pulse_grid", "prism_lance"].map(String::from);
-        let mut cues = vec![scene(0., &scenes[0]), scene(8., "aurora"), scene(16., &scenes[0])];
-        spread_scenes(&mut cues, &SceneHistory::default(), &scenes);
-        assert_eq!(scene_uses(&cues, 0, "nacre_vow_3d"), 1);
-        assert_ne!(scene_at(&cues, 0, 16.).unwrap(), "aurora");
     }
 
     #[test]

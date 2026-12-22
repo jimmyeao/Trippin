@@ -125,7 +125,7 @@ cargo run --release -- --fullscreen
 cargo run --release -- --song track.wav   # open a track on the Timeline tab
 cargo run --release -- --analyze track.mp3   # print the per-bar feature summary sent to the AI
 cargo run --release -- --ai-build track.mp3  # run the AI show build end-to-end, print the cues
-cargo run --release -- --snap storm_front,deep_blue --snap-size 1920x1080  # headless PNG + ms/frame
+cargo run --release -- --snap storm_front,caustics --snap-size 1920x1080  # headless PNG + ms/frame
 ```
 
 `--snap <scenes|all>` renders scenes offscreen through the real scene → bloom
@@ -383,8 +383,7 @@ dancer, as they are on screen right now. One tap recalls it.
   refracting glass slabs with RGB dispersion in front of a spectrum light
   wall. `storm_front`: a volumetric supercell over the sea, with lightning
   inside the cloud on the big hits. `neon_alley`: a rain-soaked brick alley
-  with blade neon signs and puddle reflections. `deep_blue`: underwater,
-  with caustics, god rays, marine snow and pulsing jellyfish. `glacier_cave`:
+  with blade neon signs and puddle reflections. `glacier_cave`:
   a scalloped ice tunnel lit through the ice. `megastructure`: a dusk canyon
   through an endless brutalist structure with spectrum windows.
   `infinity_room`: a Kusama mirror room traced as a mirrored lattice,
@@ -424,8 +423,7 @@ dancer, as they are on screen right now. One tap recalls it.
   `caustics` (pool-light shimmer), `sunset_waves` (a retro sea under a
   striped sun, sea on the bottom third), `lightning`
   (forked strikes that re-fire on onsets),
-  `ember_rise` (embers climbing off a fire pit), `fire_wall` (a rising wall
-  of flame), `aurora_wave` (northern-light curtains overhead),
+  `fire_wall` (a rising wall of flame), `aurora_wave` (northern-light curtains overhead),
   `spiral_galaxy`, `tide_lines` (rolling light swells)
   and `data_fall` (cyber-rain columns).
 - **Pseudo-3D** (projected, no marching — cheap on iGPUs): `cube_spin`

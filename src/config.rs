@@ -1082,6 +1082,11 @@ pub fn data_dir() -> PathBuf {
 /// removing them").
 pub const REPLACED_SCENES: &[(&str, &str)] = &[
     ("opal_narrows", "prism_lance"),
+    ("koi_current", "aurora_veil"),
+    ("pearl_diver_3d", "light_tide_3d"),
+    ("nacre_vow_3d", "endless_fold_3d"),
+    ("ember_rise", "ember_meridian"),
+    ("deep_blue", "caustics"),
     ("unity_neon_hall", "neon_hall_3d"),
     ("unity_neon_wall", "neon_wall_3d"),
     ("unity_bulb_grid", "bulb_grid_3d"),

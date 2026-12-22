@@ -152,6 +152,9 @@ overlays.
   titans_hand_3d (replaced by reactor_3d);
   saved shows move
   to the review's preferred scene through `config::REPLACED_SCENES`.
+- On 2026-12-22 the owner retired Koi Current, Pearl Diver, Nacre Vow
+  (the vase), Ember Rise and Deep Blue. Keep the saved-show
+  mappings in `config::REPLACED_SCENES`.
 - Opal Narrows is retired. Saved shows resolve `opal_narrows` to
   `prism_lance`. Opal Drift and Opal Eye are separate scenes.
 - **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,
@@ -1329,8 +1332,7 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   - A falling groove holds the phrase. A clear rise in energy or drum
     activity can earn a Drive ramp on a groove or peak without adding a
     cut. Respect existing ramps, text and flights. Apply Drive in both
-    editor playback and follow-live. Keep `nacre_vow_3d` (the vase) to
-    one visit per AI song and out of automatic filler picks.
+    editor playback and follow-live.
   - With `Settings::ai_web_search` the request also offers the
     `web_search` server tool (max 4 uses); a `pause_turn` stop is resumed
     by re-sending with the paused content appended as the assistant turn.

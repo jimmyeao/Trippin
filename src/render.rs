@@ -328,7 +328,7 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
     if matches!(name, "robot_club_3d" | "night_press" | "reed_engine_3d" | "silk_screen"
         | "weather_map" | "switchyard_3d" | "harbour_lights" | "after_hours" | "camera_wake"
         | "atlas_moth_3d" | "sonic_loom" | "crown_tide_3d" | "glass_keys"
-        | "koi_current" | "water_ballet" | "sleeve_notes" | "arc_furnace"
+        | "water_ballet" | "sleeve_notes" | "arc_furnace"
         | "hot_shop_3d" | "pin_atlas_3d" | "velvet_bloom"
         | "escapement_3d" | "black_current"
         | "lyra_cascade_3d" | "ember_meridian"
@@ -351,7 +351,7 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "gloaming_gill_3d" | "mercury_cadence"
         | "amber_draw" | "oxide_waltz"
         | "vermilion_lock" | "borrowed_noon"
-        | "nacre_vow_3d" | "rosewood_hush"
+        | "rosewood_hush"
         | "decks_3d" | "cdj_3d" | "groovebox_3d" | "robot_band_3d"
         | "warehouse_haze" | "stage_rig") && lens[3] == 0.0 {
         lens[3] = -1.0;
@@ -3290,7 +3290,7 @@ mod tests {
         assert_eq!(scene_lens("reed_engine_3d", lens)[3], -1.0);
         assert_eq!(scene_lens("after_hours", lens)[3], -1.0);
         for scene in [
-            "crown_tide_3d", "glass_keys", "koi_current", "water_ballet",
+            "crown_tide_3d", "glass_keys", "water_ballet",
             "sleeve_notes", "arc_furnace", "hot_shop_3d",
             "pin_atlas_3d", "velvet_bloom",
             "escapement_3d", "black_current",
@@ -3314,7 +3314,7 @@ mod tests {
             "gloaming_gill_3d", "mercury_cadence",
             "amber_draw", "oxide_waltz",
             "vermilion_lock", "borrowed_noon",
-            "nacre_vow_3d", "rosewood_hush",
+            "rosewood_hush",
             "decks_3d", "cdj_3d", "groovebox_3d", "robot_band_3d", "warehouse_haze", "stage_rig",
         ] {
             assert_eq!(scene_lens(scene, lens)[3], -1.0);

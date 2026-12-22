@@ -21,7 +21,7 @@ BEAT = 60.0 / BPM
 CUTS = [
     ("stage_rig", 4, 12), ("neon_coaster", 4, 20),
     ("rooftop_city", 2, 14), ("glass_monoliths", 2, 18), ("chrome_bloom", 2, 16), ("laser_show", 2, 22),
-    ("storm_front", 1, 20), ("deep_blue", 1, 16), ("megastructure", 1, 20), ("infinity_room", 1, 14),
+    ("storm_front", 1, 20), ("caustics", 1, 16), ("megastructure", 1, 20), ("infinity_room", 1, 14),
     ("neon_alley", 1, 18), ("gyro_core", 1, 14), ("salt_flats", 1, 22), ("fire_mandala", 1, 16),
     ("cathedral", .5, 18), ("kifs_cathedral", .5, 14), ("warehouse_haze", .5, 20), ("crystal_cave", .5, 16),
     ("orbit_night", .5, 20), ("chrome_ferro", .5, 18), ("laser_cavern", .5, 22), ("spiral_galaxy", .5, 12),
