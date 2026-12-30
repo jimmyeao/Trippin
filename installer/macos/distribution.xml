@@ -2,10 +2,12 @@
 <!-- productbuild distribution for the Trippin installer. __VERSION__ is
      filled in by the release workflow. hostArchitectures lists both so
      Apple-silicon Macs don't get asked to install Rosetta (the app is
-     universal). -->
+     universal). customize="always" shows the component list on every
+     install, so the agent is a visible tick box rather than hidden
+     behind a Customize button. -->
 <installer-gui-script minSpecVersion="2">
     <title>Trippin</title>
-    <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <options customize="always" require-scripts="false" hostArchitectures="x86_64,arm64"/>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <volume-check>
         <allowed-os-versions>
@@ -15,11 +17,16 @@
     <choices-outline>
         <line choice="default">
             <line choice="com.deviousweb.trippin"/>
+            <line choice="com.deviousweb.trippin-agent"/>
         </line>
     </choices-outline>
-    <choice id="default"/>
-    <choice id="com.deviousweb.trippin" visible="false">
+    <choice id="default" title="Trippin"/>
+    <choice id="com.deviousweb.trippin" title="Trippin" description="The visuals app." start_selected="true" start_enabled="false">
         <pkg-ref id="com.deviousweb.trippin"/>
     </choice>
+    <choice id="com.deviousweb.trippin-agent" title="Trippin Agent" description="A menu-bar app for the computer that runs your DJ software. It tells Trippin on another computer what's playing. Not needed if both run on this Mac." start_selected="true">
+        <pkg-ref id="com.deviousweb.trippin-agent"/>
+    </choice>
     <pkg-ref id="com.deviousweb.trippin" version="__VERSION__" onConclusion="none">Trippin-component.pkg</pkg-ref>
+    <pkg-ref id="com.deviousweb.trippin-agent" version="__VERSION__" onConclusion="none">TrippinAgent-component.pkg</pkg-ref>
 </installer-gui-script>
