@@ -427,10 +427,22 @@ jobs:
               "Trippin-macOS-$V.pkg"
           fi
           rm Trippin-component.pkg TrippinAgent-component.pkg
-          pkgutil --payload-files "Trippin-macOS-$V.pkg" > payload.txt
-          sed -n "1,5p" payload.txt
-          grep -q "Trippin.app/Contents/MacOS/trippin$" payload.txt
-          grep -q "Trippin Agent.app/Contents/MacOS/trippin-agent$" payload.txt
+          # Both apps must be in the finished package. Read each component's
+          # file list: `pkgutil --payload-files` failed this check on a
+          # package with two components.
+          pkgutil --expand "Trippin-macOS-$V.pkg" pkgcheck
+          check() {
+            if ! lsbom -s "pkgcheck/$1/Bom" > bom.txt || ! grep -qxF "$2" bom.txt; then
+              echo "::error::$1 is missing $2"
+              ls pkgcheck
+              head -20 bom.txt
+              exit 1
+            fi
+            echo "$1 has $2"
+          }
+          check Trippin-component.pkg "./Trippin.app/Contents/MacOS/trippin"
+          check TrippinAgent-component.pkg "./Trippin Agent.app/Contents/MacOS/trippin-agent"
+          rm -r pkgcheck bom.txt
 
       - name: Notarize and staple installer
         if: env.HAS_INSTALLER_CERT == 'true' && env.HAS_NOTARY == 'true'
