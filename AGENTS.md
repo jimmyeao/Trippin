@@ -916,6 +916,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   identity blocks on a microphone prompt at audio start, before any window,
   and each re-sign invalidates the grant ("Failed to match existing code
   requirement"), so the owner has to click Allow again.
+- **macOS NDI needs `com.apple.security.cs.disable-library-validation`** in
+  `installer/macos/Entitlements.plist`. The hardened runtime otherwise refuses
+  `libndi.dylib` (signed by NewTek, not our team), and the panel says "NDI
+  runtime not found" with the runtime installed. An unsigned or `cargo run`
+  build loads it fine, so test a signed bundle: `trippin --ndi-monitor` must
+  get past the load. `log show --predicate 'eventMessage CONTAINS "libndi"'`
+  names the refusal. Keep comments out of the plist: codesign's entitlement
+  parser can reject them.
 - **Person cut-out** (`segment.rs`): **MODNet** (portrait matting, Apache
   2.0, Xenova/modnet's ONNX at a pinned commit, SHA-checked; 384x224 NCHW
   in -1..1) downloaded on first use to `<data dir>/models`, run on rten
