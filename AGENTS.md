@@ -635,6 +635,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   for the 14 m to 5 m horizontal fade at the nearest point on each segment.
   `stage::BeatClock` unwraps `rx.beat_s` for cycles like Prism's six
   formations that don't divide 4096 beats.
+  `stage::formation(rx.beat_s)` blends four poses over 16 bars, without
+  restarting on a scene change. Keep the Formation control at zero by
+  default. Check Auto with `--snap-variation rotation` and `drop`.
+  Bass Core uses `g[12]` for the fold axis and three weights in the
+  membrane vertex path only. Keep the four kick slots in `g[1..3]`
+  radial so a moving fold never relocates an existing pulse.
   `Frame::mirror_floor(y, fog, gain)` reflects only draws,
   beams and glows submitted **before** the call. Submit haze afterwards.
   `fog` is a distance in scene units. Reflections fade completely at

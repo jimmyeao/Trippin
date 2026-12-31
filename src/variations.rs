@@ -29,20 +29,20 @@ fn preset(scene: &str, role: Role) -> Option<Preset> {
         ("cdj_3d", Rotation) => ("Player detail", &[("detail", 1.)]),
         ("decks_3d", Rotation) => ("Vinyl detail", &[("detail", 1.)]),
         ("spectrum_3d", Rotation) => (
-            "Low ring",
-            &[("height", 0.62), ("zoom", 0.83), ("spinamt", 0.55)],
+            "Twisting rings",
+            &[("height", 0.62), ("zoom", 0.83), ("spinamt", 0.55), ("formation", 1.)],
         ),
         ("spectrum_3d", Drop) => (
-            "High ring",
-            &[("height", 1.6), ("zoom", 1.18), ("spinamt", 1.28)],
+            "High crown",
+            &[("height", 1.6), ("zoom", 1.18), ("spinamt", 1.28), ("formation", 0.85)],
         ),
         ("basscore_3d", Rotation) => (
-            "Ripple study",
-            &[("zoom", 0.78), ("shafts", 0.2), ("ripple", 1.25)],
+            "Wave petals",
+            &[("zoom", 0.78), ("shafts", 0.55), ("ripple", 1.25), ("formation", 0.8)],
         ),
         ("basscore_3d", Drop) => (
-            "Wide impact",
-            &[("zoom", 1.2), ("kickrings", 1.5), ("shafth", 1.45)],
+            "Rolling impact",
+            &[("zoom", 1.2), ("kickrings", 1.5), ("shafth", 1.45), ("formation", 1.)],
         ),
         ("chladni_3d", Rotation) => (
             "Folded plate",

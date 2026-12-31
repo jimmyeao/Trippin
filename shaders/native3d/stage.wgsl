@@ -24,12 +24,24 @@ struct VOut {
     @location(2) h: f32,
 };
 
-fn height(r: f32) -> f32 {
+fn height(r: f32, xz: vec2<f32>) -> f32 {
     // Slow travelling wave and raised centre, then the four kick slots.
     let amp = f.g[0].x;
     let ripple = amp * sin(r * 14.0 - f.g[0].y) * exp(-r * 2.2);
     let delta = (vec4<f32>(r) - f.g[1]) * 9.0;
-    return ripple + amp * 0.5 * exp(-r * 5.0) + dot(f.g[2], exp(-delta * delta));
+    let base = ripple + amp * 0.5 * exp(-r * 5.0) + dot(f.g[2], exp(-delta * delta));
+    // Cartesian harmonics meet at the hub and across the UV seam. Only
+    // the membrane flexes, with an envelope that vanishes at the rim.
+    let mode = f.g[12];
+    let axis = vec2<f32>(cos(mode.x), sin(mode.x));
+    let x = dot(xz, axis);
+    let z = dot(xz, vec2<f32>(-axis.y, axis.x));
+    let lobes = vec3<f32>(x * 1.8, (x*x - z*z) * 3.0, x * (x*x - 3.0*z*z) * 4.5);
+    let flex = amp * (1.0 - r*r) * dot(mode.yzw, lobes);
+    // Ease a downward fold into the remaining space above the floor.
+    // A hard clip would flatten the entire trough at high ripple depth.
+    let room = max(0.01, base + d.m[1].w - 0.05);
+    return base + flex * (room / (room - min(0.0, flex)));
 }
 
 @vertex
@@ -39,7 +51,7 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @locatio
     if (d.p.x == 1.0) {
         // At maximum Ripple depth the trough can go right through the
         // floor, putting part of its reflection above the real plate.
-        h = max(height(uv.y), -d.m[1].w + 0.05);
+        h = max(height(uv.y, pos.xz * d.p.y), -d.m[1].w + 0.05);
         local_pos = pos + normal * h;
     } else if (d.p.x == 2.0) {
         // WireSurface: the sand sees the stationary mode, while the

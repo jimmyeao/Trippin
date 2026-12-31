@@ -36,6 +36,7 @@ pub struct Basscore {
     shafts: f32,
     haze: f32,
     zoom: f32,
+    formation: f32,
 }
 
 impl Default for Basscore {
@@ -53,6 +54,7 @@ impl Default for Basscore {
             shafts: 1.0,
             haze: 1.0,
             zoom: 1.0,
+            formation: 0.0,
         }
     }
 }
@@ -128,11 +130,12 @@ impl Show for Basscore {
             param("shafts", "Shafts", 0.0, 2.0, 1.0),
             param("hazeamt", "Haze", 0.0, 3.0, 1.0),
             param("zoom", "Camera distance", 0.5, 2.0, 1.0),
+            param("formation", "Formation", 0.0, 1.0, 0.0),
         ]
     }
 
     fn set_params(&mut self, v: &[f32]) {
-        if let [hue, ripple, kick_rings, ring_speed, shaft_h, shafts, haze, zoom] = *v {
+        if let [hue, ripple, kick_rings, ring_speed, shaft_h, shafts, haze, zoom, ref rest @ ..] = *v {
             self.hue = hue;
             self.ripple = ripple;
             self.kick_rings = kick_rings;
@@ -141,6 +144,7 @@ impl Show for Basscore {
             self.shafts = shafts;
             self.haze = haze;
             self.zoom = zoom;
+            self.formation = rest.first().copied().unwrap_or_default().clamp(0.0, 1.0);
         }
     }
 
@@ -162,7 +166,14 @@ impl Show for Basscore {
         let phase = clk * 0.12 + 1.5 * phrase.sin();
         let hue = self.hue + 0.05 * (phrase * 0.5).sin();
         out.g[0] = [amp, phase, hue, 1.35 * level];
-        out.draws.push(Draw { add: true, ..Draw::at(0, [0.0, PLATE_Y, 0.0], [1.0, 0.0, 0.0, 0.0]) });
+        // One travelling ridge opens into a saddle, then three rotating
+        // lobes. Leave the radius and timing of every kick independent.
+        let [_, ridge, saddle, petals] = stage::formation(rx.beat_s);
+        let angle = 0.085 * clk + 0.7 * phrase.sin();
+        let depth = self.formation * (0.7 + 0.6 * rx.mid_slow.clamp(0.0, 1.0));
+        out.g[12] = [angle, depth * ridge, depth * saddle, depth * petals];
+        let membrane = [1.0, RADIUS.recip(), 0.0, 0.0];
+        out.draws.push(Draw { add: true, ..Draw::at(0, [0.0, PLATE_Y, 0.0], membrane) });
         out.mirror_floor(0.0, 150.0, 0.3);
 
         // Use the eased, zoomed eye for the shaft fade, including on cut-in.
@@ -170,8 +181,11 @@ impl Show for Basscore {
         let swing = (b * (TAU / 128.0)).sin();
         let r = 34.0 - 6.0 * tn + (b * (TAU / 64.0)).sin() * 3.0;
         let y = 21.0 + (b * (TAU / 48.0)).sin() * 1.2;
+        let y = y + self.formation * (11.0 * ridge - 9.0 * saddle + 7.0 * petals);
         let want = [swing.sin() * r, y, -swing.cos() * r];
-        out.cam = stage::orbit(&mut self.rig, rx, dt, want, 3.5, self.zoom, SHAFT_R + 5.5);
+        let portrait = smooth01((1.0 - out.aspect) / 0.4375);
+        let zoom = self.zoom + portrait * self.formation * (0.2 + 0.3 * petals);
+        out.cam = stage::orbit(&mut self.rig, rx, dt, want, 3.5, zoom, SHAFT_R + 5.5);
 
         let style = BeamStyle { spread: 0.008, core: 14.0, smoke: 0.6, fade: 0.45, hot: 0.2 };
         let intensity = 0.3 * level * (0.6 + 0.6 * rx.intensity) * self.shafts;
@@ -183,12 +197,11 @@ impl Show for Basscore {
             let wave = 0.6 + 0.4 * (a * 3.0 - clk * 0.1).sin();
             let h = (2.0 + rise * wave) * self.shaft_h;
             let foot = [a.cos() * SHAFT_R, PLATE_Y, a.sin() * SHAFT_R];
-            // Fade the whole shaft together. Measuring to its foot in 3D
-            // would keep it bright when the lens is directly above it.
-            let dist = (foot[0] - out.cam.pos[0]).hypot(foot[2] - out.cam.pos[2]);
-            let fade = smooth01((dist - 5.0) / (14.0 - 5.0));
+            let sweep = self.formation * (3.0 + 4.0 * bass)
+                * (ridge - saddle + petals * (3.0 * (a - angle)).sin());
+            let top = [foot[0] - a.sin() * sweep, PLATE_Y + h, foot[2] + a.cos() * sweep];
             let colour = pal.hue(hue + 0.1 + t * 0.4);
-            out.beam(foot, [foot[0], PLATE_Y + h, foot[2]], 0.14, colour, intensity * fade, style);
+            stage::beam(out, foot, top, 0.14, colour, intensity, style);
         }
 
         stage::haze(out, rx, pal, 1, [
@@ -201,6 +214,28 @@ impl Show for Basscore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_formation_keeps_the_launched_kick_and_shaft_anchors() {
+        let mut show = Basscore { formation: 1.0, ..Basscore::default() };
+        let mut rx = Rx::default();
+        rx.beat_s = 32.0;
+        let mut f = Frame::default();
+        let pal = Pal(Vec::new());
+        show.launch(1.0, 0.0);
+        show.frame(&rx, &pal, 0.1, &mut f);
+        let kick = [f.g[1], f.g[2]];
+        let foot = f.beams[0].start;
+        assert!(f.g[12][2] > 0.0 && kick[1][0] > 0.0);
+        assert_ne!(f.beams[0].end[2], foot[2]);
+        show.set_params(&[0.02, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+        f.begin();
+        show.frame(&rx, &pal, 0.0, &mut f);
+        assert_eq!(kick, [f.g[1], f.g[2]]);
+        assert_eq!(&f.g[12][1..], &[0.0; 3]);
+        assert_eq!(f.beams[0].start, foot);
+        assert_eq!(f.beams[0].end[2], foot[2]);
+    }
 
     #[test]
     fn shaft_fade_uses_the_zoomed_eye_on_cut_in() {

@@ -101,6 +101,18 @@ pub fn beam_fade(eye: V3, a: V3, b: V3) -> f32 {
     smooth01((dist - 5.0) / 9.0)
 }
 
+/// Four poses, each easing into the next over four bars. Use the continuous
+/// bar-aligned clock so the blend survives a beat correction or a 4096 wrap.
+pub fn formation(beat: f32) -> [f32; 4] {
+    let phase = (beat / 16.0).rem_euclid(4.0);
+    let i = phase as usize % 4;
+    let blend = smooth01(phase.fract());
+    let mut weights = [0.0; 4];
+    weights[i] = 1.0 - blend;
+    weights[(i + 1) % 4] = blend;
+    weights
+}
+
 /// Kit's orbit target. The camera clock already includes Speed.
 pub fn kit_pose(rx: &Rx, radius: f32, height: f32, swing: f32, push: f32) -> V3 {
     let a = (rx.cam_beat * (TAU / 128.0)).sin() * swing;
@@ -157,6 +169,21 @@ pub fn orbit(rig: &mut CamRig, rx: &Rx, dt: f32, want: V3, look_y: f32, zoom: f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formations_join_smoothly_on_every_fourth_bar_and_clock_wrap() {
+        for i in 0..=4 {
+            let beat = i as f32 * 16.0;
+            let pose = formation(beat);
+            assert_eq!(pose[i % 4], 1.0);
+            assert_eq!(pose.iter().sum::<f32>(), 1.0);
+            for b in [beat - 0.04, beat + 0.04, beat + 4096.0 - 0.04] {
+                assert!(formation(b)[i % 4] > 0.9999);
+            }
+            let mid = formation(beat + 8.0);
+            assert_eq!((mid[i % 4], mid[(i + 1) % 4]), (0.5, 0.5));
+        }
+    }
 
     #[test]
     fn tilted_beams_fade_at_the_closest_point_in_plan_view() {
@@ -249,7 +276,7 @@ mod tests {
             let mut show = super::super::show::by_name(name).unwrap();
             let knobs: Vec<_> = show.params().iter().map(|p| match p.id.as_str() {
                 "zoom" => p.min,
-                "size" => p.max,
+                "size" | "formation" => p.max,
                 _ => p.default,
             }).collect();
             show.set_params(&knobs);
