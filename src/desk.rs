@@ -1,5 +1,7 @@
 //! Performance desk. All short-lived overrides live on the render thread.
 //! Only layout, preferences and per-Style controls go into trippin.json.
+pub mod performance;
+pub mod studio;
 use crate::config::{Fx, Settings, Tristate};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Instant};
@@ -26,6 +28,7 @@ impl Default for Mix {
 #[serde(default)]
 pub struct Desk {
     pub live: bool,
+    pub studio: studio::Studio,
     pub cue_library: bool,
     pub bank: usize,
     pub dock: usize,
@@ -122,7 +125,13 @@ pub struct Status {
     pub recalled: bool,
     pub live: bool,
     pub gpu_ms: Option<f32>,
+    pub render_scale: f32,
+    pub recovery_count: u32,
+    pub retry_secs: Option<u32>,
+    pub building: bool,
+    pub warming: Option<String>,
     pub aspect: f32,
+    pub recent: Vec<usize>,
     pub preview_fx: Option<Fx>,
     pub phase: f32,
     pub bars: u32,
@@ -589,6 +598,9 @@ impl Rig {
         }
         if self.history.last().is_none_or(|v| v.scene != shot.scene) {
             *self.plays.entry(i).or_default() += 1;
+            self.state.recent.retain(|j| *j != i);
+            self.state.recent.insert(0, i);
+            self.state.recent.truncate(16);
         }
         // Keep one undo point for a continuous fader gesture.
         if self.history.len() >= 2 {

@@ -36,6 +36,10 @@ pub struct Rotation {
     last_drive: Option<f64>,
     random: bool,
     pub reason: &'static str,
+    rise: crate::desk::performance::Rise,
+    pub building:bool,
+    contrast:bool,
+    variety:u8,
 }
 
 /// A recognisable subject can recur even when the file name changes.
@@ -116,6 +120,8 @@ impl Rotation {
         dir.long_shot = false;
         dir.scene_bars = None;
         if !live || s.mode != Mode::Auto {
+            self.building=false;
+            self.rise=Default::default();
             self.aired = None;
             self.motifs = ["", ""];
             self.last_drive = None;
@@ -125,7 +131,10 @@ impl Rotation {
         // A kick can briefly cross both thresholds. Respond immediately
         // to the arrival but do not reshuffle the preview between kicks.
         let beat = f.beat_count as f64 + f.beat_phase as f64;
-        let driving = dir.landing(f) || f.energy > 0.6;
+        let was_building=self.building;
+        self.building=self.rise.step(beat,f.build, s.desk.studio.anticipate && s.random_order
+            && !f.silent && f.calm<0.55 && !dir.landing(f));
+        let driving = dir.landing(f) || f.energy > 0.6 || self.building;
         let release = !f.silent
             && self
                 .last_drive
@@ -185,6 +194,8 @@ impl Rotation {
             );
         self.reason = if !s.random_order {
             "in order"
+        } else if self.building {
+            "build"
         } else if dir.scene_bars.is_some() {
             "scene timing"
         } else if dir.long_shot {
@@ -196,7 +207,11 @@ impl Rotation {
                 Mood::Groove => "shuffle",
             }
         };
-        if !changed
+        let variety=(crate::desk::mix(s).variety*100.).round() as u8;
+        let changed_bias=self.variety!=variety || self.contrast!=s.desk.studio.contrast;
+        self.variety=variety;
+        self.contrast=s.desk.studio.contrast;
+        if !changed && !changed_bias && was_building==self.building
             && self.pool == usable
             && self.style == s.style
             && self.mood == mood
@@ -372,6 +387,21 @@ impl Rotation {
             choices.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
             let threshold = choices[(choices.len() - 1) / 2].seconds;
             choices.retain(|c| c.seconds <= threshold);
+        }
+        if self.contrast && choices.len()>1 {
+            let from_colour=crate::desk::studio::colours(&from.colour)&63;
+            let penalty=|c:&Candidate|{
+                let id=name(c.index);
+                let m=ai::scene_meta(id);
+                let same_colour=from_colour & crate::desk::studio::colours(&m.colour)!=0;
+                let same_camera=m.flight && from.flight;
+                let same_motion=m.motion.is_some() && m.motion==from.motion;
+                let same_frame=["geometric","organic","space","abstract"].iter().any(|tag|m.tags.contains(tag)&&from.tags.contains(tag));
+                3*u8::from(same_camera)+2*u8::from(same_colour)+u8::from(same_motion)+u8::from(same_frame)
+            };
+            if let Some(best)=choices.iter().map(penalty).min(){
+                choices.retain(|c|penalty(c)==best);
+            }
         }
         let mass = |c: &Candidate| if c.distance.is_none() { weight } else { 1.0 };
         let mut best = None;

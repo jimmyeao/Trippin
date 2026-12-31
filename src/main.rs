@@ -735,6 +735,7 @@ fn render_loop(
     let mut held = false;
     let mut rotation = rotation::Rotation::default();
     let mut rig = desk::Rig::default();
+    let mut quality=desk::performance::Quality::default();
     let mut variations = variations::Variations::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
@@ -1614,6 +1615,7 @@ fn render_loop(
                     ) {
                         Ok(eng) => {
                             println!("Audio: {} (rebuilt after stream loss)", eng.device_name);
+                            rig.state.recovery_count=rig.state.recovery_count.saturating_add(1);
                             audio = eng;
                         }
                         Err(e) => eprintln!("audio rebuild failed: {e:#}"),
@@ -1809,6 +1811,17 @@ fn render_loop(
         if live && s.mode == Mode::Auto {
             rotation.on_air(r.scene_name(dir.scene), dt);
         }
+        rig.state.building=rotation.building;
+        let scale=quality.step(live && s.desk.studio.adaptive, r.gpu_ms(),dt,ev.cut);
+        rig.state.render_scale=r.set_quality(scale);
+        if live && !r.scene_name(dir.scene).starts_with("video_") {
+            let next=rig.state.preview.filter(|_|rig.state.due.is_some())
+                .or(dir.next).or(rig.state.preview)
+                .filter(|i|allowed.contains(i))
+                .map(|i|r.scene_name(i)).filter(|n|n.starts_with("video_"));
+            if let Some(id)=next {video.preload(id);}
+            rig.state.warming=next.map(str::to_owned);
+        } else {rig.state.warming=None;}
         // A drop schedules a clip once its payoff has played. Not while a
         // timeline show plays (a paused or scrubbed song fakes drops), nor
         // too soon after the last one, nor past the per-run cap.
@@ -1902,7 +1915,8 @@ fn render_loop(
         };
         // A Look glide blends to its palette over what's left of the glide.
         let glide_left = glide.as_ref().map(|g| ((g.end - pos).max(0.0) * 60.0 / f.bpm.max(60.0) as f64) as f32);
-        if colour_move || is_art || glide_left.is_some() || pal_fade.as_ref().is_some_and(|f| !f.done()) {
+        let live_blend=live && s.desk.studio.blend && rig.palette.is_none() && !clean_output;
+        if live_blend || colour_move || is_art || glide_left.is_some() || pal_fade.as_ref().is_some_and(|f| !f.done()) {
             let fade = pal_fade.get_or_insert_with(|| palettes::Fade::new(palettes::lut(r.palette_name())));
             let len = glide_left.unwrap_or_else(|| {
                 let bar = 240.0 / f.bpm.max(60.0);
@@ -2661,6 +2675,8 @@ fn render_loop(
                 );
             }
             rig.state.gpu_ms = r.gpu_ms();
+            rig.state.retry_secs=silent_since.map(|since| audio_retry
+                .saturating_sub(now.saturating_duration_since(last_audio_attempt.unwrap_or(since))).as_secs() as u32);
             let (width, height) = r.size();
             rig.state.aspect = width as f32 / height.max(1) as f32;
             *lock(&shared.status) = Status {
@@ -3833,6 +3849,9 @@ impl App {
     /// A command from the panel or the editor window.
     fn ui_command(&mut self, c: UiCommand, shared: &Shared, event_loop: &ActiveEventLoop) {
         match c {
+            UiCommand::DeskScreen => {
+                if let Some(p)=&self.panel { toggle_fullscreen(&p.window); }
+            }
             UiCommand::ReleasePad => self.send(Msg::Desk(desk::Command::Momentary(None))),
             UiCommand::Desk(c) => self.send(Msg::Desk(c)),
             UiCommand::Countdown(c) => self.send(Msg::Countdown(c)),
@@ -4327,6 +4346,11 @@ impl ApplicationHandler<AppEvent> for App {
                     // action (F1 opens the panel, focus moves to it, the next
                     // repeat instantly toggles it closed again).
                     if event.state == ElementState::Pressed && !event.repeat {
+                        if matches!(event.logical_key, Key::Named(winit::keyboard::NamedKey::Escape))
+                            && let Some(p)=self.panel.as_ref().filter(|p|p.window.fullscreen().is_some()) {
+                            p.window.set_fullscreen(None);
+                            return;
+                        }
                         let rebinding = self.panel.as_ref().is_some_and(|p| p.rebinding.is_some());
                         let typing = self.panel.as_ref().is_some_and(|p| p.wants_keyboard());
                         // Only text-producing + editing keys belong to a

@@ -357,6 +357,22 @@ impl Player {
         }
     }
 
+    /// Use the existing decoder only while the programme is not using it.
+    /// Prime three frames without advancing a clock or uploading to vid_tex.
+    pub fn preload(&mut self, scene:&str) {
+        let Some(clip)=scene.strip_prefix("video_") else {return};
+        if clip == self.clip {return;}
+        self.clip.clear();
+        self.slots=[None;2];
+        let (m,cv)=&*self.want;
+        let mut w=lock(m);
+        if w.clip!=clip {
+            w.clip=clip.to_owned();
+            w.frame=0;
+            cv.notify_one();
+        }
+    }
+
     /// Something else drew into `vid_tex` (a panel thumbnail): re-upload.
     pub fn invalidate(&mut self) {
         self.slots = [None; 2];

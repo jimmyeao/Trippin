@@ -1,3 +1,4 @@
+pub(super) mod studio;
 use super::*;
 use crate::desk::{Command as C, Launch};
 use crate::ui_theme::*;
@@ -145,6 +146,13 @@ fn mixer(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<UiComma
     });
     let mut m = crate::desk::mix(s);
     let old = m;
+    ui.horizontal_wrapped(|ui| {
+        for (title, preset) in crate::desk::performance::PRESETS {
+            if ui.selectable_label(m == preset, title).clicked() {
+                m = preset;
+            }
+        }
+    });
     ui.spacing_mut().slider_width = (ui.available_width() - 125.).clamp(60., 190.);
     for (label, value, hint) in [
         ("Energy", &mut m.energy, "Motion speed and intensity"),
@@ -172,6 +180,14 @@ fn mixer(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<UiComma
     }
     let d = &st.desk;
     ui.separator();
+    ui.collapsing("Auto behaviour",|ui|{
+        ui.checkbox(&mut s.desk.studio.anticipate,"Anticipate builds")
+            .on_hover_text("Prepare a driving scene after two beats of rising energy. Timing still follows the director.");
+        ui.checkbox(&mut s.desk.studio.contrast,"Contrast colour and framing")
+            .on_hover_text("Prefer a different colour family, composition or motion when suitable scenes tie.");
+        ui.checkbox(&mut s.desk.studio.blend,"Blend live palettes");
+        ui.checkbox(&mut s.auto_variations,"Use scene variations on return");
+    });
     section_label(ui, "lock layers");
     ui.horizontal_wrapped(|ui| {
         act(ui, "Palette", d.palette, C::Palette, cmd);
@@ -227,6 +243,10 @@ pub(super) fn page(
 ) {
     let d = &st.desk;
     let cue = d.preview.or(st.next_scene);
+    if s.desk.studio.touch {
+        ui.spacing_mut().interact_size.y = 40.;
+        ui.spacing_mut().button_padding = egui::vec2(10., 7.);
+    }
     ui.horizontal_wrapped(|ui| {
         if ui
             .add(
@@ -266,14 +286,31 @@ pub(super) fn page(
         } else {
             ui.small(format!("{:.0} fps", st.fps));
         }
+        ui.menu_button(if st.silent {"Check · quiet"}else{"Check"},|ui|{
+            ui.set_min_width(260.);
+            ui.strong("Pre-show check");
+            ui.label(&st.device);
+            if st.silent {ui.colored_label(WARN,"No audio signal");}
+            else{ui.colored_label(ACCENT,format!("Signal · {:.1} BPM",st.bpm));}
+            if let Some(n)=d.retry_secs{ui.small(format!("Audio retry in {n}s"));}
+            if d.recovery_count>0 {ui.small(format!("Audio reconnects · {}",d.recovery_count));}
+            ui.separator();
+            ui.label(st.output.as_deref().unwrap_or("External video outputs off"));
+            ui.label(if st.blackout {"Blackout active"}else if d.clean{"Clean output"}else{"Normal output"});
+            if let Some(id)=&d.warming {ui.small(format!("Preloading {}",crate::config::titleize(id)));}
+            ui.separator();
+            ui.label(if st.countdown.live {"New Year live"}else if st.countdown.busy {&st.countdown.message}else{"New Year not armed"});
+            ui.small("Film check and rehearsal are under New Year countdown.");
+            ui.separator();
+            ui.label(format!("{:.0} fps · {:.0}% render scale",st.fps,d.render_scale*100.));
+            ui.add_enabled(d.gpu_ms.is_some(),egui::Checkbox::new(&mut s.desk.studio.adaptive,"Adaptive GPU quality"))
+                .on_hover_text("Lower internal resolution at a cut after sustained GPU load. Recover on lighter scenes. Output dimensions stay fixed.");
+            if d.gpu_ms.is_none(){ui.small("GPU timestamps unavailable");}
+        });
         ui.toggle_value(&mut s.performance_lock, "Lock layout")
             .on_hover_text("Keep this layout and protect pad assignments until unlocked.");
         if !s.performance_lock {
-            ui.menu_button("Mixer", |ui| {
-                for (k, n) in ["Below", "Left", "Right", "Float"].iter().enumerate() {
-                    ui.selectable_value(&mut s.desk.dock, k, *n);
-                }
-            });
+            studio::layout(ui, s, cmd);
         }
     });
     let dock = s.desk.dock;
@@ -297,12 +334,31 @@ pub(super) fn page(
     }
     egui::ScrollArea::vertical().id_salt("live").show(ui, |ui| {
         let width = ui.available_width();
+        let browse = !s.performance_lock
+            && ui
+                .data(|d| d.get_temp::<bool>(egui::Id::unique("live-browser")))
+                .unwrap_or_default();
+        let short = browse && ui.available_height() < 720.;
         let gap = ui.spacing().item_spacing.x;
         let w = (width - gap) * 0.5;
         ui.horizontal(|ui| {
             for (slot, index) in [Some(st.scene), cue].into_iter().enumerate() {
-                let h = (w * 0.5625).min(290.);
-                let (r, _) = ui.allocate_exact_size(egui::vec2(w, h + 27.), egui::Sense::hover());
+                let cap = match s.desk.studio.monitor_height {
+                    0 => 290.,
+                    x => x.clamp(100, 600) as f32,
+                };
+                let h = (w * 0.5625).min(if short { 75. } else { cap });
+                let (r, response) =
+                    ui.allocate_exact_size(egui::vec2(w, h + 27.), egui::Sense::drag());
+                if !s.performance_lock
+                    && !(slot == 0 && st.countdown.live)
+                    && let Some(n) = index
+                        .and_then(|i| scenes.get(i))
+                        .filter(|n| n.as_str() != "void")
+                {
+                    response.dnd_set_drag_payload(studio::Drag::Scene(n.clone()));
+                    response.on_hover_text("Drag this scene to a pad");
+                }
                 let p = ui.painter_at(r);
                 p.rect_filled(r, 5., CARD);
                 let frame = egui::Rect::from_center_size(
@@ -376,7 +432,31 @@ pub(super) fn page(
                 }
             }
         });
-        ui.add_space(5.);
+        if !s.performance_lock {
+            let (line, handle) = ui.allocate_exact_size(egui::vec2(width, 8.), egui::Sense::drag());
+            let handle = handle.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+            let col = if handle.hovered() || handle.dragged() {
+                ACCENT
+            } else {
+                BORDER
+            };
+            ui.painter().rect_filled(
+                egui::Rect::from_center_size(line.center(), egui::vec2(58., 3.)),
+                2.,
+                col,
+            );
+            if handle.dragged() {
+                let h = match s.desk.studio.monitor_height {
+                    0 => 290.,
+                    x => x as f32,
+                };
+                s.desk.studio.monitor_height =
+                    (h.min(w * 0.5625) + handle.drag_delta().y).clamp(100., 600.) as u32;
+            }
+            if handle.double_clicked() {
+                s.desk.studio.monitor_height = 0;
+            }
+        }
         transport(ui, st, cmd);
         ui.add_space(6.);
         banks(ui, s, st, scenes, thumbs, want, cmd);
@@ -398,6 +478,8 @@ fn banks(
     cmd: &mut Vec<UiCommand>,
 ) {
     let mut bank = s.desk.bank.min(5);
+    let rack_id = egui::Id::unique("live-browser");
+    let mut show = ui.data(|d| d.get_temp::<bool>(rack_id)).unwrap_or(false);
     ui.horizontal_wrapped(|ui| {
         segmented(
             ui,
@@ -412,10 +494,18 @@ fn banks(
             ],
         );
         if !s.performance_lock {
-            ui.small("Right-click for actions or settings");
+            ui.toggle_value(&mut show, "Browse +")
+                .on_hover_text("Drag a scene to a pad");
+            if ui.available_width() > 125. {
+                ui.small("Right-click to edit");
+            }
         }
     });
     s.desk.bank = bank;
+    ui.data_mut(|d| d.insert_temp(rack_id, show));
+    if show && !s.performance_lock {
+        studio::rack(ui, s, st, scenes, cmd);
+    }
     let colours = [
         ACCENT,
         egui::Color32::from_rgb(159, 145, 245),
@@ -440,7 +530,15 @@ fn banks(
                     .filter(|_| pad.label.trim().is_empty())
                     .cloned()
                     .unwrap_or_else(|| crate::desk::label(&pad, st));
-                let h = if bank == 0 { width * 0.52 + 25. } else { 51. };
+                let h = if show && !s.performance_lock {
+                    66.
+                } else if bank == 0 {
+                    (width * 0.52).min(120.) + 25.
+                } else if s.desk.studio.touch {
+                    72.
+                } else {
+                    51.
+                };
                 let (r, res) =
                     ui.allocate_exact_size(egui::vec2(width, h), egui::Sense::click_and_drag());
                 let p = ui.painter_at(r);
@@ -453,7 +551,18 @@ fn banks(
                         r.max - egui::vec2(1., 23.),
                     );
                     if bank == 0 && i.is_some() {
-                        scene_thumb(ui, im, &format!("scene:{n}"), 1., thumbs, want, cmd);
+                        if s.desk.studio.motion
+                            && let Some((id, _)) =
+                                st.views.iter().flatten().find(|(_, idx)| Some(*idx) == i)
+                        {
+                            image(
+                                ui,
+                                fit(im, if active { st.desk.aspect } else { 16. / 9. }),
+                                *id,
+                            );
+                        } else {
+                            scene_thumb(ui, im, &format!("scene:{n}"), 1., thumbs, want, cmd);
+                        }
                     }
                 }
                 let shade = if active {
@@ -493,6 +602,10 @@ fn banks(
                     shade,
                 );
                 if !s.performance_lock {
+                    if !target.starts_with("fx:") || pad.trigger != 1 {
+                        res.dnd_set_drag_payload(studio::Drag::Swap(key));
+                    }
+                    studio::target(ui, s, key, &res);
                     res.context_menu(|ui| {
                         ui.set_width(230.);
                         ui.strong(format!("Pad {} · {}", k + 1, name));

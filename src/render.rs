@@ -600,6 +600,7 @@ pub struct Renderer {
     /// Scenes render at this fraction of the window size and are upscaled by
     /// the present pass (lighter GPUs).
     scale: f32,
+    base_scale: f32,
     shader_dir: PathBuf,
     common_mtime: Option<SystemTime>,
     scenes: Vec<Scene>,
@@ -1200,6 +1201,7 @@ impl Renderer {
             targets,
             bind_groups,
             current: 0,
+            base_scale: scale,
             scale,
             shader_dir,
             common_mtime: None,
@@ -1455,6 +1457,22 @@ impl Renderer {
             self.surface.configure(&self.device, &self.config);
         }
         self.surface_ok = true;
+        self.rebuild_targets(w,h);
+    }
+
+    /// This changes the internal render size only. Never renegotiate the
+    /// swapchain or change the resolution seen by a recorder or an OBS sink.
+    pub fn set_quality(&mut self, factor:f32)->f32 {
+        let scale=(self.base_scale*factor).max(0.25);
+        if (scale-self.scale).abs()>0.001 {
+            self.scale=scale;
+            self.trans_run=None;
+            self.rebuild_targets(self.config.width,self.config.height);
+        }
+        self.scale
+    }
+
+    fn rebuild_targets(&mut self,w:u32,h:u32){
         let (tw, th) = scaled(w, h, self.scale);
         self.targets = Self::make_targets(&self.device, tw, th);
         self.bloom.resize(&self.device, tw, th);

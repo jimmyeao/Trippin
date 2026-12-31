@@ -152,6 +152,7 @@ fn ago_str(t: std::time::SystemTime) -> String {
 pub enum UiCommand {
     Desk(crate::desk::Command),
     ReleasePad,
+    DeskScreen,
     Countdown(crate::nye::Command),
     Do(Action),
     GoToScene(usize),
@@ -1159,6 +1160,7 @@ fn perform_tab(
         Tristate::On => true,
         Tristate::Off => false,
     };
+    let facets=live::studio::filters(ui,s);
     let q = filter.to_lowercase();
     let camera_enabled = !s.camera.trim().is_empty();
     let available = (0..scenes.len()).filter(|&i| crate::camera::scene_visible(&scenes[i], camera_enabled));
@@ -1166,6 +1168,7 @@ fn perform_tab(
     let shown: Vec<usize> = available.clone()
         .filter(|&i| {
             let n = &scenes[i];
+            if !facets.matches(n,s.desk.studio.ratings.get(n).copied().unwrap_or(0),st.desk.recent.contains(&i)) {return false}
             if !q.is_empty() {
                 let t = st.scene_titles.get(i).map(String::as_str).unwrap_or(n);
                 if !n.to_lowercase().contains(&q) && !t.to_lowercase().contains(&q) {
@@ -1737,6 +1740,16 @@ fn scene_tile(
         ),
         egui::StrokeKind::Inside,
     );
+    let stars=s.desk.studio.ratings.get(name).copied().unwrap_or(0);
+    let recent=st.desk.recent.contains(&i) && !live;
+    let rate_box=egui::Rect::from_min_size(img_r.left_bottom()+egui::vec2(3.,-22.), egui::vec2(46.,19.));
+    let rating=ui.interact(rate_box,resp.id.with("rate"),egui::Sense::click());
+    if stars>0 || recent || resp.hovered() || rating.hovered() {
+        p.rect_filled(rate_box,3.,INSET);
+        let label=if stars>0 {format!("{stars} / 5")} else if recent {"Recent".into()} else {"Rate".into()};
+        p.text(rate_box.center(),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(10.),if stars>0{WARN}else{MUTED});
+    }
+    egui::Popup::menu(&rating).show(|ui|live::studio::rating(ui,s,name));
     let queued_click = resp.secondary_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.shift));
     let audition = s.desk.cue_library || st.desk.rehearse;
     if audition && (resp.clicked() || queued_click) && !cb_clicked && !star_clicked && !blocked {

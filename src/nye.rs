@@ -321,6 +321,7 @@ struct Form {
     latency: i64,
     portrait: bool,
     texture: Option<egui::TextureHandle>,
+    films: Option<(String,Arc<std::sync::OnceLock<String>>)> ,
 }
 
 pub fn panel(ui: &mut egui::Ui, status: &Status, commands: &mut Vec<crate::panel::UiCommand>) {
@@ -335,6 +336,7 @@ pub fn panel(ui: &mut egui::Ui, status: &Status, commands: &mut Vec<crate::panel
             latency: 0,
             portrait: false,
             texture: None,
+            films: None,
         });
     let gold = egui::Color32::from_rgb(244, 199, 110);
     ui.horizontal_wrapped(|ui| {
@@ -430,6 +432,25 @@ pub fn panel(ui: &mut egui::Ui, status: &Status, commands: &mut Vec<crate::panel
                         .hint_text("Default · nye folder in Trippin data"),
                 );
                 ui.checkbox(&mut form.portrait, "Portrait preview");
+            });
+            // Check the selected folder on demand. A network path must never
+            // be probed on every redraw while the panel holds settings.
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Check both films").clicked() {
+                    let result=Arc::new(std::sync::OnceLock::new());
+                    let folder=form.folder.clone();
+                    form.films=Some((folder.clone(),result.clone()));
+                    std::thread::spawn(move || {
+                        let files=[false,true].map(|v| nye_media::path(&folder,v));
+                        let _=result.set(match files.iter().find(|p|!p.is_file()){
+                            Some(p)=>format!("Missing film · {}",p.display()),
+                            None=>"Both films found · Rehearse off air to check playback".into(),
+                        });
+                    });
+                }
+                if let Some((dir,result))=&form.films && *dir==form.folder {
+                    ui.small(result.get().map_or("Checking…",String::as_str));
+                }
             });
             ui.horizontal_wrapped(|ui| {
                 for (text, mode) in [
