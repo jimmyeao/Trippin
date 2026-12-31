@@ -264,8 +264,8 @@ fn usable_scenes_mood(r: &Renderer, s: &Settings, calm: bool) -> Vec<usize> {
 /// time, so they are kept while the user allows them. The pickers skip the
 /// live scene, so every automatic pick is still the Style's and the next phrase
 /// cut goes back to the pool.
-fn director_scenes(r: &Renderer, s: &Settings, allowed: &[usize], calm: bool, dir: &Director) -> Vec<usize> {
-    let mut usable = styles::narrow(allowed, &|i| r.scene_name(i).to_string(), s, styles::catalog(), calm);
+fn director_scenes(name: &dyn Fn(usize) -> String, s: &Settings, allowed: &[usize], calm: bool, dir: &Director) -> Vec<usize> {
+    let mut usable = styles::narrow(allowed, name, s, styles::catalog(), calm);
     for keep in [Some(dir.scene), dir.next.filter(|_| dir.next_queued)].into_iter().flatten() {
         if allowed.contains(&keep) && !usable.contains(&keep) {
             usable.push(keep);
@@ -294,8 +294,8 @@ fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
     let on: Vec<usize> = all
         .iter()
         .copied()
-        // `void` is the timeline's "scenes off" baseline — reachable only
-        // via an explicit cue, never by autopilot or next/prev.
+        // Never rotate through the timeline's blank baseline. Live Auto
+        // only uses it to clear the scene when the playlist is empty.
         .filter(|&i| names[i] != "void")
         // video_* scenes (from effects packs): only with their clip on disk.
         .filter(|&i| video::scene_ready(&names[i]))
@@ -1172,7 +1172,7 @@ fn render_loop(
         // The Style's pacing overlays this per-frame clone; nothing is saved.
         styles::overlay(&mut s, styles::catalog());
         let allowed = allowed_scenes(&r, &s);
-        let mut usable = director_scenes(&r, &s, &allowed, style_calm, &dir);
+        let mut usable = director_scenes(&|i| r.scene_name(i).to_string(), &s, &allowed, style_calm, &dir);
         shared.art_online.store(s.np_art_online, Ordering::Relaxed);
         {
             let mut c = lock(&shared.np_cfg);
@@ -1604,7 +1604,7 @@ fn render_loop(
         let was_calm = style_calm;
         style_calm = s.style.is_some() && (if f.calm > 0.7 { true } else if f.calm < 0.3 { false } else { style_calm });
         if style_calm != was_calm {
-            usable = director_scenes(&r, &s, &allowed, style_calm, &dir);
+            usable = director_scenes(&|i| r.scene_name(i).to_string(), &s, &allowed, style_calm, &dir);
         }
         // Positive latency shows the beat earlier (compensating capture delay).
         let pos = f.beat_position(now) + s.latency_ms as f64 / 1000.0 * f.bpm as f64 / 60.0;
@@ -2473,7 +2473,12 @@ fn apply_render(
     action: Action,
 ) {
     let mut s = lock(&shared.settings);
-    let usable = usable_scenes(r, &s);
+    let mut usable = usable_scenes(r, &s);
+    if action == Action::NextScene && dir.next_queued {
+        if let Some(n) = dir.next.filter(|n| !usable.contains(n) && allowed_scenes(r, &s).contains(n)) {
+            usable.push(n);
+        }
+    }
     match action {
         Action::NextScene => dir.next_scene(&usable, s.random_order),
         Action::PrevScene => dir.prev_scene(&usable),

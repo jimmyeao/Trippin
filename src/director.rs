@@ -1243,3 +1243,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "rotation_trace.rs"]
+mod rotation_trace;

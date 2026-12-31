@@ -4,7 +4,29 @@
 
 **Change the choice at a phrase boundary first.** In Dance, four bars at 126 BPM last 7.62 seconds. That is long enough to recognise Laser Fan and short enough to miss its second formation. At the next boundary, let the rig answer itself, change a property of the current look, or change the subject. Save the biggest change for a musical arrival.
 
-This is a review and an offline experiment. Live behaviour, settings and shipped scene ratings are unchanged.
+The original review below describes the baseline at `40edf318`. The feature branch now implements the first playback changes and native countdown. Shipped energy ratings remain unchanged.
+
+## Implementation and replay · 31 December 2026
+
+Live Auto now fits the queue before the director evaluates the cut. It keeps separate main and calm play counts by Style, prefers the least used musical fits, samples up to three, then favours contrast and appropriate motion. That lets a strong drop scene return before every quiet one has played. A preview costs nothing. Random off follows fitting playlist order. Play Next takes priority, including a queued scene outside the new Style pool. A singleton holds and an empty playlist clears the base scene.
+
+Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
+
+Run `cargo test --release half_hour -- --nocapture` for the current [seeded replay](../../src/rotation_trace.rs). The comparison ran the earlier mood fitter and FX sampler from `80e9016d` on the same updated pools and director. Both runs used 108,000 synthetic feature frames at 126 BPM, a repeating 16-bar breakdown and three-bar break between drops, a Play Next across a pool change, Dance then Party at 15 minutes, and a two-scene final minute. The replay exercises selection and timing, without GPU rendering or the dancer's random draws.
+
+| Half-hour replay | Earlier picker | New picker |
+|---|---:|---:|
+| Scene starts | 244 | 235 |
+| Distinct scenes | 105 | 134 |
+| Median distance between repeats, in starts | 41 | 71 |
+| Neighbouring pairs sharing stage, flight, analyser or character | 40 / 243 | 32 / 234 |
+| Most time on one ID, total seconds | 45 | 57 |
+| Confirmed drops with cuts | 20 / 20 | 20 / 20 |
+| Drops landing on a rated scene below 0.53 | 1 | 0 |
+| Play Next honoured | 1 / 1 | 1 / 1 |
+| Changes with a named FX after compatibility filtering | 145 | 185 |
+
+Longer camera holds trade some cuts for more time on a subject. The busiest ID accumulated more screen time. A blind listening comparison and M2 frame pacing remain field checks. The native [New Year controls and media guide](../../tools/nye/README.md) describe the ten-second fireworks finale, independent venue clock and off-air rehearsal. Use the separately supplied Alice clips. The countdown never enters the Style pools.
 
 ## What plays well together
 

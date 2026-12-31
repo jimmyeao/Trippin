@@ -313,3 +313,53 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod boundaries {
+    use super::*;
+
+    #[test]
+    fn formation_holds_a_phrase_without_losing_an_operator_cut() {
+        let names = ["laser_fan", "aurora", "ring_runner"];
+        let pool = [0, 1, 2];
+        let mut d = Director::new();
+        let mut rotation = Rotation::default();
+        let mut s = Settings {
+            mode: Mode::Auto,
+            random_order: true,
+            phrase_bars: 4,
+            ..Default::default()
+        };
+        let f = Features {
+            silent: false,
+            bpm: 126.,
+            energy: 0.4,
+            calm: 0.,
+            ..Default::default()
+        };
+        for beat in 0..=16 {
+            rotation.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
+            assert!(!d.update(&f, beat as f64, 0.016, &pool, &s).cut);
+        }
+        assert!(d.long_shot);
+        assert_eq!(rotation.starts, 1);
+        d.queue_next(1);
+        rotation.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
+        assert!(!d.long_shot);
+        assert!(d.update(&f, 32., 0.016, &pool, &s).cut);
+        assert_eq!(d.scene, 1);
+        s.random_order = false;
+        rotation.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
+        assert_eq!(d.next, Some(2));
+        for (mode, live) in [
+            (Mode::Manual, true),
+            (Mode::Static, true),
+            (Mode::Auto, false),
+        ] {
+            s.mode = mode;
+            d.next = Some(0);
+            rotation.prepare(&mut d, |i| names[i], &pool, &f, &s, live);
+            assert_eq!(d.next, Some(0));
+        }
+    }
+}
