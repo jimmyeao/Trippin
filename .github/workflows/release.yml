@@ -386,7 +386,9 @@ jobs:
 
       # The installer: always to /Applications (not relocatable, so it never
       # "upgrades" a stray copy in Downloads instead), preinstall quits
-      # Trippin and removes the old bundle so upgrades are clean.
+      # Trippin and removes the old bundle so upgrades are clean. The agent is
+      # a second component with its own scripts, so distribution.xml can offer
+      # it as a tick box.
       - name: Build installer package
         env:
           APPLE_INSTALLER_SIGNING_IDENTITY: ${{ secrets.APPLE_INSTALLER_SIGNING_IDENTITY }}
@@ -403,6 +405,17 @@ jobs:
             --install-location /Applications \
             --scripts installer/macos/scripts \
             Trippin-component.pkg
+          mkdir -p agentroot
+          ditto "Trippin Agent.app" "agentroot/Trippin Agent.app"
+          chmod 755 installer/macos/agent-scripts/preinstall
+          pkgbuild --analyze --root agentroot agent-component.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO agent-component.plist
+          plutil -replace 0.BundleOverwriteAction -string upgrade agent-component.plist
+          pkgbuild --root agentroot --component-plist agent-component.plist \
+            --identifier com.deviousweb.trippin-agent --version "$V" \
+            --install-location /Applications \
+            --scripts installer/macos/agent-scripts \
+            TrippinAgent-component.pkg
           sed "s/__VERSION__/$V/" installer/macos/distribution.xml > distribution.xml
           if [ "$HAS_INSTALLER_CERT" = "true" ]; then
             productbuild --distribution distribution.xml --package-path . \
@@ -413,8 +426,23 @@ jobs:
             productbuild --distribution distribution.xml --package-path . \
               "Trippin-macOS-$V.pkg"
           fi
-          rm Trippin-component.pkg
-          pkgutil --payload-files "Trippin-macOS-$V.pkg" | sed -n "1,5p"
+          rm Trippin-component.pkg TrippinAgent-component.pkg
+          # Both apps must be in the finished package. Read each component's
+          # file list: `pkgutil --payload-files` failed this check on a
+          # package with two components.
+          pkgutil --expand "Trippin-macOS-$V.pkg" pkgcheck
+          check() {
+            if ! lsbom -s "pkgcheck/$1/Bom" > bom.txt || ! grep -qxF "$2" bom.txt; then
+              echo "::error::$1 is missing $2"
+              ls pkgcheck
+              head -20 bom.txt
+              exit 1
+            fi
+            echo "$1 has $2"
+          }
+          check Trippin-component.pkg "./Trippin.app/Contents/MacOS/trippin"
+          check TrippinAgent-component.pkg "./Trippin Agent.app/Contents/MacOS/trippin-agent"
+          rm -r pkgcheck bom.txt
 
       - name: Notarize and staple installer
         if: env.HAS_INSTALLER_CERT == 'true' && env.HAS_NOTARY == 'true'

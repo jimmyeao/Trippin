@@ -221,6 +221,11 @@ overlays.
   bump/tag by hand or use a manual dispatch for release. Changes to
   `.github/workflows/release.yml` or `installer/trippin.iss` require a fresh
   local pin review. The release helper verifies both pinned lyrics models.
+- **The Mac package has two components** (`installer/macos/distribution.xml`):
+  Trippin and Trippin Agent, the agent a tick box that is on by default.
+  Building and notarizing an app doesn't ship it: up to v0.39.0 the agent was
+  only a separate zip. Each component needs its own `pkgbuild`, scripts folder,
+  `choice` and `pkg-ref`.
 - **The iOS remote archives on every push to master** (Xcode Cloud), even with no iOS change.
   Once a version is on App Store Connect, re-archiving it fails ("Preparing build for App Store
   Connect failed", the check shows action_required) until `MARKETING_VERSION` and

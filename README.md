@@ -870,7 +870,9 @@ the **art** palette. Each source finds it its own way:
 
 The agent is a tray app: it finds rigs advertised over Bonjour (or takes a
 `host:port`), pairs with the same PIN as the iOS remote, and its window shows
-the connection status and the track it sees locally. Build it with
+the connection status and the track it sees locally. Both installers include
+it (on macOS it's a tick box in the package), and it's also a separate
+`TrippinAgent-…zip` on the releases page. Build it with
 `cargo build --release --manifest-path agent/Cargo.toml`.
 
 ### Branding and ticker
