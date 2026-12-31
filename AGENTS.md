@@ -2020,6 +2020,17 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   request bytes first** — closing a socket with unread inbound data RSTs
   it and the response can be lost.
 
+- **Perform → Live** uses a short request lease in `render/monitor.rs`.
+  The left monitor repeats the final composite. Keep the right monitor's
+  uniforms, feedback, simulation, native instance and video decoder private.
+  No preview pixels or preview FX go to the output tap. Take scheduling,
+  layer holds and decision replay live on the render thread in `desk.rs`.
+  Authored shows, checks and live countdowns pre-empt them. Never write these
+  short-lived overrides back into shared settings. The audio watchdog can
+  rebuild the engine during silence and restart beat positions at zero.
+  Cancel stale desk deadlines across resets and long stalls. Pad actions must be
+  excluded from their own targets and receive note-off and CC release edges.
+
 ## 9. Docs
 
 - The user-facing docs are in `README.md`. Keep them current when you add

@@ -213,7 +213,43 @@ Use a temporary output override shared by the window, recording and broadcast pa
 
 Before release, test with an injected clock at fractional seconds around both boundaries, in a non-UTC zone, through loss of audio, missed frames, restart, backward correction, cancellation, blackout and an active show. Check both orientations, output taps and cold start on Windows and M2.
 
+## Live controls implemented on 31 December 2026
+
+Perform now has a Live desk alongside Library and Pads. See the [operator
+guide](../../README.md) for the controls. The playing scene, private selection
+and committed take are separate. An explicit take temporarily holds Auto and
+uses a fixed beat target on the downbeat or phrase grid. Selecting another
+scene cancels the pending take. A beat counter reset, a frame gap over two
+seconds or missing the target by more than a beat disarms it. Manual cuts
+and authored takeovers have priority. Previewing a scene does not consume a pick from Auto.
+
+The mixer starts at 50% on all four controls. Variety first respects scene
+eligibility, music, usage rounds and subject cooldown. At the favourite end
+it favours starred candidates that survived those checks. At the other end
+it prefers the candidates with less screen time, keeping ties. Pace scales
+the Style's phrase length in musical steps. Energy changes motion drive
+and intensity. Complexity scales effects, accents and echo. Layer locks,
+Clean and rehearsal are temporary. The decision recorder stores elapsed
+milliseconds and stable scene, palette, effect, dancer and scene control
+values. Playback follows the current audio and skips unavailable scenes.
+
+The 512×288 monitors refresh at up to 15 fps while Perform is visible.
+The private renderer uses its own resources and a bounded video worker.
+The programme monitor repeats the composite on the GPU. The optional GPU
+timer estimates render work against a 16.67 ms frame, excluding CPU and
+display waits. It cannot predict decoder, shader compilation or device
+stalls. Confirm headroom on M2 and check pickup with physical controllers
+before a live show.
+
 ## Verification notes
+
+- The Live desk passed 455 Windows release tests, with seven ignored by
+  default. The separate 16-seed half-hour sweep passed. The isolated
+  Windows run used a silent 120 BPM clock, with occasional audio stream
+  rebuilds. Checked a next-bar handover, a private Kaleido audition and
+  decision replay after restart. The late-take safeguard has synthetic
+  reset and missed-target tests. Physical MIDI and a live DJ set remain
+  hardware checks.
 
 - Windows RTX 5070 Ti, Vulkan. Used a release build with existing local Whisper libraries after the nested CMake compiler probe failed. The temporary build-script change was reverted. No macOS build or live DJ set was tested.
 - `--snap` used the synthetic 126 BPM groove. Checked 640×360 and 360×640 at 1.2, 4.2, 7.5, 8.4, 12.2 and 16.2 seconds. Also sampled drumless Aurora, Fluid 3D and Laser Show, full-strength Kaleido 6 and 8, and native neon digits on Fireworks. The standalone 2027 preview uses a larger, fixed type treatment composited over rendered Fireworks. It illustrates the final ten seconds and six-second reveal. It has no live clock or audio.

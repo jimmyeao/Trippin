@@ -138,8 +138,8 @@ works for GPU budgeting on any machine.
 Drag the visuals window to the projector / LED wall and press **F**. A
 **control panel** window opens alongside it (F1 shows/hides it), organised
 into tabs — **Perform** (the scene library: tick to include, search filter,
-click to preview, plus the inspector with mode, phrase length, dancer, look,
-effect and palette; the Pads toggle swaps in big performance pads),
+click to play, plus the inspector with mode, phrase length, dancer, look,
+effect and palette. Choose **Pads** for big buttons or **Live** for the two-monitor desk),
 **Dancer** (dancer on/off, look, canon, size, which routines), **FX** (the
 post effect + strength, which effects Auto picks, the lens & film finish,
 the accent and echo layers and the camera layer — picks apply live to the output, so the panel
@@ -150,6 +150,33 @@ Rebind, then press a key) and
 **Settings** (audio input, latency, mark-downbeat, neural beat tracking,
 what the auto-pilot may do — breakdowns, drop cuts, random order — and the
 AI show builder's provider, model and API key).
+
+**Perform → Live** shows the programme on the left and a private scene on the
+right. Click a scene pad, then use **Take now**, **Next bar** or **Next phrase**.
+The display counts down to the cut. **Cancel** disarms it. After a take the
+previous scene is ready to bring back. **Clear** returns to Auto's suggestion.
+For a larger selection, **Library → Preview first** uses the same queue.
+**Animate hover** is optional in the direct Library view.
+
+- **Rehearse** routes scene and effect pads to the private monitor. The
+  preview shows the scene with today's music and palette. It omits the final
+  lighting pass and stream overlays. Auto keeps playing. Blackout, the New
+  Year controls, other tabs and separate live inputs still work.
+- **Surprise me** previews a less played scene from the current pool.
+  **+4 bars** and **+8 bars** extend a shot beyond its planned grid cut.
+  **Clean** temporarily strips live effects, dancer, camera layer and overlays.
+  **Undo** recalls the previous visual state. Use **Clear** to release it.
+- Right-click a pad to assign a scene, Look, effect or action, change its
+  label or colour, or set a launch mode. Effects can latch or last while
+  held. **Lock layout** protects pad edits and keeps the Live view open.
+- **Mixer** places the controls below, to either side or floating inside the
+  panel. Energy controls motion, Variety biases Auto's shortlist, Complexity
+  adjusts layer strength and Pace changes the phrase length. Each Style
+  remembers its own values. Reset centres all four. Lock palette, effect or
+  dancer to keep Auto from changing that layer.
+- **Record decisions** saves scene and look changes in the data folder under
+  `visual-sets`. **Replay last** plays those choices against the current
+  audio at the recorded times. For an exact video use the Stream recorder.
 
 **Neural beat tracking** (Settings, on by default) finds song tempos and
 the bar's "one" with the Beat This! model — the same one BeatDis uses —
@@ -203,6 +230,8 @@ Default keys (all rebindable in the panel):
 | Esc | leave fullscreen (it never quits; close the window to quit) |
 | (unbound) | **hold** effects, best on a MIDI pad: echo trails while held; the dancer (and logo) burst out while held and re-form when you let go |
 | (unbound) | Look 1 to 8: recall the saved Look on that slot (bind keys or pads on the Keys page) |
+| (unbound) | Live pad 1 to 8 in the selected bank |
+| (unbound) | Take preview now, next bar, next phrase, or cancel and clear |
 
 **MIDI controllers** (the **MIDI** page): map anything to a pad, key,
 knob, fader, button or program change. Pick the controller at the top
@@ -218,6 +247,10 @@ to check it's talking). Under **Add a mapping**, choose what it should do:
   the camera layer and rotoscope sliders, branding opacity, the
   now-playing card size, or **Scene control 1-5**, which move the sliders
   of whatever scene is on air.
+
+The four Auto controls are also available under **Control**. Enable **Soft
+pickup** to wait until an absolute fader reaches the software value. Tick
+**Relative** on a CC mapping for a two’s complement encoder (1 up, 127 down).
 
 Press **Learn**, then move the knob or press the pad. Knobs and faders move
 controls across their range; pads, keys, buttons (including CC buttons) and
