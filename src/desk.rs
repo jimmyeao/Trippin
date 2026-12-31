@@ -87,6 +87,8 @@ pub enum Launch {
 pub enum Command {
     Preview(usize),
     Take(Launch),
+    /// Target the clicked pad atomically, even when a different cue is ready.
+    TakeScene(usize, Launch),
     Cancel,
     Extend(u32),
     Surprise,
@@ -244,11 +246,16 @@ impl Rig {
             }
             match cmd {
                 Preview(_) => unreachable!(),
-                Take(how) => {
-                    if self.state.rehearse {
-                        continue;
-                    }
-                    if let Some(i) = self.state.preview.or(dir.next) {
+                Take(how) | TakeScene(_, how) => {
+                    let target = match cmd {
+                        TakeScene(i, _) => Some(i),
+                        _ => self.state.preview.or(dir.next),
+                    };
+                    if let Some(i) = target {
+                        if !allowed.contains(&i) {
+                            self.state.message = "Scene unavailable".into();
+                            continue;
+                        }
                         self.direct();
                         self.state.preview = Some(i);
                         self.pending = Some((
@@ -758,6 +765,38 @@ mod tests {
             || ("aurora".into(), Fx::MirrorX, 0.4),
             Instant::now(),
         )
+    }
+
+    #[test]
+    fn pad_menu_targets_the_clicked_scene_instead_of_the_old_preview() {
+        let mut d = Director::new();
+        let mut r = Rig::default();
+        run(
+            &mut r,
+            &mut d,
+            2.,
+            true,
+            &[Preview(1), Take(Launch::Phrase)],
+        );
+        assert!(run(&mut r, &mut d, 3., true, &[TakeScene(2, Launch::Now)]));
+        assert_eq!((d.scene, r.state.preview, r.state.due), (2, Some(0), None));
+        assert!(!run(&mut r, &mut d, 4., true, &[TakeScene(1, Launch::Bar)]));
+        assert_eq!(r.state.preview, Some(1));
+        assert!(run(&mut r, &mut d, 5., true, &[]));
+        assert_eq!(d.scene, 1);
+    }
+
+    #[test]
+    fn pad_menu_respects_rehearsal_show_and_scene_availability() {
+        let mut d = Director::new();
+        let mut r = Rig::default();
+        let take = TakeScene(1, Launch::Now);
+        assert!(!run(&mut r, &mut d, 2., true, &[Rehearse, take.clone()]));
+        assert!(!run(&mut r, &mut d, 3., false, &[take]));
+        assert!(!run(&mut r, &mut d, 4., true, &[TakeScene(9, Launch::Now)]));
+        assert_eq!(d.scene, 0);
+        assert!(!r.holding());
+        assert_eq!(r.state.message, "Scene unavailable");
     }
 
     #[test]

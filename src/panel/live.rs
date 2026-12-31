@@ -412,7 +412,7 @@ fn banks(
             ],
         );
         if !s.performance_lock {
-            ui.small("Right-click to edit");
+            ui.small("Right-click for actions or settings");
         }
     });
     s.desk.bank = bank;
@@ -496,6 +496,42 @@ fn banks(
                     res.context_menu(|ui| {
                         ui.set_width(230.);
                         ui.strong(format!("Pad {} · {}", k + 1, name));
+                        if let Some(idx) = i {
+                            if ui.button("Preview").clicked() {
+                                cmd.push(UiCommand::Desk(C::Preview(idx)));
+                                ui.close();
+                            }
+                            let enabled = st.desk.live && !st.desk.rehearse;
+                            for (label, when) in [
+                                ("Take now", Launch::Now),
+                                ("Next bar", Launch::Bar),
+                                ("Next phrase", Launch::Phrase),
+                            ] {
+                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                                    cmd.push(UiCommand::Desk(C::TakeScene(idx, when)));
+                                    ui.close();
+                                }
+                            }
+                            if !enabled {
+                                ui.small(if st.desk.rehearse {
+                                    "Exit rehearsal to take a scene"
+                                } else {
+                                    "Show controls output"
+                                });
+                            }
+                            ui.separator();
+                            let modes = ["Preview", "Take now", "Next bar", "Next phrase"];
+                            let current = modes.get(pad.trigger).copied().unwrap_or(modes[0]);
+                            ui.menu_button(format!("On pad press · {current}"), |ui| {
+                                for (j, title) in modes.into_iter().enumerate() {
+                                    if ui.selectable_value(&mut pad.trigger, j, title).clicked() {
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                        ui.separator();
+                        ui.small("Pad settings");
                         ui.text_edit_singleline(&mut pad.label);
                         ui.horizontal(|ui| {
                             for (j, c) in colours.iter().enumerate() {
@@ -554,14 +590,7 @@ fn banks(
                                     }
                                 });
                         });
-                        if pad.target.starts_with("scene:") {
-                            for (j, title) in ["Preview", "Take now", "Next bar", "Next phrase"]
-                                .iter()
-                                .enumerate()
-                            {
-                                ui.selectable_value(&mut pad.trigger, j, *title);
-                            }
-                        } else if pad.target.starts_with("fx:") {
+                        if pad.target.starts_with("fx:") {
                             ui.selectable_value(&mut pad.trigger, 0, "Latch");
                             ui.selectable_value(&mut pad.trigger, 1, "While held");
                         }

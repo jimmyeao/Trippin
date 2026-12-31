@@ -166,8 +166,10 @@ For a larger selection, **Library → Preview first** uses the same queue.
   **+4 bars** and **+8 bars** extend a shot beyond its planned grid cut.
   **Clean** temporarily strips live effects, dancer, camera layer and overlays.
   **Undo** recalls the previous visual state. Use **Clear** to release it.
-- Right-click a pad to assign a scene, Look, effect or action, change its
-  label or colour, or set a launch mode. Effects can latch or last while
+- Right-click a scene pad and choose **Take now**, **Next bar** or **Next
+  phrase** to play that scene once. **On pad press** sets what future clicks,
+  hotkeys and MIDI presses do. Also use this menu to edit a pad’s label,
+  colour or assignment. Effects can latch or last while
   held. **Lock layout** protects pad edits and keeps the Live view open.
 - **Mixer** places the controls below, to either side or floating inside the
   panel. Energy controls motion, Variety biases Auto's shortlist, Complexity

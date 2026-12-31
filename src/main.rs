@@ -3053,13 +3053,13 @@ impl App {
             match kind {
                 "scene" => {
                     if let Some(i) = sh.scene_names.iter().position(|n| n == id) {
-                        self.send(Msg::Desk(desk::Command::Preview(i)));
-                        if !rehearsal
-                            && let Some(t) = [desk::Launch::Now, desk::Launch::Bar, desk::Launch::Phrase]
-                                .get(pad.trigger.wrapping_sub(1))
-                        {
-                            self.send(Msg::Desk(desk::Command::Take(*t)));
-                        }
+                        let command = match (rehearsal, pad.trigger) {
+                            (false, 1) => desk::Command::TakeScene(i, desk::Launch::Now),
+                            (false, 2) => desk::Command::TakeScene(i, desk::Launch::Bar),
+                            (false, 3) => desk::Command::TakeScene(i, desk::Launch::Phrase),
+                            _ => desk::Command::Preview(i),
+                        };
+                        self.send(Msg::Desk(command));
                     }
                 }
                 "event" if !lock(&sh.status).countdown.busy => self.send(Msg::Countdown(nye::Command::Begin(
