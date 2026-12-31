@@ -590,12 +590,14 @@ fn build_ui(
                 if s.perform_pads {
                     pads_view(ui, s, st, scenes, look_name, thumbs, want_thumbs, cmd);
                 } else {
-                    // Inspector declared before the central grid (top → right →
-                    // central) so egui shrinks the library correctly — no width
-                    // fudges needed downstream.
+                    // Native controls can widen the panel response beyond
+                    // its fixed frame. Reserve its actual painted width first.
+                    const INSPECTOR: f32 = 292.0;
+                    let mut area = ui.available_rect_before_wrap();
+                    area.max.x -= INSPECTOR;
                     egui::Panel::right("inspector")
                         .resizable(false)
-                        .exact_size(292.0)
+                        .exact_size(INSPECTOR)
                         .frame(
                             egui::Frame::NONE
                                 .fill(crate::ui_theme::PANEL)
@@ -605,8 +607,13 @@ fn build_ui(
                         .show(ui, |ui| {
                             inspector(ui, s, st, scenes, tab, thumbs, want_thumbs, cmd);
                         });
+                    // A wrapped row can grow the parent cursor back under
+                    // the inspector. Bound the entire library to the space
+                    // that remains after the right panel, including its scroll bar.
+                    let mut library = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                    library.shrink_clip_rect(area);
                     perform_tab(
-                        ui,
+                        &mut library,
                         s,
                         st,
                         scenes,
@@ -1224,27 +1231,18 @@ fn perform_tab(
     // They act on the scenes shown (the chip and the search), so "all off",
     // then Video, then "all on" leaves only the video scenes rotating.
     let scope = if shown.len() == total { "all" } else { "shown" };
-    // allocate_ui_with_layout pins the right edge to the real content width
-    // (a panel doesn't shrink the parent's max_rect — right_to_left on the
-    // parent would anchor into the inspector's gutter).
-    // Wrapped for the same reason as the toolbar — at narrow widths the
-    // counts + buttons won't fit on one row, and overflowing would re-widen
-    // the parent cursor under the inspector.
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new(format!(
-                "{} shown · {} of {} in rotation{} · click to preview · toggle to add/remove from rotation",
-                shown.len(),
-                in_rotation,
-                total,
-                style_note
-            ))
-            .size(10.5)
-            .color(FAINT),
-        );
-        let rem = (ui.available_width() - 6.0).max(40.0);
+    let stats = format!(
+        "{} shown · {} of {} in rotation{} · click to preview · toggle to add/remove from rotation",
+        shown.len(), in_rotation, total, style_note
+    );
+    let width = ui.available_width();
+    let actions = if scope == "all" { 102.0 } else { 136.0 };
+    ui.horizontal(|ui| {
+        let label = ellipsize(ui.painter(), &stats, &egui::FontId::proportional(10.5),
+            (width - actions - ui.spacing().item_spacing.x).max(0.0));
+        ui.label(egui::RichText::new(label).size(10.5).color(FAINT)).on_hover_text(stats);
         ui.allocate_ui_with_layout(
-            egui::vec2(rem, 16.0),
+            egui::vec2(ui.available_width(), 20.0),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 if ui
@@ -1809,11 +1807,13 @@ fn inspector_body(
                 .or_else(|| scenes.get(nx).map(String::as_str))
                 .unwrap_or("?");
             let mut raw = format!("next → {nx_title}");
-            if !st.next_reason.is_empty() {
+            // The pill already explains a breakdown. Leave space for the scene name.
+            if !st.next_reason.is_empty() && !(st.calm > 0.5 && st.next_reason == "breakdown") {
                 raw.push_str(&format!(" · {}", st.next_reason));
             }
             let font = egui::FontId::monospace(11.0);
-            let shown = ellipsize(ui.painter(), &raw, &font, ui.available_width() - 60.0);
+            let reserve = if st.calm > 0.5 { 80.0 } else { 0.0 };
+            let shown = ellipsize(ui.painter(), &raw, &font, ui.available_width() - reserve);
             ui.label(egui::RichText::new(shown).size(11.0).color(ACCENT).monospace())
                 .on_hover_text(raw);
         } else {

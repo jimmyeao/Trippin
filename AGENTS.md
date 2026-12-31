@@ -1814,6 +1814,9 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
     overflow and re-widen `cursor.max.x`, pushing later rows under a
     `Panel::right`. Capture the needed width at parent scope first, or
     paint inside a bounded `allocate_exact_size` rect.
+  - Reserve the Perform inspector's width **before** laying out the panel.
+    A wide native control can expand its response even with exact_size.
+    Check with Spectrum 3D or Chladni 3D and the countdown expanded.
   - `ComboBox::show_ui` is a `ui.horizontal` inside, so in a
     `horizontal_wrapped` row it never wraps and spills past the column when
     it lands near the edge (the Perform page Looks row with 12 Looks).
