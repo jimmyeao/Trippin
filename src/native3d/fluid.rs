@@ -7,6 +7,7 @@ use std::f32::consts::TAU;
 
 pub struct Fluid {
     k: [f32; 6],
+    formation: f32,
     prev: Option<f32>,
     orbit: f32,
     ink: f32,
@@ -15,7 +16,7 @@ pub struct Fluid {
 }
 impl Default for Fluid {
     fn default() -> Self {
-        Self { k: [40., 1.6, 1.6, 1., 1., 0.8], prev: None, orbit: 0., ink: 0., stroke: KickStroke::default(), colour: [0.; 3] }
+        Self { k: [40., 1.6, 1.6, 1., 1., 0.8], formation: 0., prev: None, orbit: 0., ink: 0., stroke: KickStroke::default(), colour: [0.; 3] }
     }
 }
 impl Show for Fluid {
@@ -37,9 +38,11 @@ impl Show for Fluid {
             param("splatSize", "Splat size", 0.3, 2.5, 1.),
             param("force", "Force", 0.2, 3., 1.),
             param("shine", "Shine", 0., 2., 0.8),
+            param("formation", "Formation", 0., 1., 0.),
         ]
     }
     fn set_params(&mut self, v: &[f32]) {
+        self.formation = v.get(self.k.len()).copied().unwrap_or_default().clamp(0., 1.);
         for (a, b) in self.k.iter_mut().zip(v) {
             *a = *b;
         }
@@ -60,6 +63,12 @@ impl Show for Fluid {
         let hue = rx.beat_s / 128.;
         let rad = 0.03 * size;
         let aspect = 16. / 9.;
+        // The paint simulation always uses its own 16:9 grid. Move only
+        // the pigment sources in display space, never stretch old ink.
+        let [_, ribbon, cross, pools] = super::stage::formation(rx.beat_s);
+        let portrait = out.aspect < 1.;
+        let reach = 0.23 + 0.11 * rx.bass_slow.clamp(0., 1.);
+        let width = 0.09 + 0.11 * rx.mid_slow.clamp(0., 1.);
         let g = &mut out.g;
         g[0] = [
             dt,
@@ -79,6 +88,19 @@ impl Show for Fluid {
             let amt = (0.25 + 1.1 * band) * live * force * 7. * dt;
             let sign = (swing * 8.).tanh();
             g[4 + i] = [0.5 + c * radius / aspect, 0.5 + s * radius, rad * (1. + band), rad * 0.8 * (1. + 0.6 * band)];
+            if self.formation > 0. {
+                // Unroll the orbit across the long axis, weave the three
+                // voices through one another, then separate their eddies.
+                let side = i as f32 - 1.;
+                let along = ribbon * (0.18 * side + 0.17 * self.orbit.sin())
+                    + cross * reach * c + pools * (0.27 * side + 0.075 * c);
+                let across = width * (ribbon * c + cross * 2. * s * c + pools * s);
+                let (x, y) = if portrait { (-across, along) } else { (along, across) };
+                let blend = self.formation * (ribbon + cross + pools);
+                let jet = &mut g[4 + i];
+                jet[0] += self.formation * x - blend * (jet[0] - 0.5);
+                jet[1] += self.formation * y - blend * (jet[1] - 0.5);
+            }
             g[9 + i] = [(-s / aspect * sign - 0.3 * d[0]) * amt, (c * sign - 0.3 * d[1]) * amt, 0., 0.];
             let amount = (0.035 + 0.15 * band + 0.38 * rx.mid_fast) * live * dt * 60.;
             let [r, gc, b] = mul(pal.hue(hue + i as f32 * 0.33), amount);
@@ -107,5 +129,39 @@ impl Show for Fluid {
         self.ink *= (-dt * 20.).exp();
         g[8] = [0.5, 0.5, rad * 4., 0.];
         g[13] = [0., 5.4 * rx.impact * force * dt, 0., 0.];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_sources_stay_in_view_and_carry_the_kick_with_them() {
+        let mut rx = Rx::default();
+        rx.kick_onset = true;
+        rx.mid_slow = 1.;
+        rx.bass_slow = 1.;
+        let mut f = Frame::default();
+        let pal = Pal(Vec::new());
+        for aspect in [16. / 9., 9. / 16.] {
+            let mut show = Fluid { formation: 1., ..Fluid::default() };
+            f.aspect = aspect;
+            for step in 0..=1920 {
+                rx.beat_s = step as f32 / 30.;
+                rx.clk = rx.beat_s;
+                f.begin();
+                show.frame(&rx, &pal, 1. / 60., &mut f);
+                for jet in &f.g[4..7] {
+                    assert!(jet[..2].iter().all(|v| (0.14..=0.86).contains(v)));
+                }
+                assert_eq!(&f.g[7][..2], &f.g[4][..2]);
+                assert_eq!(&f.g[18][..2], &f.g[5][..2]);
+                if step == 48 * 30 {
+                    let axis = usize::from(aspect < 1.);
+                    assert!(f.g[6][axis] - f.g[4][axis] > 0.38);
+                }
+            }
+        }
     }
 }

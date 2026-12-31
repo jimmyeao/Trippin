@@ -12,6 +12,20 @@ Live Auto now fits the queue before the director evaluates the cut. It keeps sep
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
 
+### One scene across sixteen bars
+
+In Perform, **Show controls → Formation** blends from the original movement at zero to the full choreography at one. In Random Auto, eligible visits alternate the ordinary preset with the original. Confirmed drops have their own treatment. Custom scene controls or assigned Looks take precedence. Choose **Timing → 16 bars** to see a complete cycle if no event intervenes.
+
+| Scene | Ordinary preset | Drop preset | What develops during the shot |
+|---|---|---|---|
+| Spectrum | Twisting rings | High crown | Each frequency keeps its own bar height. The tips twist in opposite directions, fold into an iris and fan out. The camera rises to reveal the iris. |
+| Bass Core | Wave petals | Rolling impact | A ridge rolls into a saddle and three lobes. Each kick still travels outwards from the centre of the plate. |
+| Fluid | Ink ribbons | Broad plumes | Bass, mids and highs trace a ribbon, cross in a figure eight and drift into separate pools. The jets travel along the long axis of the frame. |
+
+The four poses ease into one another over four bars each. They follow the smoothed musical clock and enter at its current phase. A return to the scene can therefore open mid-movement. No queue entry, FX roll or cut is needed to advance a pose.
+
+For a repeatable check, run `trippin --snap spectrum_3d,basscore_3d,fluid_3d --snap-variation rotation --snap-at 1.2,7.6,15.2,22.8,30.4 --snap-size 640x360`. Repeat with `drop` and `360x640`. On the Windows development GPU, 120-frame 1080p rotation samples measured 0.39 ms for Spectrum, 0.33 ms for Bass Core and 0.21 ms for Fluid. These are isolated render timings. At defaults all 15 landscape PNGs matched the earlier preview byte for byte.
+
 ### Live timing, partial Looks and Auto effects
 
 - **Resolume and Synesthesia** inspired individual scene durations. Use Timing under the live shot to subdivide or skip grid boundaries in Random Auto. Picking 16 bars on a four-bar Style keeps the music grid in place. An explicit duration replaces the usual camera or breakdown hold. Play Next can shorten the wait.

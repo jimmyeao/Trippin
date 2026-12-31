@@ -53,12 +53,12 @@ fn preset(scene: &str, role: Role) -> Option<Preset> {
             &[("depth", 1.45), ("ripple", 1.8), ("zoom", 1.22)],
         ),
         ("fluid_3d", Rotation) => (
-            "Fine ink",
-            &[("splatSize", 0.55), ("swirl", 24.), ("dyeLife", 2.5)],
+            "Ink ribbons",
+            &[("splatSize", 0.55), ("swirl", 24.), ("dyeLife", 2.5), ("formation", 1.)],
         ),
         ("fluid_3d", Drop) => (
             "Broad plumes",
-            &[("splatSize", 1.5), ("swirl", 56.), ("force", 1.25)],
+            &[("splatSize", 1.5), ("swirl", 56.), ("force", 1.25), ("formation", 0.74)],
         ),
         ("tunnel_3d", Rotation) => (
             "Open bore",
