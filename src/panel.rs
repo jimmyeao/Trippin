@@ -564,7 +564,11 @@ fn build_ui(
     }
 
     if *tab == Tab::Perform || st.countdown.busy {
-        egui::Panel::top("venue").show(ui, |ui| crate::nye::panel(ui, &st.countdown, cmd));
+        egui::Panel::top("venue")
+            .frame(egui::Frame::NONE
+                .fill(crate::ui_theme::PANEL)
+                .inner_margin(egui::Margin::symmetric(12, 5)))
+            .show(ui, |ui| crate::nye::panel(ui, &st.countdown, cmd));
     }
 
     // One outer margin for every page (review rule): nothing may touch the

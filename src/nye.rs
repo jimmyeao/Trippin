@@ -315,6 +315,7 @@ impl Player {
 
 #[derive(Clone)]
 struct Form {
+    expanded: bool,
     target: String,
     folder: String,
     latency: i64,
@@ -328,82 +329,126 @@ pub fn panel(ui: &mut egui::Ui, status: &Status, commands: &mut Vec<crate::panel
     let mut form = ui
         .data_mut(|d| d.get_temp::<Form>(id))
         .unwrap_or_else(|| Form {
+            expanded: false,
             target: next_midnight(),
             folder: String::new(),
             latency: 0,
             portrait: false,
             texture: None,
         });
-    ui.collapsing("New Year countdown", |ui| {
-        if status.busy {
-            if let Some(pixels) = &status.preview {
-                let image = (**pixels).clone();
-                if let Some(tex) = &mut form.texture {
-                    tex.set(image, egui::TextureOptions::LINEAR);
-                } else {
-                    form.texture = Some(ui.ctx().load_texture(
-                        "nye-rehearse",
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    ));
-                }
-                if let Some(tex) = &form.texture {
-                    ui.image((tex.id(), tex.resolution_vec2()));
-                }
+    let gold = egui::Color32::from_rgb(244, 199, 110);
+    ui.horizontal_wrapped(|ui| {
+        if status.busy && status.preview.is_none() {
+            ui.colored_label(gold, egui::RichText::new("New Year countdown").strong());
+        } else {
+            let title = match (form.expanded, status.busy) {
+                (true, _) => "New Year countdown · Hide",
+                (false, true) => "New Year countdown · Show",
+                (false, false) => "New Year countdown · Set up",
+            };
+            if ui
+                .add(
+                    egui::Button::new(egui::RichText::new(title).color(gold).strong())
+                        .fill(egui::Color32::from_rgb(49, 40, 25))
+                        .stroke(egui::Stroke::new(1., gold.gamma_multiply(0.6)))
+                        .min_size(egui::vec2(0., 26.)),
+                )
+                .clicked()
+            {
+                form.expanded = !form.expanded;
             }
-            return;
         }
-        form.texture = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Reveal at");
-            ui.add(egui::TextEdit::singleline(&mut form.target).desired_width(218.0));
-            if ui.button("Local midnight").clicked() {
-                form.target = next_midnight();
-            }
-            ui.label("Output delay");
-            ui.add(
-                egui::DragValue::new(&mut form.latency)
-                    .range(-2000..=2000)
-                    .suffix(" ms"),
-            );
-        });
-        ui.small(
-            "Use venue date, 24-hour time and UTC offset. Positive delay starts playback earlier.",
-        );
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Films");
-            ui.add(
-                egui::TextEdit::singleline(&mut form.folder)
-                    .desired_width(315.)
-                    .hint_text("Default · nye folder in Trippin data"),
-            );
-            ui.checkbox(&mut form.portrait, "Portrait preview");
-        });
-        ui.horizontal_wrapped(|ui| {
-            for (text, mode) in [
-                ("Rehearse off air", Mode::Rehearse),
-                ("Arm once", Mode::Arm),
-                ("Start live now", Mode::Start),
-            ] {
-                if ui.button(text).clicked() {
-                    commands.push(Countdown(Command::Begin(
-                        mode,
-                        form.target.clone(),
-                        form.latency,
-                        form.folder.clone(),
-                        form.portrait,
-                    )));
-                }
-            }
-            ui.small("Live takes over every output, including Manual and shows.");
-        });
-    });
-    if status.busy || !status.message.is_empty() {
-        ui.horizontal_wrapped(|ui| {
-            if status.busy && ui.button("Cancel countdown").clicked() {
+        if status.busy {
+            if ui.button("Cancel countdown").clicked() {
                 commands.push(Countdown(Command::Cancel));
             }
             ui.strong(&status.message);
+        } else {
+            ui.strong("Not armed");
+            if let Ok(date) = DateTime::parse_from_str(form.target.trim(), FORMAT) {
+                ui.label(date.format("%-d %b %Y · %H:%M:%S UTC%:z").to_string());
+            } else {
+                ui.label("Check the venue time");
+            }
+            if !form.expanded && ui.button("Rehearse off air").clicked() {
+                form.expanded = true;
+                commands.push(Countdown(Command::Begin(
+                    Mode::Rehearse,
+                    form.target.clone(),
+                    form.latency,
+                    form.folder.clone(),
+                    form.portrait,
+                )));
+            }
+        }
+    });
+    if !status.busy && !status.message.is_empty() {
+        ui.label(&status.message);
+    }
+    if form.expanded && (!status.busy || status.preview.is_some()) {
+        ui.vertical(|ui| {
+            if status.busy {
+                if let Some(pixels) = &status.preview {
+                    let image = (**pixels).clone();
+                    if let Some(tex) = &mut form.texture {
+                        tex.set(image, egui::TextureOptions::LINEAR);
+                    } else {
+                        form.texture = Some(ui.ctx().load_texture(
+                            "nye-rehearse",
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                    if let Some(tex) = &form.texture {
+                        ui.image((tex.id(), tex.resolution_vec2()));
+                    }
+                }
+                return;
+            }
+            form.texture = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Reveal at");
+                ui.add(egui::TextEdit::singleline(&mut form.target).desired_width(218.0));
+                if ui.button("Local midnight").clicked() {
+                    form.target = next_midnight();
+                }
+                ui.label("Output delay");
+                ui.add(
+                    egui::DragValue::new(&mut form.latency)
+                        .range(-2000..=2000)
+                        .suffix(" ms"),
+                );
+            });
+            ui.small(
+            "Use venue date, 24-hour time and UTC offset. Positive delay starts playback earlier.",
+        );
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Films");
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.folder)
+                        .desired_width(315.)
+                        .hint_text("Default · nye folder in Trippin data"),
+                );
+                ui.checkbox(&mut form.portrait, "Portrait preview");
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (text, mode) in [
+                    ("Rehearse off air", Mode::Rehearse),
+                    ("Arm once", Mode::Arm),
+                    ("Start live now", Mode::Start),
+                ] {
+                    if ui.button(text).clicked() {
+                        commands.push(Countdown(Command::Begin(
+                            mode,
+                            form.target.clone(),
+                            form.latency,
+                            form.folder.clone(),
+                            form.portrait,
+                        )));
+                    }
+                }
+                ui.small("Live takes over every output, including Manual and shows.");
+            });
         });
     }
     ui.data_mut(|d| d.insert_temp(id, form));

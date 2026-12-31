@@ -4,8 +4,9 @@
    `%APPDATA%\Trippin\nye` on Windows or
    `~/Library/Application Support/Trippin/nye` on macOS. A portable setup
    uses `nye` beside its local `trippin.json`. Alternatively paste the
-   folder path under **Perform → New Year countdown**. Leave it blank for
-   automatic discovery. Both orientations are required.
+   folder path under **Perform → New Year countdown · Set up**. The gold
+   button is above the Looks row in both Library and Pads. Leave the path
+   blank for automatic discovery. Both orientations are required.
 2. Check the computer clock. The default is the next 1 January at local
    midnight, with the UTC offset for that date. For another venue enter its
    local date, time and offset, for example `2032-01-01 00:00:00 +05:30`.
