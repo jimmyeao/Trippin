@@ -502,13 +502,28 @@ impl Fx {
 
     /// Relax family, then repetition, never compatibility or the skip list.
     pub fn random(r: f32, cur: Fx, skip: &[Fx], clean: bool) -> Fx {
+        Self::pick(r, cur, skip, clean, None, false)
+    }
+
+    /// Live Auto leaves room for the base shot after two distortions or
+    /// for a drop variation. Never re-enable something the DJ skipped.
+    pub fn pick(r: f32, cur: Fx, skip: &[Fx], clean: bool, older: Option<Fx>, featured: bool) -> Fx {
         let mut pool: Vec<_> = Fx::ALL.into_iter()
             .filter(|f| !skip.contains(f) && f.effective(clean) == *f).collect();
+        let rest = featured || (cur.distorts() && older.is_some_and(Fx::distorts));
+        if rest && pool.iter().any(|f| !f.distorts()) {
+            pool.retain(|f| !f.distorts());
+        }
         if pool.len() > 1 {
             pool.retain(|&f| f != cur);
         }
         if pool.iter().any(|f| f.family() != cur.family()) {
             pool.retain(|f| f.family() != cur.family());
+        }
+        // Avoid A-B-A sequences even between different named mirrors.
+        if let Some(old) = older.filter(|f| f.distorts())
+            && pool.iter().any(|f| f.family() != old.family()) {
+            pool.retain(|f| f.family() != old.family());
         }
         pool.get((r * pool.len() as f32) as usize).copied()
             .or_else(|| pool.last().copied()).unwrap_or(Fx::Off)
@@ -1479,6 +1494,19 @@ mod tests {
 
     /// Auto picks only from the effects not skipped, never repeats while
     /// there's a choice, and falls back to Off with nothing left.
+    #[test]
+    fn live_effects_rest_and_respect_the_operators_pool() {
+        for i in 0..100 {
+            let r = i as f32 / 100.;
+            assert!(!Fx::pick(r, Fx::Twist, &[], false, Some(Fx::MirrorX), false).distorts());
+            assert!(!Fx::pick(r, Fx::MirrorX, &[], false, None, true).distorts());
+            assert_ne!(Fx::pick(r, Fx::Off, &[], false, Some(Fx::Kaleido6), false).family(), 1);
+            let only: Vec<_> = Fx::ALL.into_iter().filter(|f| *f != Fx::Melt).collect();
+            assert_eq!(Fx::pick(r, Fx::Melt, &only, false, Some(Fx::GlassFan), true), Fx::Melt);
+            assert_eq!(Fx::pick(r, Fx::Melt, &only, true, Some(Fx::GlassFan), true), Fx::Off);
+        }
+    }
+
     #[test]
     fn fx_random_respects_the_skip_list() {
         let skip = [Fx::MirrorY, Fx::Pixels, Fx::Tiles, Fx::Melt];

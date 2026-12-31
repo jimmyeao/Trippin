@@ -47,6 +47,13 @@ fn replay(seed: u64) {
     let mut distances = vec![];
     let mut fx = Fx::Off;
     let mut visible = 0;
+    let mut older = None;
+    let mut triples = 0;
+    let mut distortions = 0;
+    let mut baseline = Fx::Off;
+    let mut prior_streak = 0;
+    let mut prior_triples = 0;
+    let mut prior_distortions = 0;
     let mut queued = None;
     let mut overrides = 0;
     let mut before_finale = 0;
@@ -58,6 +65,8 @@ fn replay(seed: u64) {
     };
     for tick in 0..1800 * 60 {
         let pos = tick as f64 * 126.0 / 3600.0;
+        f.beat_count = pos.floor() as u64;
+        f.beat_phase = pos.fract() as f32;
         let bar = (pos / 4.0) as usize;
         let section = bar % 96;
         let calm = (32..48).contains(&section) || (52..55).contains(&section);
@@ -137,7 +146,34 @@ fn replay(seed: u64) {
                 distances.push(starts - prev);
             }
             starts += 1;
-            fx = Fx::random(d.rand(), fx, &settings.fx_auto_skip, to.clean);
+            // Give both samplers the very same draw and destination.
+            let draw = d.rand();
+            baseline = Fx::random(draw, baseline, &settings.fx_auto_skip, to.clean);
+            if baseline.distorts() {
+                prior_distortions += 1;
+                prior_streak += 1;
+                if prior_streak >= 3 {
+                    prior_triples += 1;
+                }
+            } else {
+                prior_streak = 0;
+            }
+            let next = Fx::pick(
+                draw,
+                fx,
+                &settings.fx_auto_skip,
+                to.clean,
+                older,
+                ev.drop && crate::variations::has_drop(names[d.scene]),
+            );
+            if next.distorts() {
+                distortions += 1;
+                if fx.distorts() && older.is_some_and(Fx::distorts) {
+                    triples += 1;
+                }
+            }
+            older = Some(fx);
+            fx = next;
             assert_eq!(fx, fx.effective(to.clean));
             if fx.effective(to.clean) != Fx::Off {
                 visible += 1;
@@ -153,11 +189,12 @@ fn replay(seed: u64) {
     let median = distances[distances.len() / 2];
     let longest = duration.iter().max().unwrap() / 60;
     eprintln!(
-        "seed={seed} peak_before_finale={before_finale} starts={starts} distinct={} adjacent={adjacent} median_repeat={median} max_total_seconds={longest} drops={drops} drop_variations={specials} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible}",
+        "seed={seed} peak_before_finale={before_finale} starts={starts} distinct={} adjacent={adjacent} median_repeat={median} max_total_seconds={longest} drops={drops} drop_variations={specials} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible} distortions={distortions} triples={triples} prior_distortions={prior_distortions} prior_triples={prior_triples}",
         last.len()
     );
     assert_eq!(overrides, 1);
     assert!(drops >= 18);
     assert_eq!(missed, 0);
     assert_eq!(wrong, 0);
+    assert_eq!(triples, 0);
 }

@@ -3563,13 +3563,14 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
             ui.add_space(4.0);
             ctl_row(ui, "Strength", |ui| {
                 ui.add_enabled(
-                    s.fx != Fx::Off,
+                    s.fx_auto || s.fx != Fx::Off,
                     egui::Slider::new(&mut s.fx_amt, 0.0..=1.0),
                 );
             });
             ui.checkbox(&mut s.fx_auto, "Auto — a fresh effect on every scene cut");
             if s.fx_auto {
-                ui.small(format!("On screen now: {}. Auto picks from the ticked ones:", st.fx.label()));
+                ui.small(format!("On screen now · {}", st.fx.label()));
+                ui.small("Auto picks from the ticked effects. Include Off or Anamorphic to rest after two distortions.");
                 egui::Grid::new("fx_auto_grid")
                     .num_columns(3)
                     .spacing(egui::vec2(6.0, 2.0))

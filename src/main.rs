@@ -740,6 +740,8 @@ fn render_loop(
     let mut audio_retry = Duration::from_secs(15);
     // The post effect showing now — the auto-pilot's pick when `fx_auto` is on.
     let mut fx_current = lock(&shared.settings).fx;
+    let mut fx_older = None;
+    let mut fx_visible = None;
     // Accent layer: a light scene the auto-pilot sometimes adds on top.
     let mut accent_layer = accent::Accent::default();
     // The scene last seen, so a timeline show's scene changes roll accents.
@@ -1816,11 +1818,26 @@ fn render_loop(
             s.mode != Mode::Manual,
         );
         let clean = ai::scene_meta(r.scene_name(dir.scene)).clean;
+        let live_fx = live && s.mode == Mode::Auto && s.fx_auto;
+        if !live_fx {
+            fx_older = None;
+            fx_visible = None;
+        }
         if ev.cut && s.fx_auto {
             let seed = dir.rand();
-            fx_current = Fx::random(seed, fx_current, &s.fx_auto_skip, clean);
+            fx_current = if live_fx {
+                let pick = Fx::pick(seed, fx_visible.unwrap_or(fx_current), &s.fx_auto_skip,
+                    clean, fx_older, ev.drop && variations.active.is_some());
+                fx_older = fx_visible;
+                pick
+            } else {
+                Fx::random(seed, fx_current, &s.fx_auto_skip, clean)
+            };
         }
         let effective_fx = (if s.fx_auto { fx_current } else { s.fx }).effective(clean);
+        if live_fx {
+            fx_visible = Some(effective_fx);
+        }
         let busy = burst || effective_fx.distorts() || s.echo == Tristate::On;
         // Accent layer: decided on each cut; fades out in breakdowns, and
         // is off in Manual and with the setting off. Timeline shows have
@@ -1968,7 +1985,7 @@ fn render_loop(
         // video scenes (`vbeat.fill`), which is motion, not light.
         if rotation_log && logged_scene != Some((dir.scene, takeover)) {
             logged_scene = Some((dir.scene, takeover));
-            eprintln!("rotation t={:.3} scene={} takeover={takeover} drop={} variation={} fps={fps:.0}",
+            eprintln!("rotation t={:.3} scene={} takeover={takeover} drop={} variation={} fx={effective_fx:?} fps={fps:.0}",
                 now.duration_since(log_origin).as_secs_f32(), r.scene_name(dir.scene),
                 ev.drop, variations.active.is_some());
         }
