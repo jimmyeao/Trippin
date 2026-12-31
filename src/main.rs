@@ -1976,13 +1976,25 @@ fn render_loop(
         let base_meta = ai::scene_meta(r.scene_name(dir.scene));
         let clean = base_meta.clean;
         let can_play=live && !clean_output && !rig.state.rehearse && !rig.state.replay;
-        let can_sample=can_play && !s.photo_safe && !base_meta.flight && !clean
-            && !r.scene_feedback(dir.scene) && !r.scene_name(dir.scene).starts_with("camera_")
-            && !ev.cut && !resized && trans_test.is_none();
-        let request=rig.gesture.take();
-        if !can_sample && request.is_some() {
-            rig.state.message="Beat FX unavailable for this scene or mode".into();
-        }
+        // Keep Beat FX availability local to the buttons. A transient
+        // block on the cut must never displace the transport countdown.
+        rig.state.gesture_block = if !live {
+            Some("Beat FX require live playback")
+        } else if !can_play {
+            Some("Leave Clean, rehearsal or replay to use Beat FX")
+        } else if s.photo_safe {
+            Some("Beat FX are disabled in photosensitive mode")
+        } else if base_meta.flight || clean || r.scene_feedback(dir.scene)
+            || r.scene_name(dir.scene).starts_with("camera_")
+        {
+            Some("Beat FX are disabled for flight, clean, camera and feedback scenes")
+        } else if ev.cut || resized || trans_test.is_some() {
+            Some("Wait for the scene change to finish")
+        } else {
+            None
+        };
+        let request = rig.gesture.take();
+        let can_sample = rig.state.gesture_block.is_none();
         let treatment=beat_effects.step(
             pos,request,can_sample,
             rig.momentary.filter(|_|can_play).map(|(_,fx,_)|fx),dt*f.bpm/60.,

@@ -196,7 +196,11 @@ fn mixer(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<UiComma
             (Gesture::Slow, "Ease the motion clocks down for four beats"),
         ] {
             if ui
-                .selectable_label(d.gesture == Some(g), g.label())
+                .add_enabled(
+                    d.gesture_block.is_none(),
+                    egui::Button::selectable(d.gesture == Some(g), g.label()),
+                )
+                .on_disabled_hover_text(d.gesture_block.unwrap_or_default())
                 .on_hover_text(hint)
                 .clicked()
             {

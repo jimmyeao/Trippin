@@ -130,6 +130,7 @@ pub struct Status {
     pub recovery_count: u32,
     pub retry_secs: Option<u32>,
     pub building: bool,
+    pub gesture_block: Option<&'static str>,
     pub gesture: Option<performance::Gesture>,
     pub warming: Option<String>,
     pub aspect: f32,
