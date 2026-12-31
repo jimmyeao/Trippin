@@ -12,6 +12,22 @@ Live Auto now fits the queue before the director evaluates the cut. It keeps sep
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
 
+### How long an effect plays
+
+On **FX**, enable Auto and choose **Live timing**. Hold keeps the original full-shot behaviour and remains the default. Try Music with a four-bar Style. The graph shows four bars from the cut. Its dot tracks the current mix. Strength sets the peak. The controls affect live Auto only.
+
+| Timing | Opening | Later in the same shot |
+|---|---|---|
+| Hit | Starts at peak strength for two beats | Fades over the next two beats, then leaves the scene clear |
+| Swell | First bar clear | Fades in over two beats, holds for four and fades out over two |
+| Music | Hit for a confirmed drop cut | Swell on other cuts |
+
+[The envelope](../../src/fx_timing.rs) plays once per cut. Changing the downbeat cannot retrigger it. A direct scene selection cancels it. A new cut can interrupt it. The picker remembers which effect it selected through the clear parts of the shot, and reserves space for a coming distortion so Auto cannot put echo or another layer under it.
+
+The [present shader](../../shaders/present.wgsl) blends the original and transformed images with their own bloom and coverage. This preserves a mirror at half mix. Anamorphic uses its existing light level. The countdown takes priority before either view.
+
+Reproduce with `trippin --snap particle_cube,particle_knot --snap-fx 4 --snap-fx-timing swell --snap-at 1.2,2.4,3.1,5.25,6.1 --snap-size 640x360`. Try `hit` and `360x640` too. At 1080p on the Windows RTX 5070 Ti, 48-frame samples during the rising fade took 0.24–0.28 ms/frame on Particle Cube and 0.27–0.29 on Particle Knot. These are whole-render times. Both timings on both scenes registered zero flashes in the eight-second synthetic scan in both orientations. Six countdown samples including the midnight frame and a later year matched the earlier images exactly with a Swell in progress.
+
 ### Live overlays and colour changes · 02b2d935 and cfd97137
 
 Turn on **Auto accents** under **FX → Layers**. In **Accent choices**, tick the overlays Auto may use. To try [Diffraction](../../shaders/accents/diffraction.wgsl) alone, click **None** and tick **Diffraction**. On a compatible driving cut it adds two arcs of light around the subject. Midrange energy moves the glints and bass opens the split colours. The long sweep follows the screen orientation. Perform shows the active overlay beside the effect, and FX shows the strength during the fade. The default stays off.
