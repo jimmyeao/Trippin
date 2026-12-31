@@ -325,6 +325,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   exactly. Push outward *proportional to the distance from her centre*: a
   fixed-length radial push hollowed the cloud. `--snap-burst <level>` /
   `--snap-burst-at <s>` render it; 0.02 ms at 1080p.
+- **Random Auto subject history** (`rotation::motif`) tracks the two
+  on-air subjects. Leave unrelated abstract shots unclassified. An assigned
+  drop Look in the current round takes priority over contrast. Play Next
+  can retrigger the current scene. Verify it on `ev.cut` with the queue
+  cleared, even if the scene index stays the same.
 - **Live scene timing** (`Settings::scene_bars`) stays local to Random Auto.
   Use the same grid step and minimum age for the bar counter and the cut.
   Keep the Style anchor intact. `Events::colour_boundary` is an opportunity

@@ -8,9 +8,39 @@ The original review below describes the baseline at `40edf318`. The feature bran
 
 ## Implementation and replay · 31 December 2026
 
-Live Auto now fits the queue before the director evaluates the cut. It keeps separate main and calm play counts by Style, prefers the least used musical fits, samples up to three, then favours contrast and appropriate motion. That lets a strong drop scene return before every quiet one has played. A preview costs nothing. Random off follows fitting playlist order. Play Next takes priority, including a queued scene outside the new Style pool. A singleton holds and an empty playlist clears the base scene.
+Live Auto now fits the queue before the director evaluates the cut. It keeps separate main and calm play counts by Style, favours less-used musical fits with a change of subject, then samples up to three for movement and drop treatments. That lets a strong drop scene return before every quiet one has played. A preview costs nothing. Random off follows fitting playlist order. Play Next takes priority, including a queued scene outside the new Style pool. A singleton holds and an empty playlist clears the base scene.
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
+
+### Returning to a subject
+
+Live Random Auto remembers two subjects that actually went on air. CDJ followed by Decks stays in the booth, while Laser Fan → CDJ → Laser Show returns to beams after one shot. [The picker](../../src/rotation.rs) groups these and other recognisable subjects. Unclassified shots do not count as one subject.
+
+After musical fit and recent-scene checks, avoid an immediate repeat when another suitable subject has at most one more play. The deferred scene keeps its lower count. Within the shortlist, prefer different framing, then a different subject from two shots ago. A dedicated drop treatment may reprise the earlier subject. A DJ-assigned drop Look in the current round keeps priority. A single-subject pool can keep playing. Play Next and ordered playback bypass these preferences.
+
+The [same 16 half-hour replays](../../src/rotation_trace.rs) used the fixed 256-scene sample for both policies, with the same subject labels for measurement. The final minute deliberately leaves only two scenes, making some short returns unavoidable.
+
+| Across all 16 sets | Earlier Auto | Subject history |
+|---|---:|---:|
+| Changes of scene ID | 3,746 | 3,740 |
+| Same classified subject on consecutive shots | 63 | 1 |
+| Return after one different shot | 422 | 238 |
+| Neighbours sharing stage, flight, analyser or character | 311 | 186 |
+| Mean distinct scenes per set | 137.7 | 138.0 |
+| Confirmed drops that cut | 320 | 320 |
+| Drops landing on a scene with a dedicated preset | 27 | 23 |
+| Play Next requests honoured | 16 | 16 |
+
+An earlier trial reduced returns to 161 but increased similar neighbours to 336. This version prioritises a clear change on consecutive shots. The replay checks an operator request on the actual cut, including retriggering an on-air scene.
+
+### Two new scenes · fba6a2c1
+
+- **Cassini Drift** follows a gas giant, a moon and a ring of ice. Bass changes the shape of a travelling wave across the rings. Mids roll the clouds, with the view broadening and tilting across the musical phrase. At sharp angles the renderer filters out ring detail finer than a display pixel.
+- **Midnight Manta** banks between the shafts of underwater light. Bass controls its wing stroke and the spectrum moves through markings attached to its skin. Perform → Show controls offers Fin stroke, Bank and Camera distance. Random Auto can use Wide glide on alternate visits. The portrait camera follows the bank of the wings.
+
+Both use [frequency ranges as separate controls](https://docs.vidvox.net/vdmx/vdmx_plugins.html) and [phrase-length easing](https://resolume.com/support/envelopes) inside the composition. They use the existing palette and smooth clocks. Both are original procedural scenes.
+
+On the Windows RTX 5070 Ti, the two 120-frame runs each measured 0.18 ms per frame at 1080p. A scratch render of the original 256-scene sample plus these two returned energy scores of 0.31 and 0.61 respectively, with motion 2/5 for each. Only the new ratings were added. The original sample remains fixed for comparisons.
 
 ### One scene across sixteen bars
 

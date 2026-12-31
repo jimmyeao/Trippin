@@ -40,6 +40,9 @@ fn replay(seed: u64) {
     let mut starts = 1;
     let mut last = std::collections::HashMap::from([(d.scene, 0)]);
     let mut adjacent = 0;
+    let mut consecutive = 0;
+    let mut returns = 0;
+    let mut previous = "";
     let mut drops = 0;
     let mut specials = 0;
     let mut missed = 0;
@@ -129,13 +132,26 @@ fn replay(seed: u64) {
                 wrong += 1;
             }
         }
+        // Play Next can deliberately retrigger the current shot. Verify
+        // the exact cut, even if its subject and scene index stay the same.
+        if ev.cut && let Some(n) = queued.take() {
+            assert_eq!(n, d.scene);
+            assert!(!d.next_queued);
+            overrides += 1;
+        }
         if d.scene != before {
-            if let Some(n) = queued.take() {
-                assert_eq!(n, d.scene);
-                overrides += 1;
-            }
             let from = ai::scene_meta(names[before]);
             let to = ai::scene_meta(names[d.scene]);
+            let leaving = crate::rotation::motif(names[before], &from);
+            let arriving = crate::rotation::motif(names[d.scene], &to);
+            if !arriving.is_empty() {
+                if arriving == leaving {
+                    consecutive += 1;
+                } else if arriving == previous {
+                    returns += 1;
+                }
+            }
+            previous = leaving;
             if ["stage", "flight", "analyser", "character"]
                 .iter()
                 .any(|tag| from.tags.contains(tag) && to.tags.contains(tag))
@@ -189,7 +205,7 @@ fn replay(seed: u64) {
     let median = distances[distances.len() / 2];
     let longest = duration.iter().max().unwrap() / 60;
     eprintln!(
-        "seed={seed} peak_before_finale={before_finale} starts={starts} distinct={} adjacent={adjacent} median_repeat={median} max_total_seconds={longest} drops={drops} drop_variations={specials} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible} distortions={distortions} triples={triples} prior_distortions={prior_distortions} prior_triples={prior_triples}",
+        "seed={seed} peak_before_finale={before_finale} starts={starts} distinct={} adjacent={adjacent} consecutive={consecutive} returns={returns} median_repeat={median} max_total_seconds={longest} drops={drops} drop_variations={specials} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible} distortions={distortions} triples={triples} prior_distortions={prior_distortions} prior_triples={prior_triples}",
         last.len()
     );
     assert_eq!(overrides, 1);

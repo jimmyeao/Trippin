@@ -28,6 +28,8 @@ pub struct Rotation {
     reserved: Option<Vec<String>>,
     starts: u64,
     aired: Option<usize>,
+    // Subject on air and the shot before it. A preview never advances these.
+    motifs: [&'static str; 2],
     pool: Vec<usize>,
     style: Option<String>,
     mood: Mood,
@@ -36,11 +38,24 @@ pub struct Rotation {
     pub reason: &'static str,
 }
 
-fn subject(id: &str, meta: &ai::SceneMeta) -> &'static str {
+/// A recognisable subject can recur even when the file name changes.
+/// Leave unrelated abstract work unclassified, particularly in small pools.
+pub(crate) fn motif(id: &str, meta: &ai::SceneMeta) -> &'static str {
     match id {
+        "cassini_drift" | "orbit_night" | "eclipse_3d" => "planet",
+        "midnight_manta_3d" | "jellyfish_3d" | "pelagic_lace_3d" => "sea life",
+        "opal_eye" | "inner_weather" => "eye",
+        "fluid" | "fluid_3d" | "ink" | "black_current" | "marble_3d" => "ink",
+        "aurora" | "aurora_wave" | "aurora_veil" => "aurora",
+        "ocean" | "ocean_3d" | "glow_surf" | "sunset_waves" => "ocean",
+        "rooftop_city" | "city_rain" | "harbour_lights" => "skyline",
+        "eq_round" | "spectrum_3d" | "spectrum_rings" | "polar_bloom" => "radial spectrum",
+        "led_wall" | "neon_wall_3d" | "stage_rig" | "led_chase" | "bulb_grid_3d" => "screen",
+        "robot_club_3d" | "robot_rave_3d" | "robot_band_3d" | "djbot_3d" | "dj_battle_3d" => "robot",
+        "fire_3d" | "fire_wall" | "fire_mandala" => "flames",
+        "drone_show" | "drone_title" | "drone_xmas" => "drones",
+        _ if id.starts_with("particle_") => "particle",
         "cdj_3d" | "decks_3d" => "booth",
-        "stage_rig" => "screen",
-        "particle_cube" | "particle_knot" => "particle",
         _ if meta.flight => "flight",
         _ if id.contains("laser") || id.contains("beam") => "beam",
         _ => ["character", "stage", "analyser"]
@@ -50,8 +65,12 @@ fn subject(id: &str, meta: &ai::SceneMeta) -> &'static str {
     }
 }
 
+// Above both smaller costs combined (shared framing and a short return).
+const SAME_SUBJECT: u8 = 4;
+
 struct Candidate {
     index: usize,
+    repeat: u8,
     distance: Option<f32>,
     uses: (u32, u64),
     score: u8,
@@ -98,6 +117,7 @@ impl Rotation {
         dir.scene_bars = None;
         if !live || s.mode != Mode::Auto {
             self.aired = None;
+            self.motifs = ["", ""];
             self.last_drive = None;
             self.reason = "";
             return;
@@ -128,6 +148,7 @@ impl Rotation {
         let changed = self.aired != Some(dir.scene);
         if changed {
             self.aired = Some(dir.scene);
+            self.motifs = [motif(current, &ai::scene_meta(current)), self.motifs[0]];
             if usable.contains(&dir.scene) {
                 self.starts += 1;
                 let entry = self
@@ -204,7 +225,6 @@ impl Rotation {
             .entry((s.style.clone(), mood == Mood::Calm))
             .or_default();
         let from = ai::scene_meta(current);
-        let last = subject(current, &from);
         let mut choices = Vec::new();
         let start = pool
             .iter()
@@ -232,24 +252,26 @@ impl Rotation {
                 Mood::Hot => ((m.energy - 0.75).abs(), motion),
                 Mood::Groove => (0.0, 0),
             };
-            let contrast = last.is_empty() || last != subject(id, &m);
+            let topic = motif(id, &m);
             // A booth and a stage screen are different subjects but share
             // a room. Prefer a bigger change of framing if the draw has one.
             let shared = ["stage", "flight", "analyser", "character"]
                 .iter()
                 .any(|tag| from.tags.contains(tag) && m.tags.contains(tag));
-            let framing = if !contrast {
-                0
-            } else if shared {
-                4
+            // Prefer a change of both subject and framing. A confirmed
+            // drop may reprise a subject after an intervening shot.
+            let repeat = if !topic.is_empty() && topic == self.motifs[0] {
+                SAME_SUBJECT
             } else {
-                9
+                let reprise = !topic.is_empty() && topic == self.motifs[1] && !special;
+                2 * u8::from(shared) + u8::from(reprise)
             };
             choices.push(Candidate {
                 index: i,
+                repeat,
                 distance: m.rated.then_some(dist),
                 uses: bag.get(id).copied().unwrap_or_default(),
-                score: preference + framing + 2 * u8::from(special),
+                score: preference + 2 * u8::from(special),
                 reserved: assigned,
                 special,
                 motion,
@@ -299,6 +321,23 @@ impl Rotation {
         let Some(round) = choices.iter().map(|c| c.uses.0).min() else {
             return;
         };
+        // If the last few members of this round all repeat the same
+        // subject, interleave a different one at most one round ahead.
+        // The skipped shot still has first claim on the next cut. Keep
+        // assigned landings in their own round and out of this exception.
+        let assigned = choices.iter().any(|c| c.reserved && c.uses.0 == round);
+        let contrasting = choices.iter()
+            .filter(|c| c.repeat < SAME_SUBJECT && !c.reserved)
+            .map(|c| c.uses.0)
+            .min();
+        let round = if !assigned && let Some(next) = contrasting
+            && next <= round.saturating_add(1)
+        {
+            choices.retain(|c| c.repeat < SAME_SUBJECT && !c.reserved);
+            next
+        } else {
+            round
+        };
         choices.retain(|c| c.uses.0 == round);
         // A DJ-assigned drop Look wins ties in the current round. It
         // cannot bypass the pool, musical fit, history or usage count.
@@ -317,6 +356,11 @@ impl Rotation {
             });
             choices.truncate(choices.len().div_ceil(2).max(3));
         }
+        // Vary the subject within the fair, musically suitable shortlist.
+        // Prefer a return after a gap to an immediate repeat. Never veto
+        // the whole pool, even when every usable scene is a laser rig.
+        let best_repeat = choices.iter().map(|c| c.repeat).min().unwrap_or_default();
+        choices.retain(|c| c.repeat == best_repeat);
         let mass = |c: &Candidate| if c.distance.is_none() { weight } else { 1.0 };
         let mut best = None;
         for _ in 0..choices.len().min(3) {
@@ -340,6 +384,55 @@ impl Rotation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steer_around_related_shots_without_blocking_small_pools_or_the_queue() {
+        let names = ["laser_fan", "cdj_3d", "laser_show", "decks_3d", "cassini_drift"];
+        let mut d = Director::new();
+        let mut rot = Rotation::default();
+        let mut s = Settings { mode: Mode::Auto, random_order: true, ..Default::default() };
+        let f = Features { silent: false, calm: 0., energy: 0.4, ..Default::default() };
+        d.scene = 0;
+        rot.prepare(&mut d, |i| names[i], &[0, 1], &f, &s, true);
+        d.scene = 1;
+        for pool in [&[1, 2, 3, 4][..], &[1, 3, 4, 2], &[1, 4, 2, 3]] {
+            rot.prepare(&mut d, |i| names[i], pool, &f, &s, true);
+            assert_eq!(rot.motifs, ["booth", "beam"]);
+            assert_eq!(d.next, Some(4));
+        }
+        rot.prepare(&mut d, |i| names[i], &[1, 2, 3], &f, &s, true);
+        assert_eq!(d.next, Some(2));
+        rot.prepare(&mut d, |i| names[i], &[1, 3], &f, &s, true);
+        assert_eq!(d.next, Some(3));
+        d.queue_next(3);
+        rot.prepare(&mut d, |i| names[i], &[1, 2, 3, 4], &f, &s, true);
+        assert_eq!(d.next, Some(3));
+        d.next_queued = false;
+        s.random_order = false;
+        rot.prepare(&mut d, |i| names[i], &[1, 3, 4], &f, &s, true);
+        assert_eq!(d.next, Some(3));
+        rot.prepare(&mut d, |i| names[i], &[1, 3, 4], &f, &s, false);
+        assert_eq!(rot.motifs, ["", ""]);
+    }
+
+    #[test]
+    fn contrasting_shot_can_only_borrow_one_round_and_never_displace_a_drop_look() {
+        let names = ["cdj_3d", "decks_3d", "cassini_drift"];
+        let s = Settings { mode: Mode::Auto, random_order: true, ..Default::default() };
+        let f = Features { silent: false, calm: 0., energy: 0.4, ..Default::default() };
+        for (uses, assigned, expected) in [(1, false, 2), (2, false, 1), (1, true, 1)] {
+            let mut d = Director::new();
+            let mut rot = Rotation::default();
+            d.scene = 0;
+            rot.bags.entry((s.style.clone(), false)).or_default()
+                .insert(names[2].to_owned(), (uses, 0));
+            if assigned {
+                rot.reserved = Some(vec![names[1].into()]);
+            }
+            rot.prepare(&mut d, |i| names[i], &[0, 1, 2], &f, &s, true);
+            assert_eq!(d.next, Some(expected));
+        }
+    }
 
     #[test]
     fn only_air_consumes_a_pick_and_a_drop_refits_on_the_cut_frame() {
