@@ -148,12 +148,12 @@ struct StatusBar: View {
             HStack(alignment: .center, spacing: 12) {
                 link
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.sceneName.isEmpty ? "—" : s.sceneName)
+                    Text(s.sceneTitle.isEmpty ? "—" : s.sceneTitle)
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     HStack(spacing: 6) {
-                        if let n = s.nextSceneName {
+                        if let n = s.nextSceneTitle {
                             Text("next \(n)").foregroundStyle(Theme.next)
                         }
                         if !s.mode.isEmpty { Text(s.mode).foregroundStyle(Theme.muted) }

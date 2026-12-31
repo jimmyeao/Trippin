@@ -266,6 +266,9 @@ final class Connection: ObservableObject {
     func goTo(_ scene: String) { send(["cmd": "goto_scene", "scene": scene]) }
     func queueNext(_ scene: String) { send(["cmd": "queue_next", "scene": scene]) }
     func showClip(_ clip: String) { send(["cmd": "show_clip", "clip": clip]) }
+    func recall(_ look: SavedLook) { send(["cmd": "look", "look": look.id]) }
+    /// nil turns the Style off.
+    func setStyle(_ id: String?) { send(["cmd": "style", "style": id ?? "off"]) }
     func set(_ key: String, _ value: Any) { send(["cmd": "set", "key": key, "value": value]) }
     func transport(_ op: String, pos: Double? = nil) {
         var m: [String: Any] = ["cmd": "transport", "op": op]

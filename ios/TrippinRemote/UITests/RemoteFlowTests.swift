@@ -252,6 +252,33 @@ final class RemoteFlowTests: XCTestCase {
         shot("50 toggles")
     }
 
+    /// Titles, saved Looks and Styles, on the demo server: tiles read as
+    /// names, a Look changes scene and palette, a Style selects and clears.
+    func test10_LooksStylesTitles() {
+        app.launchArguments = ["-uitestReset"]
+        app.launch()
+        app.buttons["demo"].tap()
+        wait(app.descendants(matching: .any)["link"], value: "Live", timeout: 5, "demo connected")
+        page("Perform")
+        wait(app.buttons["look.club-red"], "Club red pad").tap()
+        shot("60 looks")
+
+        page("Scenes")
+        let tile = wait(app.descendants(matching: .any)["scene.laser_show"], value: "live", timeout: 3, "the Look's scene")
+        XCTAssertEqual(tile.label, "Laser Show")
+
+        page("Look")
+        wait(app.buttons["palette.lava"], value: "selected", timeout: 3, "the Look's palette")
+        let rock = wait(app.buttons["style.rock"], "Rock style")
+        rock.tap()
+        wait(rock, value: "selected", timeout: 3, "Rock selected")
+        shot("61 style")
+        let off = app.buttons["style.off"]
+        off.tap()
+        wait(off, value: "selected", timeout: 3, "Style off")
+        XCTAssertNotEqual(rock.value as? String, "selected")
+    }
+
     // MARK: App Store material
 
     /// Staged screens for the App Store listing, from the demo. iPhone in
@@ -378,8 +405,8 @@ final class RemoteFlowTests: XCTestCase {
 
         page("Dancer")
         usleep(beat)
-        for c in ["house shuffle", "vogue"] {
-            let b = app.buttons[c]
+        for c in ["house_shuffle", "vogue"] {
+            let b = app.buttons["clip.\(c)"]
             if b.waitForExistence(timeout: 2) { b.tap() }
             usleep(beat * 2)
         }

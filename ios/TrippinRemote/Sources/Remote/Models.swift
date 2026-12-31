@@ -7,30 +7,71 @@ struct RemoteAction: Identifiable, Hashable {
     var key: String { id.label }
 }
 
+/// A saved Look (scene, palette, effect and dancer), recalled by id.
+struct SavedLook: Identifiable, Hashable {
+    let id: String
+    let name: String
+}
+
+/// A Style: the vibe steering the auto-pilot's picks.
+struct ShowStyle: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let about: String
+}
+
 /// The `hello` reply: what this Trippin can do.
 struct ServerInfo {
     var version = ""
     var addr = ""
+    /// Ids: the keys for every command. `sceneTitles` are for showing.
     var scenes: [String] = []
+    var sceneTitles: [String] = []
     var heavy: [Bool] = []
     var clips: [String] = []
+    var clipTitles: [String] = []
     var palettes: [String] = []
     var actions: [RemoteAction] = []
+    /// nil from a server without saved Looks (then its slot pads show).
+    var looks: [SavedLook]?
+    /// Empty from a server without Styles.
+    var styles: [ShowStyle] = []
 
     init() {}
     init(_ j: JSON) {
         version = j["version"].string ?? ""
         addr = j["addr"].string ?? ""
         scenes = j["scenes"].array.compactMap(\.string)
+        sceneTitles = j["scene_titles"].array.map { $0.string ?? "" }
         heavy = j["heavy"].array.map { $0.bool ?? false }
         clips = j["clips"].array.compactMap(\.string)
+        clipTitles = j["clip_titles"].array.map { $0.string ?? "" }
         palettes = j["palettes"].array.compactMap(\.string)
         actions = j["actions"].array.map {
             RemoteAction(id: $0["id"], label: $0["label"].string ?? $0["id"].label)
         }
+        if !j["looks"].isNull {
+            looks = j["looks"].array.compactMap { l in
+                l["id"].string.map { SavedLook(id: $0, name: l["name"].string ?? $0) }
+            }
+        }
+        styles = j["styles"].array.compactMap { t in
+            t["id"].string.map { ShowStyle(id: $0, name: t["name"].string ?? $0, about: t["about"].string ?? "") }
+        }
     }
 
     func action(_ key: String) -> RemoteAction? { actions.first { $0.key == key } }
+
+    func sceneTitle(_ i: Int) -> String { Self.title(i, sceneTitles, scenes) }
+    func clipTitle(_ i: Int) -> String { Self.title(i, clipTitles, clips) }
+
+    /// The server's title, else (older servers) the id made readable.
+    private static func title(_ i: Int, _ titles: [String], _ ids: [String]) -> String {
+        if titles.count == ids.count, titles.indices.contains(i), !titles[i].isEmpty { return titles[i] }
+        return ids.indices.contains(i) ? readable(ids[i]) : ""
+    }
+
+    static func readable(_ id: String) -> String { id.replacingOccurrences(of: "_", with: " ") }
 }
 
 /// The loaded timeline song, if any (`state.song`).
@@ -50,7 +91,7 @@ struct SongState: Equatable {
 }
 
 /// One control of the scene on air (`state.scene_controls`): a camera
-/// scene's, the rotoscope look's or a Unity show's. Sent back as
+/// scene's, the rotoscope look's or a native show's. Sent back as
 /// `scene_ctl:<index>` with the value as 0..1 of the range.
 struct SceneControl: Equatable {
     var label: String
@@ -77,11 +118,14 @@ struct ShowState {
     var silent = false
     var scene = -1
     var sceneName = ""
+    /// Display names, from the server or made from the ids.
+    var sceneTitle = ""
     var nextScene: Int?
-    var nextSceneName: String?
+    var nextSceneTitle: String?
     var barInScene = 0
     var barsTotal = 0
     var clip: String?
+    var clipTitle: String?
     var blackout = false
     var strobe = false
     /// nil from a server that doesn't echo it.
@@ -94,6 +138,8 @@ struct ShowState {
     var mode = ""
     var dancer = false
     var palette = ""
+    /// The Style's id; nil = none (or an older server).
+    var style: String?
     var phraseBars = 16
     var fxAmt = 0.5
     var fxAuto = false
@@ -150,10 +196,12 @@ struct ShowState {
         scene = j["scene"].int ?? -1
         sceneName = j["scene_name"].string ?? ""
         nextScene = j["next_scene"].int
-        nextSceneName = j["next_scene_name"].string
+        sceneTitle = j["scene_title"].string ?? ServerInfo.readable(sceneName)
+        nextSceneTitle = j["next_scene_title"].string ?? j["next_scene_name"].string.map(ServerInfo.readable)
         barInScene = j["bar_in_scene"].int ?? 0
         barsTotal = j["bars_total"].int ?? 0
         clip = j["clip"].string
+        clipTitle = j["clip_title"].string ?? clip.map(ServerInfo.readable)
         blackout = j["blackout"].bool ?? false
         strobe = j["strobe"].bool ?? false
         cutOnDrops = j["cut_on_drops"].bool
@@ -165,6 +213,7 @@ struct ShowState {
         mode = j["mode"].label
         dancer = j["dancer"].bool ?? false
         palette = j["palette"].string ?? ""
+        style = j["style"].string
         phraseBars = j["phrase_bars"].int ?? 16
         fxAmt = j["fx_amt"].double ?? 0.5
         fxAuto = j["fx_auto"].bool ?? false

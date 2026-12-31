@@ -36,6 +36,7 @@ final class DemoServer {
     private var canon = "Auto"
     private var tlRecording = false
     private var style: Int?
+    private var showStyle: String?
     private var brandOn = true
     private var brandLogoOn = true
     private var brandNameOn = false
@@ -63,6 +64,21 @@ final class DemoServer {
     static let heavy: Set<String> = ["arch_run", "crystal_cave", "fractal_flight", "glass_monoliths",
                                      "neon_coaster", "warehouse_haze"]
     static let clips = ["hiphop_01", "house_shuffle", "popping", "vogue", "breakdance_toprock", "stock_amber"]
+    /// Display names as `config::titleize` makes them.
+    static func title(_ id: String) -> String {
+        id.split(separator: "_").map { $0 == "led" ? "LED" : $0.capitalized }.joined(separator: " ")
+    }
+    static let looks: [(id: String, name: String, scene: String, palette: String, fx: String)] = [
+        ("warm-up", "Warm up", "aurora", "ocean", "Off"),
+        ("club-red", "Club red", "laser_show", "lava", "Off"),
+        ("peak-time", "Peak time", "rave_hall", "cyber", "Kaleido6"),
+    ]
+    static let styles: [(id: String, name: String, about: String)] = [
+        ("dance", "Dance / EDM", "Fast, bright and electric: lasers, tunnels and light walls. Cuts on every phrase and drop."),
+        ("house_techno", "House & Techno", "Dark, hypnotic and architectural: tunnels, grids, city and geometry, with colour kept cool."),
+        ("rock", "Rock", "Fire, storms and stage lights: warm, organic and loud. No synth-grid looks."),
+        ("chill", "Chill / Lounge", "Slow and soft: aurora, water, galaxies and flowing forms. Long scenes, no flashes."),
+    ]
     static let palettes = ["rainbow", "party", "ocean", "forest", "sunset", "lava", "fire", "ice",
                            "cyber", "magenta", "pastel", "gold"]
     /// Made-up artists and titles: the demo appears in store screenshots,
@@ -96,8 +112,12 @@ final class DemoServer {
         emit([
             "type": "hello", "ok": true, "version": "demo", "addr": "demo",
             "scenes": Self.scenes,
+            "scene_titles": Self.scenes.map { Self.title($0) },
             "heavy": Self.scenes.map { Self.heavy.contains($0) },
             "clips": Self.clips,
+            "clip_titles": Self.clips.map { Self.title($0) },
+            "looks": Self.looks.map { ["id": $0.id, "name": $0.name] },
+            "styles": Self.styles.map { ["id": $0.id, "name": $0.name, "about": $0.about] },
             "palettes": Self.palettes,
             "actions": Self.actions.map { ["id": $0.0, "label": $0.1] },
         ])
@@ -137,16 +157,22 @@ final class DemoServer {
         }
         songAt = Date()
         let track = Self.tracks[Int(Date().timeIntervalSince(started) / 90) % Self.tracks.count]
+        let nextTitle: Any = next.map { Self.title(Self.scenes[$0]) as Any } ?? NSNull()
+        let clipTitle: Any = dancer ? Self.title(Self.clips[clip]) as Any : NSNull()
+        let styleId: Any = showStyle.map { $0 as Any } ?? NSNull()
         emit([
             "type": "state",
             "bpm": bpm, "conf": 0.92, "beat_in_bar": Int(beats) % 4, "fps": 60, "silent": false,
             "scene": scene, "scene_name": Self.scenes[scene],
+            "scene_title": Self.title(Self.scenes[scene]),
             "next_scene": next.map { $0 as Any } ?? NSNull(),
             "next_scene_name": next.map { Self.scenes[$0] as Any } ?? NSNull(),
+            "next_scene_title": nextTitle,
             "bar_in_scene": min(barsIn, phraseBars - 1), "bars_total": mode == "Auto" ? phraseBars : 0,
             "song": ["playing": songPlaying, "pos": songPos, "len": 372.0, "name": "Friday warm-up"],
             "strobe": strobe, "cut_on_drops": cutOnDrops,
-            "clip": dancer ? Self.clips[clip] : NSNull(), "blackout": blackout, "fullscreen": fullscreen,
+            "clip": dancer ? Self.clips[clip] : NSNull(),
+            "clip_title": clipTitle, "style": styleId, "blackout": blackout, "fullscreen": fullscreen,
             "fx": fx, "groove": 0.8, "calm": 0.0,
             "np": ["artist": track.0, "title": track.1], "rec_on": recOn,
             "mode": mode, "dancer": dancer, "dancer_style": style.map { $0 as Any } ?? NSNull(), "palette": palette,
@@ -171,6 +197,15 @@ final class DemoServer {
         case "queue_next": if let i = index(m["scene"]) { next = i }
         case "show_clip":
             if let c = m["clip"] as? String, let i = Self.clips.firstIndex(of: c) { clip = i; dancer = true }
+        case "look":
+            if let l = Self.looks.first(where: { $0.id == m["look"] as? String }), let i = index(l.scene) {
+                cut(to: i)
+                palette = l.palette
+                fx = l.fx
+            }
+        case "style":
+            let id = m["style"] as? String
+            if id == "off" { showStyle = nil } else if Self.styles.contains(where: { $0.id == id }) { showStyle = id }
         case "set": set(m["key"] as? String ?? "", m["value"])
         case "transport":
             switch m["op"] as? String {

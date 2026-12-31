@@ -89,11 +89,12 @@ struct DancerView: View {
                     Text("No dancer clips on this Trippin.").foregroundStyle(Theme.muted)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                    ForEach(conn.info.clips, id: \.self) { c in
-                        Pad(title: c.replacingOccurrences(of: "_", with: " "),
+                    ForEach(Array(conn.info.clips.enumerated()), id: \.element) { i, c in
+                        Pad(title: conn.info.clipTitle(i),
                             on: s.clip == c, tint: Theme.dancer, height: 60) {
                             conn.showClip(c)
                         }
+                        .accessibilityIdentifier("clip.\(c)")
                     }
                 }
             }
@@ -114,8 +115,11 @@ struct LookView: View {
         let s = conn.state
         ScrollView {
             VStack(spacing: 14) {
-                SectionHeader(title: "Palette")
-                    .accessibilityIdentifier("page.look")
+                Group {
+                    if !conn.info.styles.isEmpty { StyleSection(selected: s.style) }
+                    SectionHeader(title: "Palette")
+                        .accessibilityIdentifier("page.look")
+                }
                 FlowLayout(spacing: 8) {
                     ForEach(conn.info.palettes, id: \.self) { p in
                         Chip(title: p, selected: s.palette == p) { conn.set("palette", p) }
@@ -178,6 +182,34 @@ struct LookView: View {
             .padding(16)
         }
         .onAppear { if ticker.isEmpty { ticker = conn.state.tickerText } }
+    }
+}
+
+// MARK: - Style
+
+/// The Style steering the auto-pilot: which scenes, palettes and pacing it
+/// picks from. Off = everything.
+struct StyleSection: View {
+    @EnvironmentObject var conn: Connection
+    let selected: String?
+
+    var body: some View {
+        SectionHeader(title: "Style")
+        FlowLayout(spacing: 8) {
+            chip("Off", id: nil)
+            ForEach(conn.info.styles) { t in chip(t.name, id: t.id) }
+        }
+        if let t = conn.info.styles.first(where: { $0.id == selected }), !t.about.isEmpty {
+            Text(t.about)
+                .font(.footnote).foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func chip(_ title: String, id: String?) -> some View {
+        Chip(title: title, selected: selected == id) { conn.setStyle(id) }
+            .accessibilityIdentifier("style.\(id ?? "off")")
+            .accessibilityValue(selected == id ? "selected" : "")
     }
 }
 

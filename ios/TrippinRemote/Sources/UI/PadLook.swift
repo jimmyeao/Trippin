@@ -23,19 +23,21 @@ struct PadLook {
         "Fullscreen": "Fullscreen", "TimelinePlay": "Timeline play", "TimelineRecord": "Arm record",
         "LatencyDown": "Latency −", "LatencyUp": "Latency +",
         "CycleEcho": "Echo", "HoldEcho": "Hold echo", "HoldBurst": "Hold burst", "ToggleCamera": "Camera",
+        "NextTheme": "Next style",
     ]
 
     /// `dancer::STYLES` by index.
     static let styles = ["shadow", "neon", "strobe", "comic", "wire"]
 
-    static func of(_ a: RemoteAction, _ s: ShowState) -> PadLook {
+    static func of(_ a: RemoteAction, _ s: ShowState, _ info: ServerInfo) -> PadLook {
         var l = PadLook(title: short[a.key] ?? a.label)
         let mode = s.mode.lowercased()
         switch a.key {
         // Momentary pads: no lit state; a status line where it helps.
-        case "NextScene": l.subtitle = s.nextSceneName
-        case "NextClip": l.subtitle = s.clip?.replacingOccurrences(of: "_", with: " ")
+        case "NextScene": l.subtitle = s.nextSceneTitle
+        case "NextClip": l.subtitle = s.clipTitle
         case "NextStyle": l.subtitle = s.dancerStyle.map { styles.indices.contains($0) ? styles[$0] : "style \($0)" } ?? "auto"
+        case "NextTheme": l.subtitle = s.style.map { id in info.styles.first { $0.id == id }?.name ?? id } ?? "off"
         case "LatencyDown", "LatencyUp": l.subtitle = a.key == "LatencyDown" ? "\(Int(s.latencyMs)) ms" : nil
 
         // Radio group.
@@ -90,7 +92,7 @@ struct ActionPad: View {
 
     var body: some View {
         if let a = conn.info.action(key) {
-            let l = PadLook.of(a, conn.state)
+            let l = PadLook.of(a, conn.state, conn.info)
             Pad(title: l.title, subtitle: l.subtitle, on: l.on, tint: l.tint, height: height) {
                 if key == "Blackout" { Haptics.strong() }
                 conn.act(a)

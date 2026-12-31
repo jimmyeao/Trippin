@@ -9,7 +9,10 @@ struct ScenesView: View {
     var body: some View {
         let names = conn.info.scenes
         let available = names.indices.filter { conn.state.cameraSet != false || !names[$0].hasPrefix("camera_") }
-        let shown = available.filter { filter.isEmpty || names[$0].localizedCaseInsensitiveContains(filter) }
+        let shown = available.filter {
+            filter.isEmpty || conn.info.sceneTitle($0).localizedCaseInsensitiveContains(filter)
+                || names[$0].localizedCaseInsensitiveContains(filter)
+        }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
@@ -34,7 +37,7 @@ struct ScenesView: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 10)], spacing: 10) {
                         ForEach(shown, id: \.self) { i in
-                            SceneTile(index: i, name: names[i],
+                            SceneTile(index: i, name: names[i], title: conn.info.sceneTitle(i),
                                       heavy: conn.info.heavy.indices.contains(i) && conn.info.heavy[i],
                                       current: conn.state.scene == i,
                                       queued: conn.state.nextScene == i)
@@ -57,7 +60,9 @@ struct SceneTile: View {
     @EnvironmentObject var conn: Connection
     @EnvironmentObject var thumbs: ThumbCache
     let index: Int
+    /// The id, for commands and thumbnails.
     let name: String
+    let title: String
     let heavy: Bool
     let current: Bool
     let queued: Bool
@@ -78,7 +83,7 @@ struct SceneTile: View {
                 if current { badge("LIVE", Theme.accent) } else if queued { badge("NEXT", Theme.next) }
             }
             HStack(spacing: 4) {
-                Text(name)
+                Text(title)
                     .font(.system(size: 13, weight: current ? .bold : .medium))
                     .foregroundStyle(current ? Theme.accent : Theme.text)
                     .lineLimit(1)
@@ -117,7 +122,7 @@ struct SceneTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("scene.\(name)")
-        .accessibilityLabel(name)
+        .accessibilityLabel(title)
         .accessibilityValue([current ? "live" : nil, queued ? "next" : nil, thumbs.image(name) != nil ? "thumb" : nil]
             .compactMap { $0 }.joined(separator: ","))
         .accessibilityAction(named: "Queue next") { conn.queueNext(name) }
