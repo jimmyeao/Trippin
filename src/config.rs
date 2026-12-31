@@ -485,20 +485,33 @@ impl Fx {
     /// look, not a cut's surprise). All stay selectable by hand.
     pub const AUTO_SKIP: [Fx; 3] = [Fx::MirrorY, Fx::Pixels, Fx::Tiles];
 
-    /// A random pick for auto mode from every effect not in `skip`; never
-    /// repeats the current effect unless it's the only one left. Off when
-    /// everything is skipped.
-    pub fn random(r: f32, cur: Fx, skip: &[Fx]) -> Fx {
-        let pool: Vec<Fx> = Fx::ALL.iter().copied().filter(|f| !skip.contains(f)).collect();
-        if pool.is_empty() {
-            return Fx::Off;
+    fn family(self) -> u8 {
+        match self {
+            Fx::MirrorX | Fx::MirrorY | Fx::Quad | Fx::Kaleido6 | Fx::Kaleido8 => 1,
+            Fx::GlassRibs | Fx::GlassFan | Fx::FlyEye => 2,
+            Fx::Pixels | Fx::Tiles => 3,
+            Fx::Melt | Fx::Twist => 4,
+            Fx::Anamorphic => 5,
+            Fx::Off => 0,
         }
-        let i = (r * pool.len() as f32) as usize % pool.len();
-        if pool[i] == cur && pool.len() > 1 {
-            pool[(i + 1) % pool.len()]
-        } else {
-            pool[i]
+    }
+
+    pub fn effective(self, clean: bool) -> Fx {
+        if clean && self.distorts() { Fx::Off } else { self }
+    }
+
+    /// Relax family, then repetition, never compatibility or the skip list.
+    pub fn random(r: f32, cur: Fx, skip: &[Fx], clean: bool) -> Fx {
+        let mut pool: Vec<_> = Fx::ALL.into_iter()
+            .filter(|f| !skip.contains(f) && f.effective(clean) == *f).collect();
+        if pool.len() > 1 {
+            pool.retain(|&f| f != cur);
         }
+        if pool.iter().any(|f| f.family() != cur.family()) {
+            pool.retain(|f| f.family() != cur.family());
+        }
+        pool.get((r * pool.len() as f32) as usize).copied()
+            .or_else(|| pool.last().copied()).unwrap_or(Fx::Off)
     }
 }
 
@@ -1469,13 +1482,19 @@ mod tests {
         let skip = [Fx::MirrorY, Fx::Pixels, Fx::Tiles, Fx::Melt];
         for k in 0..200 {
             let r = k as f32 / 200.0;
-            let f = Fx::random(r, Fx::Twist, &skip);
+            let f = Fx::random(r, Fx::Twist, &skip, false);
             assert!(!skip.contains(&f), "{f:?}");
             assert_ne!(f, Fx::Twist);
         }
         let only: Vec<Fx> = Fx::ALL.iter().copied().filter(|f| *f != Fx::Melt).collect();
-        assert_eq!(Fx::random(0.3, Fx::Melt, &only), Fx::Melt);
-        assert_eq!(Fx::random(0.3, Fx::Melt, &Fx::ALL), Fx::Off);
+        assert_eq!(Fx::random(0.3, Fx::Melt, &only, false), Fx::Melt);
+        assert_eq!(Fx::random(0.3, Fx::Melt, &Fx::ALL, false), Fx::Off);
+        for i in 0..100 {
+            let r = i as f32 / 100.0;
+            assert_eq!(Fx::random(r, Fx::Off, &[], true), Fx::Anamorphic);
+            assert_eq!(Fx::random(r, Fx::Anamorphic, &[], true), Fx::Off);
+            assert_ne!(Fx::random(r, Fx::Kaleido6, &[], false).family(), Fx::Quad.family());
+        }
     }
 
     #[test]

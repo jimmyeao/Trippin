@@ -71,6 +71,7 @@ mod palettes;
 mod panel;
 mod perf;
 mod render;
+mod rotation;
 mod sim;
 mod native3d;
 mod snap;
@@ -279,8 +280,6 @@ fn director_scenes(r: &Renderer, s: &Settings, allowed: &[usize], calm: bool, di
 fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
     let names = r.scene_names();
     let heavy = r.scene_heavy();
-    // Filter before the empty-playlist fallback too. Otherwise switching off
-    // all visible tiles could bring a camera scene back into rotation.
     let mut all = r.usable_scenes();
     let live = !s.camera.trim().is_empty() && camera::LIVE.load(Ordering::Relaxed);
     all.retain(|&i| camera::scene_visible(&names[i], live));
@@ -309,7 +308,7 @@ fn allowed_scenes(r: &Renderer, s: &Settings) -> Vec<usize> {
             (Seasonal::Auto, Some(in_now)) => in_now,
         })
         .collect();
-    if on.is_empty() { all } else { on }
+    on
 }
 
 /// Stop the show player and put the live audio engine back.
@@ -629,91 +628,6 @@ fn apply_playhead(
     }
 }
 
-/// Refit the director's queued next scene to the music's mood. Cuts can
-/// land anywhere now, so the pick made at scene start may be stale by the
-/// time an event fires: in a breakdown the queue should hold a calm scene,
-/// in a hot section a hot one. Random order only — an ordered playlist is
-/// a curated sequence, and a queued "play next" is the operator's call.
-fn repick_for_mood(dir: &mut Director, r: &Renderer, usable: &[usize], f: &audio::Features, s: &Settings) {
-    if s.mode != Mode::Auto || usable.len() < 2 || dir.next_queued {
-        return;
-    }
-    // Mid-moods get no opinion — any pick is honest.
-    let target = if f.calm > 0.55 {
-        0.25
-    } else if f.calm < 0.3 && f.energy > 0.6 {
-        0.75
-    } else {
-        return;
-    };
-    // Unrated scenes fit any mood. The default 0.5 misses both targets.
-    let dist = |n: usize| {
-        let m = ai::scene_meta(r.scene_name(n));
-        if m.rated { (m.energy - target).abs() } else { 0.0 }
-    };
-    let close = |n: usize| dist(n) <= 0.22;
-    // In a breakdown a Style prefers its own calm scenes.
-    let pool = if target < 0.5 {
-        styles::calm_candidates(usable, &|i| r.scene_name(i).to_string(), s, styles::catalog())
-    } else {
-        usable.to_vec()
-    };
-    // Keep the queued pick only if it already fits: near the target energy
-    // AND in the pool (a low-energy main-pool scene isn't a Style's calm pick).
-    if dir.next.is_some_and(|n| close(n) && pool.contains(&n)) {
-        return;
-    }
-    // In order (Random off): the next scene down the list that fits, so
-    // the order stays but a breakdown still gets a calm scene (it used to
-    // ignore the mood entirely; owner: "just cycles through in order").
-    if !s.random_order {
-        let at = usable.iter().position(|&n| n == dir.scene).map_or(0, |i| i + 1);
-        if let Some(n) = (0..usable.len())
-            .map(|k| usable[(at + k) % usable.len()])
-            .find(|&n| n != dir.scene && pool.contains(&n) && close(n))
-        {
-            dir.next = Some(n);
-        }
-        return;
-    }
-    // Pick among every scene that fits the mood and hasn't played lately;
-    // only when none fits, the nearest cluster. Taking just the nearest
-    // cluster from a small Style pool repeated the same few scenes.
-    let fresh: Vec<usize> = pool
-        .iter()
-        .copied()
-        .filter(|&n| n != dir.scene && !dir.recent(n, pool.len()))
-        .collect();
-    let others: Vec<usize> = pool.iter().copied().filter(|&n| n != dir.scene).collect();
-    let cands = if fresh.is_empty() { others } else { fresh };
-    let rated = |n: usize| ai::scene_meta(r.scene_name(n)).rated;
-    let mut top: Vec<usize> = cands.iter().copied().filter(|&n| rated(n) && close(n)).collect();
-    let unrated: Vec<usize> = cands.iter().copied().filter(|&n| !rated(n)).collect();
-    // Admit unrated scenes at the same rate as rated ones so they
-    // don't dominate when few scenes fit the current mood.
-    let n_rated = cands.len() - unrated.len();
-    let fit = if n_rated == 0 { 1.0 } else { top.len() as f32 / n_rated as f32 };
-    // No rated scene fits: the nearest rated cluster, unrated at par.
-    let w_unrated = if top.is_empty() { 1.0 } else { fit };
-    if top.is_empty() && n_rated > 0 {
-        let rd = |n: usize| if rated(n) { dist(n) } else { f32::INFINITY };
-        let best = cands.iter().map(|&n| rd(n)).fold(f32::INFINITY, f32::min);
-        top = cands.iter().copied().filter(|&n| rd(n) <= best + 0.1).collect();
-    }
-    // Weighted pick: each rated fit counts 1, each unrated scene `w_unrated`.
-    let total = top.len() as f32 + unrated.len() as f32 * w_unrated;
-    if total > 0.0 {
-        let mut x = dir.rand() * total;
-        let pick = if x < top.len() as f32 {
-            top[(x as usize).min(top.len() - 1)]
-        } else {
-            x -= top.len() as f32;
-            unrated[((x / w_unrated) as usize).min(unrated.len() - 1)]
-        };
-        dir.next = Some(pick);
-    }
-}
-
 /// The whole show, free-running on its own thread at vsync pace.
 fn render_loop(
     mut r: Renderer,
@@ -805,6 +719,7 @@ fn render_loop(
     let mut style_pals: Option<(String, [Vec<&'static str>; 4])> = None;
     // The track is in a breakdown, as far as a Style's calm pool is concerned
     // (same 0.7 in / 0.3 out hysteresis as the director's own breakdown mode).
+    let mut rotation = rotation::Rotation::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
     // `audio_retry` of sustained silence, backing off when the source is
@@ -1721,7 +1636,19 @@ fn render_loop(
                 glide = None;
             }
         }
+        let in_show = player.is_some() || was_locked;
+        let live = !in_show && check.is_none();
+        if live && s.mode == Mode::Auto && usable.is_empty() && r.scene_name(dir.scene) != "void" {
+            if let Some(i) = r.usable_scenes().into_iter().find(|&i| r.scene_name(i) == "void") {
+                dir.cut_to(i);
+                dir.flash = 0.0;
+            }
+        }
+        rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, live);
         let ev = dir.update(&f, pos, dt, &usable, &s);
+        if live && s.mode == Mode::Auto && dir.next.is_none() && usable.len() > 1 {
+            rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, true);
+        }
         // A drop schedules a clip once its payoff has played. Not while a
         // timeline show plays (a paused or scrubbed song fakes drops), nor
         // too soon after the last one, nor past the per-run cap.
@@ -1798,10 +1725,6 @@ fn render_loop(
             r.set_palette(&pal_key);
         }
         let pal = pal_key.as_str();
-        // Free cuts land on musical events — the queued pick should fit
-        // the mood too: calm sections want calm scenes, hot ones want hot.
-        repick_for_mood(&mut dir, &r, &usable, &f, &s);
-
         // Dancer follows the settings; auto-pilot changes it on cuts and phrases.
         // Not over scenes with their own figures (robots, a crowd): the
         // dancer fades out on the cut and back in on the next scene.
@@ -1832,7 +1755,8 @@ fn render_loop(
         // Disintegrate on a drop: the payoff of the breakdown. Not in Manual
         // (nothing moves by itself there) nor during a timeline show (a
         // scrubbed or paused song fakes drops).
-        if ev.drop && s.dancer_burst_drops && s.mode != Mode::Manual && player.is_none() {
+        let burst = ev.drop && s.dancer_burst_drops && s.mode != Mode::Manual && live && dancer.enabled;
+        if burst {
             dancer.disintegrate();
         }
         let mut dancer_u = dancer.uniforms(
@@ -1846,17 +1770,19 @@ fn render_loop(
             &s.disabled_clips,
             s.mode != Mode::Manual,
         );
+        let clean = ai::scene_meta(r.scene_name(dir.scene)).clean;
         if ev.cut && s.fx_auto {
             let seed = dir.rand();
-            fx_current = Fx::random(seed, fx_current, &s.fx_auto_skip);
+            fx_current = Fx::random(seed, fx_current, &s.fx_auto_skip, clean);
         }
+        let effective_fx = (if s.fx_auto { fx_current } else { s.fx }).effective(clean);
+        let busy = burst || effective_fx.distorts() || s.echo == Tristate::On;
         // Accent layer: decided on each cut; fades out in breakdowns, and
         // is off in Manual and with the setting off. Timeline shows have
         // their own switch (`accent_shows`) and roll on each scene change.
         // A show owns the rig while its file plays *or* follow-live holds a
         // lock on it (no player then): its transitions, accents and echo
         // must apply live as they do in the editor.
-        let in_show = player.is_some() || was_locked;
         // A show's transition style moves its scene changes.
         if dir.scene != trans_scene {
             if (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
@@ -1873,6 +1799,10 @@ fn render_loop(
                         }
                     }
                 }
+            } else if live && ev.cut && s.mode == Mode::Auto && s.random_order
+                && f.calm > 0.7 && !ev.drop && dir.rand() < 0.4 {
+                r.start_transition(1, 120.0 / f.bpm.max(60.0));
+                dir.flash = 0.0;
             }
             trans_scene = dir.scene;
         }
@@ -1891,7 +1821,7 @@ fn render_loop(
             } else {
                 accent_layer.clear();
             }
-        } else if !accents_on || f.calm > 0.7 {
+        } else if !accents_on || f.calm > 0.7 || (live && busy) {
             accent_layer.clear();
         } else if ev.cut || show_cut {
             let base = r.scene_name(dir.scene);
@@ -1902,15 +1832,16 @@ fn render_loop(
             accent_layer.on_cut(r.accent_count(), base_ok, f.calm < 0.3, roll, pick);
         }
         let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
-        r.set_accent(accent_layer.tick(dt, acc_amt.clamp(0.0, 1.0)));
+        let accent = accent_layer.tick(dt, acc_amt.clamp(0.0, 1.0));
+        r.set_accent(accent);
         // Echo trails: Auto rolls on each cut and holds through breakdowns.
         if ev.cut {
-            echo_fx.on_cut(dir.rand());
+            echo_fx.on_cut(if busy || accent.is_some() { 1.0 } else { dir.rand() });
         }
         let echo_ok = !r.scene_feedback(dir.scene)
             && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
         // A timeline show's look is the show's: Auto stays out of it.
-        let mut echo_mode = if player.is_some() && s.echo == Tristate::Auto { Tristate::Off } else { s.echo };
+        let mut echo_mode = if in_show && s.echo == Tristate::Auto { Tristate::Off } else { s.echo };
         // Echo (hold): on while the key/pad is down; a hold whose release
         // never comes (remote, OSC) lets go after 16 beats.
         if HOLD_ECHO.load(Ordering::Relaxed) {
@@ -1928,6 +1859,9 @@ fn render_loop(
             echo_amt = a * (0.35 + 0.65 * p);
         }
         let echo_now = echo_fx.tick(dt, echo_mode, echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
+        if live && (busy || accent.is_some() || echo_now > 0.01) && trans_test.is_none() {
+            dir.flash = 0.0;
+        }
         r.set_echo(echo_now);
         // The lens and film finish (glare, flare, rays, dispersion, film,
         // leaks, glitch): off in transparent mode by the shaders themselves.
@@ -2155,12 +2089,7 @@ fn render_loop(
             },
             flow: flow as f32,
             master: master * strobe_gate,
-            fx: {
-                // No distortion over footage, lasers or stage rigs, whoever
-                // asked for it: their clean lines are the look.
-                let fx = if s.fx_auto { fx_current } else { s.fx };
-                if fx.distorts() && crate::ai::scene_meta(r.scene_name(dir.scene)).clean { Fx::Off } else { fx }.index()
-            },
+            fx: effective_fx.index(),
             fx_amt: s.fx_amt,
             spectrum,
             waveform,
@@ -2448,6 +2377,7 @@ fn render_loop(
                 // The director picks the next scene when the current one
                 // starts — the pick is known in every mode that can cut.
                 next_scene: dir.next,
+                next_reason: rotation.reason,
                 bar_in_scene: if s.mode == Mode::Auto {
                     dir.bars_progress(s.phrase_bars).0
                 } else {
@@ -2465,7 +2395,7 @@ fn render_loop(
                 palette_now: if is_art { palettes::ART.to_string() } else { pal.to_string() },
                 // Published by the event thread — it owns the window state.
                 fullscreen: FULLSCREEN.load(Ordering::Relaxed),
-                fx: if s.fx_auto { fx_current } else { s.fx },
+                fx: effective_fx,
                 echo_now,
                 output: r.output_status(),
                 groove: f.groove,
@@ -3450,7 +3380,10 @@ impl App {
             .map(|(m, _)| m.clone());
         status.looks = lock(&shared.looks)
             .iter()
-            .map(|l| panel::LookRow { id: l.id.clone(), name: l.name.clone(), slot: l.slot })
+            .map(|l| panel::LookRow {
+                id: l.id.clone(), name: l.name.clone(), slot: l.slot,
+                controls_here: l.controls.is_some() && l.scene.as_ref() == shared.scene_names.get(status.scene),
+            })
             .collect();
         let midi_status = lock(&shared.midi_status).clone();
         let remote_status = lock(&shared.remote_status).clone();
@@ -3516,6 +3449,15 @@ impl App {
             UiCommand::PreviewCue(kind) => self.send(Msg::FireCue(kind)),
             UiCommand::Song(ctl) => self.send(Msg::Transport(ctl)),
             UiCommand::Thumb(name) => self.send(Msg::Thumb(name)),
+            UiCommand::LookControls(id) => {
+                let scene = lock(&shared.status).scene;
+                let look = lock(&shared.looks).iter().find(|l| l.id == id).cloned();
+                if let (Some(l), Some(name)) = (look, shared.scene_names.get(scene)) {
+                    if looks::controls(&l, &mut lock(&shared.settings), name) {
+                        self.mark_dirty();
+                    }
+                }
+            }
             UiCommand::ApplyLook(id) => {
                 let look = lock(&shared.looks).iter().find(|l| l.id == id).cloned();
                 if let Some(l) = look {

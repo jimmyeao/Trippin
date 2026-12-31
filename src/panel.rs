@@ -175,6 +175,7 @@ pub enum UiCommand {
     Thumb(String),
     /// Recall a saved Look by id.
     ApplyLook(String),
+    LookControls(String),
     /// Accents in timeline shows on/off (the editor's toggle).
     AccentShows(bool),
     AiChoices(crate::ai::choices::Choices),
@@ -191,6 +192,7 @@ pub enum UiCommand {
 /// One saved Look as the panel lists it.
 #[derive(Clone, Debug, Default)]
 pub struct LookRow {
+    pub controls_here: bool,
     pub id: String,
     pub name: String,
     pub slot: Option<u8>,
@@ -208,6 +210,7 @@ pub struct Status {
     pub scene: usize,
     /// Predicted next scene in ordered mode (None = random or unknown).
     pub next_scene: Option<usize>,
+    pub next_reason: &'static str,
     /// "bar N of M" toward the next auto cut (0/0 outside Auto).
     pub bar_in_scene: u32,
     pub bars_total: u32,
@@ -866,6 +869,10 @@ fn looks_strip(ui: &mut egui::Ui, s: &mut Settings, st: &Status, look_name: &mut
                             cmd.push(UiCommand::ApplyLook(l.id.clone()));
                         }
                         r.context_menu(|ui| {
+                            if l.controls_here && ui.button("Recall scene controls only").clicked() {
+                                cmd.push(UiCommand::LookControls(l.id.clone()));
+                                ui.close();
+                            }
                             for n in 1..=crate::looks::SLOTS {
                                 let taken = st.looks.iter().find(|o| o.slot == Some(n) && o.id != l.id);
                                 let label = match taken {
@@ -1765,7 +1772,10 @@ fn inspector_body(
                 .map(String::as_str)
                 .or_else(|| scenes.get(nx).map(String::as_str))
                 .unwrap_or("?");
-            let raw = format!("next → {nx_title}");
+            let mut raw = format!("next → {nx_title}");
+            if !st.next_reason.is_empty() {
+                raw.push_str(&format!(" · {}", st.next_reason));
+            }
             let font = egui::FontId::monospace(11.0);
             let shown = ellipsize(ui.painter(), &raw, &font, ui.available_width() - 60.0);
             ui.label(egui::RichText::new(shown).size(11.0).color(ACCENT).monospace())
@@ -1898,9 +1908,9 @@ fn inspector_body(
             ui,
             "Effect",
             if s.fx_auto {
-                format!("{} (auto)", s.fx.label())
+                format!("{} (auto)", st.fx.label())
             } else {
-                s.fx.label().to_string()
+                st.fx.label().to_string()
             },
             || {
                 *tab = Tab::Fx;

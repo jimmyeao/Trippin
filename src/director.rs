@@ -34,6 +34,7 @@ pub struct Director {
     /// director last saw it — scales cut flashes and the camera clock.
     pub calm: f32,
     /// Hysteretic beats/breakdown flag for mode-change events.
+    pub long_shot: bool,
     in_breakdown: bool,
     bars_in_scene: u32,
     last_bar: i64,
@@ -166,6 +167,7 @@ impl Director {
             flash: 0.0,
             intensity: 0.0,
             calm: 1.0,
+            long_shot: false,
             in_breakdown: true,
             bars_in_scene: 0,
             last_bar: i64::MIN,
@@ -240,6 +242,8 @@ impl Director {
     fn min_bars(&self, l: i64) -> i64 {
         if self.calm > 0.5 {
             l + l / 2
+        } else if self.long_shot && !self.next_queued {
+            8
         } else {
             (l / 2).max(2)
         }
@@ -362,6 +366,10 @@ impl Director {
         self.cut_to(usable[(i + n - 1) % n]);
     }
 
+    pub fn landing(&self, f: &Features) -> bool {
+        self.in_breakdown && f.calm < 0.3 && !f.silent && self.bars_in_scene >= 1
+    }
+
     /// Call once per frame. `pos` is the beat position including latency offset.
     pub fn update(
         &mut self,
@@ -379,6 +387,8 @@ impl Director {
         };
         self.flash = (self.flash - dt * 2.5).max(0.0);
         self.calm = f.calm;
+        // A singleton playlist holds its seed and never generates fake cuts.
+        let usable = if usable == [self.scene] && !self.next_queued { &[][..] } else { usable };
         // A phrase tap: the beat nearest the tap starts a phrase (the
         // analyser moves the bar's one there too).
         if self.mark_pending {
@@ -418,7 +428,7 @@ impl Director {
         // Beats <-> breakdown transitions (hysteresis on the smoothed calm).
         let enter = !self.in_breakdown && f.calm > 0.7;
         let leave = self.in_breakdown && f.calm < 0.3;
-        let the_drop = leave && !f.silent && self.bars_in_scene >= 1;
+        let the_drop = self.landing(f);
         if enter || leave {
             self.in_breakdown = enter;
             ev.mode_change = true;
@@ -574,7 +584,7 @@ impl Director {
         let boundary = self.phrase_bar0(f.downbeat).is_some_and(|b0| (bar - b0).rem_euclid(l) == 0);
         let phrase_end = boundary
             && (s.mode != Mode::Auto || self.bars_in_scene as i64 >= self.min_bars(l));
-        if drop || phrase_end {
+        if (drop || phrase_end) && (s.mode != Mode::Auto || !usable.is_empty()) {
             if s.mode == Mode::Auto {
                 self.next_scene(usable, s.random_order);
                 ev.cut = true;

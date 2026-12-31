@@ -4,6 +4,7 @@
     "name": "Dance / EDM",
     "about": "Fast, bright and electric: lasers, tunnels and light walls. Cuts on every phrase and drop.",
     "scenes": {
+      "ids": ["chladni_3d", "spectrum_3d"],
       "include": [
         "driving",
         "stage",
@@ -59,6 +60,7 @@
     "name": "House & Techno",
     "about": "Dark, hypnotic and architectural: tunnels, grids, city and geometry, with colour kept cool.",
     "scenes": {
+      "ids": ["through_bore"],
       "include": [
         "dark",
         "urban",

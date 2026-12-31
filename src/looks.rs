@@ -50,6 +50,9 @@ pub struct SavedLook {
     /// Which pad/key (`Action::Look1..`) recalls it, 1-based.
     pub slot: Option<u8>,
     pub scene: Option<String>,
+    /// Absent in older Looks. An empty map recalls native defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controls: Option<std::collections::BTreeMap<String, f32>>,
     pub palette: Option<String>,
     pub fx: Option<LookFx>,
     pub dancer: Option<LookDancer>,
@@ -113,6 +116,8 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
         name: name.trim().to_string(),
         slot: None,
         scene: scene.map(str::to_string),
+        controls: scene.filter(|id| crate::showparams::has_controls(id))
+            .map(|id| s.show_params.get(id).cloned().unwrap_or_default()),
         palette: Some(palette),
         fx: Some(LookFx { mode: s.fx, amt: s.fx_amt, auto: s.fx_auto }),
         // What's on screen: the scene's own finish if it has one.
@@ -126,6 +131,23 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
         }),
         requires: Vec::new(),
     }
+}
+
+/// Recall only the native controls, without changing the source or any layers.
+pub fn controls(look: &SavedLook, s: &mut Settings, scene: &str) -> bool {
+    let Some(values) = &look.controls else { return false };
+    if look.scene.as_deref() != Some(scene) { return false; }
+    let defs = crate::showparams::defs(scene);
+    if defs.is_empty() { return false; }
+    let params = s.show_params.entry(scene.to_string()).or_default();
+    let before = params.clone();
+    for def in defs {
+        match values.get(&def.id) {
+            Some(v) if v.is_finite() => { params.insert(def.id, v.clamp(def.min, def.max)); }
+            _ => { params.remove(&def.id); }
+        }
+    }
+    before != *params
 }
 
 /// Write the settings half of `look` into `s`, and report the scene/routine
@@ -176,7 +198,7 @@ pub fn apply(look: &SavedLook, s: &mut Settings, scenes: &[String], clips: &[Str
         Some(sc) => out.skipped_scene = Some(sc.clone()),
         None => {}
     }
-    out.changed = before != (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size, s.finish);
+    out.changed = out.scene.as_deref().is_some_and(|id| controls(look, s, id)) || before != (s.palette.clone(), s.fx, s.fx_amt, s.fx_auto, s.dancer_enabled, s.dancer_style, s.dancer_size, s.finish);
     out
 }
 
@@ -712,4 +734,23 @@ mod tests {
         assert!(all[0].scene.is_none() && all[0].fx.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn native_variations_are_selective_and_backwards_compatible() {
+    let scene = "test_look_controls";
+    crate::showparams::register_native(scene, vec![]);
+    let mut s = Settings::default();
+    let original = capture("default", &s, Some(scene), None, None);
+    s.show_params.entry(scene.into()).or_default().insert("speed".into(), 2.0);
+    let fast = capture("fast", &s, Some(scene), None, None);
+    s.palette = "ice".into();
+    assert!(controls(&original, &mut s, scene));
+    assert!(!s.show_params[scene].contains_key("speed"));
+    assert!(controls(&fast, &mut s, scene));
+    assert_eq!(s.show_params[scene]["speed"], 2.0);
+    assert_eq!(s.palette, "ice");
+    let old: SavedLook = serde_json::from_str(r#"{"scene":"test_look_controls"}"#).unwrap();
+    assert!(!controls(&old, &mut s, scene));
+    assert!(!controls(&original, &mut s, "other"));
 }

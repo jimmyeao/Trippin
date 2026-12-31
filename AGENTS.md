@@ -45,14 +45,12 @@ the drop's cut; covers vocal breaks too), a sustained
 energy surge (chorus/second-drop with no breakdown; fast vs slow energy EMA
 in `update_events`), and the vocal-break proxy (bass thin, mids hot, 5
 beats). Event cuts share a gap (1 bar in-scene + 4 beats since the last
-cut), ride `cut_on_drops`, and stay off in Static and Manual. The queued
-next scene is refit to the mood every frame (`repick_for_mood` in main.rs:
-calm picks low-energy scenes, hot picks high-energy; in order (Random off,
-the R key) it takes the next scene down the list that fits; never an
-operator's "play next"). Unrated scenes (`SceneMeta::rated` false) fit any mood,
-weighted by the share of rated scenes that fit: at the 0.5 default they
-never played, and counted as always fitting they took 43% of cuts.
-Follow-live also scores the coasted position (`correlate`'s `expect`,
+cut), ride `cut_on_drops`, and stay off in Static and Manual. Live Auto fits its preview **before** Director::update
+(`rotation.rs`), including the frame drums return. Count actual starts by
+stable name in separate Style/main and calm bags. Play Next outranks the
+fitter and the eight-bar holds on selected camera and formation scenes.
+An empty allowed list stays empty. Auto uses void as a blank baseline.
+Follow-live also scoresFollow-live also scores the coasted position (`correlate`'s `expect`,
 within `NEAR_S` = 0.15 s: a wider window lets a refinement slip a beat and
 ratchet) and seeks only on evidence: a *distinct* peak (`DISTINCT` above
 anything 2 s away; repeats and flat breakdowns have none) whose candidates
@@ -69,7 +67,7 @@ song clock. A cold shader build can stall playback. A live lock counts
 as a show (`in_show` includes `player` or `was_locked`), or the show's
 transitions, accents and echo applied only
 when the file played in the editor.
-Random picks skip the last few scenes (`Director::recent`, half the pool,
+The global backstop skips the last few scenes (`Director::recent`, half the pool,
 max 8), or a small Style pool repeats the same scenes. Timeline follow-live
 (`TimelineState::autosync`) is opt-in: on by default, a loaded timeline
 took over Auto whenever one of its tracks played.
