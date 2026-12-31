@@ -65,6 +65,12 @@ pub struct EguiWin {
 }
 
 impl EguiWin {
+    pub fn monitors(&mut self) -> [egui::TextureId; 2] {
+        self.gpu.monitor.read.each_ref().map(|view| {
+            self.renderer.register_native_texture(&self.gpu.device, view, wgpu::FilterMode::Linear)
+        })
+    }
+
     /// Both tools use normal window stacking on the anchor's monitor.
     pub fn new(
         event_loop: &ActiveEventLoop,

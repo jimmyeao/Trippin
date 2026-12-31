@@ -25,6 +25,8 @@ use crate::palettes;
 use crate::overlay::{OV_LAYERS, OvUniforms};
 use crate::text::{TEXT_SLOTS, TextBitmap, TextUniforms};
 
+pub mod monitor;
+
 pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[repr(C)]
@@ -554,6 +556,7 @@ pub fn frame_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// GPU handles shared with the control panel window.
 #[derive(Clone)]
 pub struct Gpu {
+    pub monitor: Arc<monitor::Monitor>,
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
@@ -574,6 +577,9 @@ pub struct Gpu {
 }
 
 pub struct Renderer {
+    monitor: Arc<monitor::Monitor>,
+    preview: Option<monitor::Preview>,
+    gpu_timer: Option<monitor::Timer>,
     /// Eased audio for every scene's `rx4`/`rx5`.
     shader_rx: crate::native3d::rx::ShaderRx,
     pub window: Arc<Window>,
@@ -831,6 +837,11 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("trippin"),
+                required_features: if adapter.features().contains(monitor::features()) {
+                    monitor::features()
+                } else {
+                    wgpu::Features::empty()
+                },
                 ..Default::default()
             })
             .await?;
@@ -1172,6 +1183,9 @@ impl Renderer {
         let text_path = shader_dir.join("text.wgsl");
         let overlay_path = shader_dir.join("overlay.wgsl");
         let mut r = Self {
+            monitor: monitor::Monitor::new(&device, config.format),
+            preview: None,
+            gpu_timer: monitor::Timer::new(&device),
             window,
             instance,
             adapter,
@@ -1694,6 +1708,7 @@ impl Renderer {
     /// Size of the scene render targets (what shaders see as the resolution).
     pub fn gpu(&self) -> Gpu {
         Gpu {
+            monitor: self.monitor.clone(),
             instance: self.instance.clone(),
             adapter: self.adapter.clone(),
             device: self.device.clone(),
@@ -2439,6 +2454,8 @@ impl Renderer {
         let prev = self.current;
         let next = 1 - prev;
         let mut enc = self.device.create_command_encoder(&Default::default());
+        let measure = self.frame % 12 == 0
+            && self.gpu_timer.as_ref().is_some_and(|t| t.start(&mut enc));
 
         // A transition: snap the old scene's last frame (still in the
         // previous target) before the new scene draws over it.
@@ -2720,11 +2737,17 @@ impl Renderer {
         }
 
         let view = frame.texture.create_view(&Default::default());
+        let request = self.monitor.due();
+        if self.preview.is_some() && crate::lock(&self.monitor.request)
+            .is_none_or(|(t, ..)| t.elapsed() > Duration::from_millis(500))
         {
+            self.preview = None;
+        }
+        for view in std::iter::once(&view).chain(request.map(|_| &self.monitor.views[0])) {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -2841,6 +2864,11 @@ impl Renderer {
             );
             self.out.as_mut().unwrap().mark_pending(i);
         }
+        let preview = request.map(|id| self.audition(id, &mut enc, uu));
+        let timer = self.gpu_timer.as_ref().filter(|_| measure);
+        if let Some(t) = timer {
+            t.end(&mut enc);
+        }
         // Notify before presenting, but outside the gate: on macOS this call
         // dispatches synchronously to the main thread, and the main thread
         // can be waiting on `submit_gate` in the panel — holding it here
@@ -2852,6 +2880,12 @@ impl Renderer {
             let _g = self.submit_gate.lock().unwrap_or_else(|e| e.into_inner());
             self.queue.submit([enc.finish()]);
             self.queue.present(frame);
+        }
+        if let Some(t) = timer {
+            t.collect(&self.queue);
+        }
+        if let Some(id) = preview {
+            *crate::lock(&self.monitor.ready) = Some((Instant::now(), id));
         }
         // Kick the async readback maps now the submit has landed; the
         // callbacks fire on the next `device.poll` at the top of render().
