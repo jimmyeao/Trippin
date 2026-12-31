@@ -273,6 +273,28 @@ finish their move. A drop or queued change can still cut early. A breakdown
 can arrive with a two-beat dissolve. A single enabled scene holds its shot.
 An empty playlist clears the base scene and leaves independent layers alone.
 
+### Timing and colour
+
+In **Perform → Library**, use **Timing** under the current scene to give it
+2, 4, 8, 16 or 32 bars in Random Auto. **Follow normal pacing** removes the
+override. This setting follows the scene across Styles. A short duration
+subdivides a long phrase. For a longer hold Auto waits for the first grid
+line at or after the chosen duration. An off-grid start can add a partial
+phrase. Drops, section changes and Play Next can cut earlier.
+
+With the Auto palette, a longer shot can blend to another colour from
+the same Style and mood over one bar. The scene, dancer and effect stay
+in place. Toggle **Settings → Blend Auto colours during longer shots**.
+Fixed palettes and Follow artwork keep their own colours.
+
+Auto effects rest after two distortions when Off or Anamorphic is enabled
+in the FX pool. A drop with a dedicated variation also favours an undistorted
+view. Custom pools still use only the enabled effects, subject to scene safety.
+
+Right-click a saved Look and choose **Recall one layer** for its palette,
+effect or dancer. Only layers in the saved Look appear. Use **Recall scene
+controls only** for the matching native scene.
+
 ### Scene variations
 
 **Settings → Vary native scenes in Random Auto** is on by default. On

@@ -11,6 +11,9 @@ use crate::config::{Mode, Settings};
 pub struct Events {
     /// The scene changed (by auto-pilot or by hand).
     pub cut: bool,
+    /// A musical subdivision inside an uninterrupted Auto shot.
+    /// Separate from phrase so this cannot change the dancer or roll FX.
+    pub colour_boundary: bool,
     /// A phrase ended without a cut (static mode).
     pub phrase: bool,
     /// The track moved between beat mode and a breakdown (either way).
@@ -33,8 +36,11 @@ pub struct Director {
     /// Breakdown state 0..1 (from the audio groove detector), as the
     /// director last saw it — scales cut flashes and the camera clock.
     pub calm: f32,
-    /// Hysteretic beats/breakdown flag for mode-change events.
     pub long_shot: bool,
+    /// A shorter shot subdivides the existing grid. A longer one skips
+    /// boundaries without moving the anchor used for the following scenes.
+    pub scene_bars: Option<u32>,
+    /// Hysteretic beats/breakdown flag for mode-change events.
     in_breakdown: bool,
     bars_in_scene: u32,
     last_bar: i64,
@@ -168,6 +174,7 @@ impl Director {
             intensity: 0.0,
             calm: 1.0,
             long_shot: false,
+            scene_bars: None,
             in_breakdown: true,
             bars_in_scene: 0,
             last_bar: i64::MIN,
@@ -212,7 +219,7 @@ impl Director {
     /// the musical position (an off-grid cut doesn't restart it at 1), and
     /// `bars` runs to the boundary the next grid cut will land on.
     pub fn bars_progress(&self, phrase_bars: u32) -> (u32, u32) {
-        let l = phrase_bars.max(1) as i64;
+        let l = self.grid_step(phrase_bars);
         let Some(bar0) = self.phrase_bar0(self.last_downbeat) else {
             return (1, l as u32);
         };
@@ -236,16 +243,25 @@ impl Director {
         Some(((self.phrase_at - downbeat as f64) / 4.0).round() as i64)
     }
 
+    fn grid_step(&self, phrase_bars: u32) -> i64 {
+        phrase_bars.min(self.scene_bars.unwrap_or(u32::MAX)).max(1) as i64
+    }
+
     /// Bars a scene must have run before a phrase boundary may cut it:
     /// half a phrase, or in a breakdown a phrase and a half (so breakdowns
     /// breathe, cutting every other boundary).
     fn min_bars(&self, l: i64) -> i64 {
-        if self.calm > 0.5 {
+        let normal = if self.calm > 0.5 {
             l + l / 2
         } else if self.long_shot && !self.next_queued {
             8
         } else {
             (l / 2).max(2)
+        };
+        match self.scene_bars {
+            Some(bars) if self.next_queued => normal.min(i64::from(bars)),
+            Some(bars) => i64::from(bars),
+            None => normal,
         }
     }
 
@@ -297,6 +313,8 @@ impl Director {
             }
         }
         self.scene = scene;
+        self.scene_bars = None;
+        self.long_shot = false;
         self.scene_started = Instant::now();
         self.bars_in_scene = 0;
         self.scene_start_bar = self.last_bar;
@@ -398,6 +416,7 @@ impl Director {
     ) -> Events {
         let mut ev = Events {
             cut: std::mem::take(&mut self.pending_cut),
+            colour_boundary: false,
             phrase: false,
             mode_change: false,
             drop: false,
@@ -556,6 +575,11 @@ impl Director {
             self.recent_low = self.recent_low.min(f.energy);
             return ev;
         }
+        // Before the first audio frame a saved scene or direct cut can
+        // have the uninitialised bar sentinel as its start.
+        if self.last_bar == i64::MIN {
+            self.scene_start_bar = bar;
+        }
         self.last_bar = bar;
         self.bars_in_scene += 1;
         let line = f.downbeat as f64 + 4.0 * bar as f64;
@@ -597,10 +621,14 @@ impl Director {
         }
         // Phrase boundaries on the grid; a scene must have run long enough
         // (`min_bars`: breakdowns breathe, skipping every other one).
-        let l = s.phrase_bars.max(1) as i64;
+        let l = self.grid_step(s.phrase_bars);
         let boundary = self.phrase_bar0(f.downbeat).is_some_and(|b0| (bar - b0).rem_euclid(l) == 0);
-        let phrase_end = boundary
-            && (s.mode != Mode::Auto || self.bars_in_scene as i64 >= self.min_bars(l));
+        let age = if self.scene_bars.is_some() {
+            bar - self.scene_start_bar
+        } else {
+            self.bars_in_scene as i64
+        };
+        let phrase_end = boundary && (s.mode != Mode::Auto || age >= self.min_bars(l));
         if (drop || phrase_end) && (s.mode != Mode::Auto || !usable.is_empty()) {
             if s.mode == Mode::Auto {
                 self.next_scene(usable, s.random_order);
@@ -612,6 +640,16 @@ impl Director {
                 self.scene_start_bar = bar;
                 ev.phrase = true;
             }
+        }
+        // A held shot can change colour on a four-bar line.
+        // Skip short remnants, a pending queue, and any other event on the line.
+        if s.mode == Mode::Auto && s.random_order && s.auto_colour_moves
+            && !self.next_queued && !ev.cut && !ev.mode_change && !ev.drop
+            && bar - self.scene_start_bar >= 4
+            && let Some(origin) = self.phrase_bar0(f.downbeat)
+        {
+            ev.colour_boundary = (bar - origin).rem_euclid(4) == 0
+                && (usable.is_empty() || self.next_grid_cut(origin, l) - bar >= 4);
         }
         // Let the breakdown memory drift back up so old lows don't linger.
         self.recent_low = (self.recent_low + 0.1).min(f.energy.max(self.recent_low));

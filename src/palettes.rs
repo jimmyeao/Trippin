@@ -259,6 +259,8 @@ pub struct Auto {
     idx: [usize; 4],
     /// Beat clock when the live pick took effect.
     since: f64,
+    /// Independent of mood dwell so a move cannot postpone a drop palette.
+    last_move: f64,
     /// Bucket the music has moved to, and the beat it appeared on.
     cand: Option<(usize, f64)>,
 }
@@ -270,12 +272,41 @@ impl Default for Auto {
             bucket: usize::MAX,
             idx: [0; 4],
             since: f64::MIN,
+            last_move: f64::MIN,
             cand: None,
         }
     }
 }
 
 impl Auto {
+    /// Advance within a settled mood while a scene stays on air. At most
+    /// once per eight bars. Repeated names and one-colour lists are legal.
+    pub fn move_within(&mut self, f: &Features, beat: f64, over: Option<&[Vec<&'static str>; 4]>) -> bool {
+        let b = bucket(f);
+        if f.silent || self.bucket != b || self.cand.is_some()
+            || beat - self.since < 16.0 || beat - self.last_move < 32.0 {
+            return false;
+        }
+        let list = Self::family(b, over);
+        for offset in 1..=list.len() {
+            let index = (self.idx[b] + offset) % list.len();
+            if list[index] != self.name {
+                self.name = list[index];
+                self.idx[b] = index;
+                self.last_move = beat;
+                return true;
+            }
+        }
+        false
+    }
+
+    fn family<'a>(b: usize, over: Option<&'a [Vec<&'static str>; 4]>) -> &'a [&'static str] {
+        match over {
+            Some(o) if !o[b].is_empty() => &o[b],
+            _ => MOODS[b],
+        }
+    }
+
     /// Start on `name` (a Style change puts its family on screen immediately
     /// instead of waiting for the mood picker's hold and dwell windows).
     pub fn start_with(&mut self, name: &'static str) {
@@ -301,10 +332,7 @@ impl Auto {
             if beat - since >= HOLD && beat - self.since >= DWELL {
                 self.bucket = b;
                 self.idx[b] += 1;
-                let list: &[&'static str] = match over {
-                    Some(o) if !o[b].is_empty() => &o[b],
-                    _ => MOODS[b],
-                };
+                let list = Self::family(b, over);
                 self.name = list[self.idx[b] % list.len()];
                 self.since = beat;
                 self.cand = None;
@@ -377,6 +405,10 @@ impl Fade {
     /// Start from what's on screen now.
     pub fn new(on_screen: Lut) -> Self {
         Self { from: on_screen, to: on_screen, cur: on_screen, key: String::new(), start: 0.0, len: 1.0, done: false }
+    }
+
+    pub fn current(&self) -> &Lut {
+        &self.cur
     }
 
     /// The fade has reached its target.
@@ -497,6 +529,31 @@ mod tests {
         a.pick(&feats(0.0, 0.9, 0.0), 4.0);
         let p = a.pick(&feats(0.0, 0.9, 0.0), 5.0); // held only 1 beat
         assert_eq!(p, settled);
+    }
+
+    #[test]
+    fn held_colours_respect_the_style_and_leave_the_drop_free() {
+        let mut a = Auto::default();
+        let mut f = feats(0., 0.32, 0.);
+        f.silent = false;
+        let mut family: [Vec<&str>; 4] = Default::default();
+        family[1] = vec!["ice", "ice", "ocean"];
+        a.pick_in(&f, 0., Some(&family));
+        assert_eq!(a.pick_in(&f, 2., Some(&family)), "ice");
+        assert!(!a.move_within(&f, 16., Some(&family)));
+        assert!(a.move_within(&f, 32., Some(&family)));
+        assert_eq!(a.pick_in(&f, 32., Some(&family)), "ocean");
+        assert!(!a.move_within(&f, 48., Some(&family)));
+        family[1] = vec!["ocean"];
+        assert!(!a.move_within(&f, 64., Some(&family)));
+        family[1].push("ice");
+        f.silent = true;
+        assert!(!a.move_within(&f, 64., Some(&family)));
+        f.silent = false;
+        assert!(a.move_within(&f, 64., Some(&family)));
+        f.energy = 0.9;
+        a.pick_in(&f, 65., Some(&family));
+        assert!(MOODS[3].contains(&a.pick_in(&f, 67., Some(&family))));
     }
 
     #[test]

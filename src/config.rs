@@ -661,6 +661,10 @@ pub struct Settings {
     pub mode: Mode,
     pub random_order: bool,
     pub auto_variations: bool,
+    /// Explicit Random Auto timing by stable scene id. Empty follows Style pacing.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub scene_bars: BTreeMap<String, u32>,
+    pub auto_colour_moves: bool,
     /// Bars per scene in auto mode.
     pub phrase_bars: u32,
     /// Cut early when a drop lands.
@@ -918,6 +922,8 @@ impl Default for Settings {
             mode: Mode::Auto,
             random_order: true,
             auto_variations: true,
+            scene_bars: BTreeMap::new(),
+            auto_colour_moves: true,
             phrase_bars: 16,
             cut_on_drops: true,
             disabled_scenes: Vec::new(),
@@ -1329,6 +1335,10 @@ pub fn timelines_dir() -> PathBuf {
 }
 
 impl Settings {
+    pub fn bars_for(&self, scene: &str) -> Option<u32> {
+        self.scene_bars.get(scene).copied().filter(|n| matches!(n, 2 | 4 | 8 | 16 | 32))
+    }
+
     /// The lens & film finish for `scene`: its own, else the global one.
     pub fn finish_for(&self, scene: &str) -> Finish {
         self.scene_finish.get(scene).copied().unwrap_or(self.finish)

@@ -745,6 +745,9 @@ fn topbar(ui: &mut egui::Ui, tab: &mut Tab, s: &mut Settings, st: &Status) {
 
 /// "bar N of M · cut in K" — reads "cut now" on the phrase's last bar.
 fn bar_progress_line(st: &Status) -> String {
+    if st.next_scene.is_none() && st.bars_total > 0 {
+        return "holding scene".into();
+    }
     let rem = st.bars_total.saturating_sub(st.bar_in_scene);
     if rem == 0 {
         format!("bar {} of {} · cut now", st.bar_in_scene, st.bars_total)
@@ -1841,6 +1844,43 @@ fn inspector_body(
     });
     ui.add_space(4.0);
 
+    if !name.is_empty() && name != "void" {
+        // A cut closes the old scene's menu rather than applying an edit
+        // to the next scene under a stationary pointer.
+        ui.push_id(&name, |ui| {
+            ui.horizontal(|ui| {
+                let bars = s.bars_for(&name);
+                let label = bars.map_or_else(|| "Timing · Auto".to_owned(), |n| format!("Timing · {n} bars"));
+                ui.menu_button(label, |ui| {
+                    ui.strong("This scene in Random Auto");
+                    if ui.selectable_label(bars.is_none(), "Follow normal pacing").clicked() {
+                        s.scene_bars.remove(&name);
+                        ui.close();
+                    }
+                    for n in [2, 4, 8, 16, 32] {
+                        if ui.selectable_label(bars == Some(n), format!("{n} bars")).clicked() {
+                            s.scene_bars.insert(name.clone(), n);
+                            ui.close();
+                        }
+                    }
+                    ui.small("Drops and queued cuts can land earlier.");
+                }).response.on_hover_text("Set the normal hold for this scene. Other scenes keep their Style timing.");
+                let info = if let Some(v) = &st.variation {
+                    format!("Auto · {}", v.label)
+                } else if s.palette == crate::palettes::AUTO {
+                    format!("Palette · {}", st.palette_now)
+                } else {
+                    String::new()
+                };
+                if !info.is_empty() {
+                    let shown = ellipsize(ui.painter(), &info, &egui::FontId::proportional(11.0), ui.available_width());
+                    ui.label(egui::RichText::new(shown).size(11.0).color(MUTED)).on_hover_text(info);
+                }
+            });
+        });
+        ui.add_space(3.);
+    }
+
     // Prev / Next — Next carries the accent like the mockup.
     ui.horizontal(|ui| {
         let bw = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(40.0);
@@ -1903,8 +1943,8 @@ fn inspector_body(
             ],
         );
         // The bar grid is the backstop pace — event cuts can land sooner.
-        ui.label(egui::RichText::new("Bars max").size(12.0).color(MUTED))
-            .on_hover_text("Longest a scene runs in Auto before cutting — breakdowns, drops, fills and energy surges cut sooner");
+        ui.label(egui::RichText::new("Default bars").size(12.0).color(MUTED))
+            .on_hover_text("The Style and this scene's Timing can override the grid. Musical events can cut sooner.");
         segmented_wide(
             ui,
             &mut s.phrase_bars,
@@ -2183,7 +2223,9 @@ fn pads_view(
         let mut x = r.max.x;
         if st.bars_total > 0 {
             let rem = st.bars_total.saturating_sub(st.bar_in_scene);
-            let txt = if rem == 0 {
+            let txt = if st.next_scene.is_none() {
+                "holding scene".to_string()
+            } else if rem == 0 {
                 "cut now".to_string()
             } else {
                 format!("cut in {rem} bar{}", if rem == 1 { "" } else { "s" })
@@ -2266,7 +2308,7 @@ fn pads_view(
             st.next_scene
                 .and_then(|i| st.scene_titles.get(i))
                 .map(String::as_str),
-            String::new(),
+            st.next_reason.to_owned(),
         );
     });
     ui.add_space(8.0);
@@ -4986,6 +5028,8 @@ fn settings_tab(
             }
             ui.checkbox(&mut s.random_order, "Random order")
                 .on_hover_text("Shuffle the rotation instead of playing it in order");
+            ui.checkbox(&mut s.auto_colour_moves, "Blend Auto colours during longer shots")
+                .on_hover_text("Random Auto can ease into a new colour in the same Style over one bar, without changing the scene.");
             ui.checkbox(&mut s.auto_variations, "Vary native scenes in Random Auto")
                 .on_hover_text("Alternate camera and material settings on automatic cuts. Right-click a saved Look to use its controls.");
             ui.checkbox(&mut s.update_check, "Check for updates at startup").on_hover_text(

@@ -12,7 +12,20 @@ Live Auto now fits the queue before the director evaluates the cut. It keeps sep
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
 
-### Screen time and alternative shots
+### Live timing, partial Looks and Auto effects
+
+- **Resolume and Synesthesia** inspired individual scene durations. Use Timing under the live shot to subdivide or skip grid boundaries in Random Auto. Picking 16 bars on a four-bar Style keeps the music grid in place. An explicit duration replaces the usual camera or breakdown hold. Play Next can shorten the wait.
+- **VDMX and Phosphor** inspired a smaller change within a shot. On an eligible four-bar line, Auto can blend to another colour within the Style's current mood over one bar. It needs at least four bars on either side of the change, except that a single-scene pool can hold indefinitely. Colour moves are at least eight bars apart. A move leaves the dancer, scene history, FX, queue and drop detection alone. Lasers, stage rigs, footage, cameras and the paired decks keep their own treatments.
+- **Synesthesia** inspired selective recall. A Look can supply just its palette, effect or dancer through its context menu. Scene controls remain available for the matching native shot. These choices reuse the Look glide and existing cue recording.
+- A driving preview holds through energy dips shorter than one beat. A real change to breakdown or a landing takes priority. Auto effects remember the previous two visible treatments. After two distortions, Off or Anamorphic gets the next shot if available. This also protects the shape of a dedicated drop variation.
+
+The same seeded replay now sends both FX samplers the same draw on each cut. A run of four distorted shots counts as two overlapping triples. The restriction depends on the default pool including an undistorted choice. A DJ can still choose a distortion-only pool. The test does not measure artistic quality.
+
+Across 16 runs with the one-beat preview hold, 3,746 scene changes included 1,964 distortions under the earlier FX policy and 1,733 under the new policy. Overlapping triples fell from 350 to zero. All 320 confirmed drops and 16 queued picks landed. Mean results per run were 137.7 distinct scenes, 19.4 neighbouring pairs with one of the four framing tags in common and a median repeat interval of 76.8 starts. Compared with the previous screen-time pass below, this favoured less similar neighbours at the cost of about one distinct scene per half hour.
+
+In a separate live Windows check at about 128 BPM, changing Bass Core to eight bars gave a 15.06-second hold. Spectrum kept its own 16 bars and blended to coral during the shot. A dancer-only Look left the active scene, Auto palette and Auto FX in place. This was an isolated music test with external outputs off.
+
+### Screen time and alternative shots (c851fb78)
 
 Random Auto now remembers time on screen across Style changes. On repeat rounds it favours the less exposed half of equally used candidates. A shared stage, flight, analyser or character tag costs points even if the subject changes. The ordinary and drop versions of a scene share the same history.
 

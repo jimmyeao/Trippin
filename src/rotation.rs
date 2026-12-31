@@ -31,6 +31,7 @@ pub struct Rotation {
     pool: Vec<usize>,
     style: Option<String>,
     mood: Mood,
+    last_drive: Option<f64>,
     random: bool,
     pub reason: &'static str,
 }
@@ -94,20 +95,35 @@ impl Rotation {
     ) {
         let reserved = self.reserved.take();
         dir.long_shot = false;
+        dir.scene_bars = None;
         if !live || s.mode != Mode::Auto {
             self.aired = None;
+            self.last_drive = None;
             self.reason = "";
             return;
         }
+        // A kick can briefly cross both thresholds. Respond immediately
+        // to the arrival but do not reshuffle the preview between kicks.
+        let beat = f.beat_count as f64 + f.beat_phase as f64;
+        let driving = dir.landing(f) || f.energy > 0.6;
+        let release = !f.silent
+            && self
+                .last_drive
+                .is_some_and(|at| (0.0..1.0).contains(&(beat - at)));
         let mood = if f.calm > 0.55 {
             Mood::Calm
         } else if f.calm < 0.3
-            && (dir.landing(f) || f.energy > 0.6 || (self.mood == Mood::Hot && f.energy > 0.52))
+            && (driving || (self.mood == Mood::Hot && (f.energy > 0.52 || release)))
         {
             Mood::Hot
         } else {
             Mood::Groove
         };
+        if mood != Mood::Hot || f.silent {
+            self.last_drive = None;
+        } else if driving {
+            self.last_drive = Some(beat);
+        }
         let current = name(dir.scene);
         let changed = self.aired != Some(dir.scene);
         if changed {
@@ -124,12 +140,16 @@ impl Rotation {
                 entry.1 = self.starts;
             }
         }
+        if s.random_order {
+            dir.scene_bars = s.bars_for(current);
+        }
         if dir.next_queued && dir.next.is_some_and(|n| usable.contains(&n)) {
             self.reason = "queued";
             return;
         }
         dir.next_queued = false;
         dir.long_shot = s.random_order
+            && dir.scene_bars.is_none()
             && s.phrase_bars == 4
             && mood != Mood::Calm
             && matches!(
@@ -142,6 +162,19 @@ impl Rotation {
                     | "decks_3d"
                     | "fluid_3d"
             );
+        self.reason = if !s.random_order {
+            "in order"
+        } else if dir.scene_bars.is_some() {
+            "scene timing"
+        } else if dir.long_shot {
+            "8-bar shot"
+        } else {
+            match mood {
+                Mood::Calm => "breakdown",
+                Mood::Hot => "driving",
+                Mood::Groove => "shuffle",
+            }
+        };
         if !changed
             && self.pool == usable
             && self.style == s.style
@@ -157,17 +190,6 @@ impl Rotation {
         self.style.clone_from(&s.style);
         self.mood = mood;
         self.random = s.random_order;
-        self.reason = if !s.random_order {
-            "in order"
-        } else if dir.long_shot {
-            "8-bar shot"
-        } else {
-            match mood {
-                Mood::Calm => "breakdown",
-                Mood::Hot => "driving",
-                Mood::Groove => "shuffle",
-            }
-        };
         dir.next = None;
         if usable.is_empty() || usable == [dir.scene] {
             return;
@@ -213,9 +235,16 @@ impl Rotation {
             let contrast = last.is_empty() || last != subject(id, &m);
             // A booth and a stage screen are different subjects but share
             // a room. Prefer a bigger change of framing if the draw has one.
-            let shared = ["stage", "flight", "analyser", "character"].iter()
+            let shared = ["stage", "flight", "analyser", "character"]
+                .iter()
                 .any(|tag| from.tags.contains(tag) && m.tags.contains(tag));
-            let framing = if !contrast { 0 } else if shared { 4 } else { 9 };
+            let framing = if !contrast {
+                0
+            } else if shared {
+                4
+            } else {
+                9
+            };
             choices.push(Candidate {
                 index: i,
                 distance: m.rated.then_some(dist),
@@ -378,23 +407,32 @@ mod tests {
     #[test]
     fn reserved_look_cannot_restore_a_disabled_scene_or_displace_play_next() {
         use crate::{looks::SavedLook, variations::Role};
-        let names=["aurora","ring_runner","tunnel_3d"];
-        let mut d=Director::new();
-        let mut rot=Rotation::default();
-        let s=Settings::default();
-        let f=Features{energy:0.9, calm:0., silent:false,..Default::default()};
-        let looks=[SavedLook{scene:Some("tunnel_3d".into()),controls:Some(Default::default()),
-            variation:Some(Role::Drop),..Default::default()}];
+        let names = ["aurora", "ring_runner", "tunnel_3d"];
+        let mut d = Director::new();
+        let mut rot = Rotation::default();
+        let s = Settings::default();
+        let f = Features {
+            energy: 0.9,
+            calm: 0.,
+            silent: false,
+            ..Default::default()
+        };
+        let looks = [SavedLook {
+            scene: Some("tunnel_3d".into()),
+            controls: Some(Default::default()),
+            variation: Some(Role::Drop),
+            ..Default::default()
+        }];
         rot.reserve_drop(&looks);
-        rot.prepare(&mut d,|i|names[i],&[0,1,2],&f,&s,true);
-        assert_eq!(d.next,Some(2));
+        rot.prepare(&mut d, |i| names[i], &[0, 1, 2], &f, &s, true);
+        assert_eq!(d.next, Some(2));
         rot.reserve_drop(&looks);
-        rot.prepare(&mut d,|i|names[i],&[0,1],&f,&s,true);
-        assert_eq!(d.next,Some(1));
+        rot.prepare(&mut d, |i| names[i], &[0, 1], &f, &s, true);
+        assert_eq!(d.next, Some(1));
         d.queue_next(1);
         rot.reserve_drop(&looks);
-        rot.prepare(&mut d,|i|names[i],&[0,1,2],&f,&s,true);
-        assert_eq!(d.next,Some(1));
+        rot.prepare(&mut d, |i| names[i], &[0, 1, 2], &f, &s, true);
+        assert_eq!(d.next, Some(1));
     }
 
     #[test]
@@ -433,6 +471,127 @@ mod tests {
 #[cfg(test)]
 mod boundaries {
     use super::*;
+
+    #[test]
+    fn between_kicks_the_preview_holds_but_breakdowns_are_immediate() {
+        let names = ["aurora", "ring_runner", "spectrum_3d", "tunnel_3d"];
+        let mut d = Director::new();
+        let mut r = Rotation::default();
+        let s = Settings {
+            mode: Mode::Auto,
+            random_order: true,
+            ..Default::default()
+        };
+        let mut f = Features {
+            silent: false,
+            calm: 0.,
+            ..Default::default()
+        };
+        let mut first = None;
+        for tick in 0..40 {
+            f.beat_count = tick / 4;
+            f.beat_phase = (tick % 4) as f32 / 4.;
+            f.energy = if tick % 4 == 0 { 0.7 } else { 0.33 };
+            r.prepare(&mut d, |i| names[i], &[0, 1, 2, 3], &f, &s, true);
+            if tick == 0 {
+                first = d.next;
+            }
+            assert_eq!(d.next, first);
+            assert_eq!(r.reason, "driving");
+        }
+        f.beat_count += 1;
+        r.prepare(&mut d, |i| names[i], &[0, 1, 2, 3], &f, &s, true);
+        assert_eq!(r.reason, "shuffle");
+        f.energy = 0.7;
+        r.prepare(&mut d, |i| names[i], &[0, 1, 2, 3], &f, &s, true);
+        assert_eq!(r.reason, "driving");
+        f.calm = 0.8;
+        r.prepare(&mut d, |i| names[i], &[0, 1, 2, 3], &f, &s, true);
+        assert_eq!(r.reason, "breakdown");
+    }
+
+    #[test]
+    fn scene_timing_keeps_grid_and_queue_and_never_rolls_at_colour_boundary() {
+        let names = ["spectrum_3d", "aurora", "decks_3d"];
+        let mut s = Settings {
+            mode: Mode::Auto,
+            random_order: true,
+            phrase_bars: 4,
+            ..Default::default()
+        };
+        s.scene_bars.insert(names[0].into(), 16);
+        let pool = [0, 1, 2];
+        let mut d = Director::new();
+        let mut rot = Rotation::default();
+        let f = Features {
+            silent: false,
+            bpm: 126.,
+            energy: 0.4,
+            calm: 0.,
+            ..Default::default()
+        };
+        let mut next = None;
+        for beat in 0..=16 {
+            rot.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
+            if beat == 0 {
+                next = d.next;
+            }
+            let ev = d.update(&f, beat as f64, 0.016, &pool, &s);
+            assert_eq!(ev.colour_boundary, beat == 16);
+            assert!(!ev.cut && !ev.phrase);
+            assert_eq!(d.next, next);
+        }
+        assert_eq!(d.bars_progress(4), (5, 16));
+        assert_eq!(rot.starts, 1);
+        assert_eq!(rot.reason, "scene timing");
+        d.queue_next(2);
+        for beat in 17..=32 {
+            rot.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
+            let ev = d.update(&f, beat as f64, 0.016, &pool, &s);
+            assert_eq!(ev.cut, beat == 32);
+            assert!(!ev.colour_boundary);
+        }
+        assert_eq!(d.scene, 2);
+        assert_eq!(d.phrase_anchor(), 0.);
+        assert_eq!(d.scene_bars, None);
+    }
+
+    #[test]
+    fn timing_can_subdivide_a_style_without_changing_ordered_or_show_playback() {
+        let names = ["aurora", "spectrum_3d"];
+        let mut s = Settings {
+            mode: Mode::Auto,
+            random_order: true,
+            phrase_bars: 16,
+            ..Default::default()
+        };
+        s.scene_bars.insert(names[0].into(), 2);
+        s.scene_bars.insert(names[1].into(), u32::MAX);
+        let json = serde_json::to_string(&s).unwrap();
+        let mut s: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(s.bars_for(names[1]), None);
+        let f = Features {
+            silent: false,
+            calm: 0.,
+            energy: 0.4,
+            bpm: 126.,
+            ..Default::default()
+        };
+        let mut d = Director::new();
+        let mut rot = Rotation::default();
+        for beat in 0..=8 {
+            rot.prepare(&mut d, |i| names[i], &[0, 1], &f, &s, true);
+            assert_eq!(d.scene_bars, Some(2));
+            assert_eq!(d.update(&f, beat as f64, 0.016, &[0, 1], &s).cut, beat == 8);
+        }
+        assert_eq!(d.scene, 1);
+        d.cut_to(0);
+        for (live, random) in [(false, true), (true, false)] {
+            s.random_order = random;
+            rot.prepare(&mut d, |i| names[i], &[0, 1], &f, &s, live);
+            assert_eq!(d.scene_bars, None);
+        }
+    }
 
     #[test]
     fn formation_holds_a_phrase_without_losing_an_operator_cut() {

@@ -710,6 +710,7 @@ fn render_loop(
     // A LUT fade in progress: the `art` palette's cover changes, and Look
     // glides. While it runs the palette goes through `set_palette_lut`.
     let mut pal_fade: Option<palettes::Fade> = None;
+    let mut moving_colour = false;
     // Look glide (looks::glide_overlay): a request taken with the settings
     // this frame, then the running glide with its beat window.
     struct GlideRun {
@@ -1749,25 +1750,57 @@ fn render_loop(
         // `"art"`: the cover's colours (auto while there's no cover), faded
         // in over a bar on each new cover.
         let is_art = s.palette == palettes::ART;
+        let families = style_pals.as_ref().map(|(_, p)| p);
+        // A scene cut or a fixed colour must take precedence over the
+        // temporary move. A Look glide can take over the current blend.
+        if moving_colour && (!live || ev.cut || s.palette != palettes::AUTO || gliding
+            || !s.auto_colour_moves || !s.random_order || s.mode != Mode::Auto) {
+            moving_colour = false;
+            if !gliding && !is_art {
+                pal_fade = None;
+            }
+        }
+        let mut colour_move = false;
         let pal_key: String = if is_art {
             match palettes::art() {
                 Some((n, _)) => format!("art#{n}"),
-                None => auto_pal.pick_in(&f, pos, style_pals.as_ref().map(|(_, p)| p)).to_string(),
+                None => auto_pal.pick_in(&f, pos, families).to_string(),
             }
         } else if s.palette == palettes::AUTO {
-            auto_pal.pick_in(&f, pos, style_pals.as_ref().map(|(_, p)| p)).to_string()
+            // Rig formations and booth cameras already change on these lines.
+            // Skip them, camera input, and operator queues or glides.
+            let mut target = auto_pal.pick_in(&f, pos, families);
+            let scene = r.scene_name(dir.scene);
+            if ev.colour_boundary && live && !gliding && !pinned
+                && pal_fade.is_none() && !ai::scene_meta(scene).clean
+                && !matches!(scene, "cdj_3d" | "decks_3d" | "void")
+                && !scene.starts_with("camera_")
+                && auto_pal.move_within(&f, pos, families)
+            {
+                target = auto_pal.pick_in(&f, pos, families);
+                colour_move = true;
+                moving_colour = true;
+                if rotation_log {
+                    eprintln!("colour scene={scene} beat={pos:.2} palette={target}");
+                }
+            }
+            target.to_string()
         } else {
             s.palette.clone()
         };
         // A Look glide blends to its palette over what's left of the glide.
         let glide_left = glide.as_ref().map(|g| ((g.end - pos).max(0.0) * 60.0 / f.bpm.max(60.0) as f64) as f32);
-        if is_art || glide_left.is_some() || pal_fade.as_ref().is_some_and(|f| !f.done()) {
+        if colour_move || is_art || glide_left.is_some() || pal_fade.as_ref().is_some_and(|f| !f.done()) {
             let fade = pal_fade.get_or_insert_with(|| palettes::Fade::new(palettes::lut(r.palette_name())));
-            let len = glide_left.unwrap_or_else(|| (240.0 / f.bpm.max(60.0)).clamp(1.5, 4.0));
+            let len = glide_left.unwrap_or_else(|| {
+                let bar = 240.0 / f.bpm.max(60.0);
+                if colour_move { bar } else { bar.clamp(1.5, 4.0) }
+            });
             if let Some(l) = fade.step(&pal_key, || palettes::lut(&pal_key), (now - started).as_secs_f32(), len) {
                 r.set_palette_lut("~art", l);
             }
         } else {
+            moving_colour = false;
             pal_fade = None;
             r.set_palette(&pal_key);
         }
@@ -2197,7 +2230,10 @@ fn render_loop(
         // Lights follow the show (lights.rs). The palette LUT is rebuilt
         // only when the palette changes.
         if s.lights_on || !s.wled.is_empty() {
-            if light_lut.0 != pal {
+            if let Some(fade) = pal_fade.as_ref().filter(|f| !f.done()) {
+                light_lut.0.clear();
+                light_lut.1 = std::sync::Arc::new(*fade.current());
+            } else if light_lut.0 != pal {
                 light_lut = (pal.to_string(), std::sync::Arc::new(palettes::lut(pal)));
             }
             lights.update(

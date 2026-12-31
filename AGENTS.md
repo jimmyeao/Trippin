@@ -325,6 +325,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   exactly. Push outward *proportional to the distance from her centre*: a
   fixed-length radial push hollowed the cloud. `--snap-burst <level>` /
   `--snap-burst-at <s>` render it; 0.02 ms at 1080p.
+- **Live scene timing** (`Settings::scene_bars`) stays local to Random Auto.
+  Use the same grid step and minimum age for the bar counter and the cut.
+  Keep the Style anchor intact. `Events::colour_boundary` is an opportunity
+  to change Auto colours during a hold. Never route it through `cut_to`,
+  `ev.phrase` (changes the dancer) or a random scene draw. The colour
+  cooldown is separate from the mood dwell so a drop can still land.
 - **Auto variations** (`variations.rs`) apply to one unqueued Random Auto
   visit. Overlay only a frame copy, never the persisted Settings. A saved
   Look opts in with a role and supplies native controls alone. Keep manual
