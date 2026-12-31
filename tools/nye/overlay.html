@@ -34,11 +34,15 @@ const backup = document.querySelector("#backup");
 const year = document.querySelector("#year");
 const preview = new URLSearchParams(location.search).has("preview");
 const portrait = innerWidth < innerHeight;
+const countdownMs = 10000;
+const fireworksMs = 10000;
+const durationMs = countdownMs + fireworksMs;
+const midnightSeconds = countdownMs / 1000;
 film.src = "NYE-Alice-" + (portrait ? "Portrait" : "Landscape") + ".mp4";
 film.muted = true;
 // Keep the first fireworks frame decoded for the frame where the wall
 // clock reaches midnight before the playing decoder does.
-midnight.addEventListener("loadedmetadata", () => { midnight.currentTime = 10; });
+midnight.addEventListener("loadedmetadata", () => { midnight.currentTime = midnightSeconds; });
 midnight.src = film.src;
 let decoded = false;
 film.addEventListener("loadeddata", () => { decoded = true; });
@@ -48,7 +52,7 @@ film.addEventListener("loadeddata", () => { decoded = true; });
 function nextEvent(ms) {
   const y = new Date(ms).getFullYear();
   const thisJanuary = new Date(y, 0, 1).getTime();
-  return ms < thisJanuary + 6000 ? thisJanuary : new Date(y + 1, 0, 1).getTime();
+  return ms < thisJanuary + fireworksMs ? thisJanuary : new Date(y + 1, 0, 1).getTime();
 }
 
 let target = nextEvent(Date.now());
@@ -60,8 +64,8 @@ let lastSeek = -Infinity;
 let lastPlay = -Infinity;
 function tick() {
   const wall = Date.now();
-  const elapsed = preview ? performance.now() - start : wall - target + 10000;
-  if (elapsed < 0 || elapsed >= 16000) {
+  const elapsed = preview ? performance.now() - start : wall - target + countdownMs;
+  if (elapsed < 0 || elapsed >= durationMs) {
     if (playing) {
       film.pause();
       stage.style.opacity = 0;
@@ -71,8 +75,8 @@ function tick() {
       if (film.readyState >= 1) film.currentTime = 0;
     }
     if (preview) return;
-    if (elapsed >= 16000) target = nextEvent(wall);
-    const wait = target - wall - 10000;
+    if (elapsed >= durationMs) target = nextEvent(wall);
+    const wait = target - wall - countdownMs;
     if (wait < 1000) frame = requestAnimationFrame(tick);
     else timer = setTimeout(tick, Math.min(30000, wait - 500));
     return;
@@ -80,7 +84,7 @@ function tick() {
 
   playing = true;
   const seconds = elapsed / 1000;
-  const reveal = seconds >= 10;
+  const reveal = elapsed >= countdownMs;
   const drift = Math.abs(film.currentTime - seconds);
   if (!film.error && film.readyState >= 1 && !film.seeking && drift > .14 && elapsed - lastSeek > 350) {
     lastSeek = elapsed;
@@ -92,15 +96,15 @@ function tick() {
   }
 
   // Never show a frozen or late countdown number over midnight.
-  const needsBurst = reveal && film.currentTime < 10.017;
-  midnight.hidden = !(needsBurst && seconds < 10.25 && midnight.readyState >= 2 && !midnight.seeking);
+  const needsBurst = reveal && film.currentTime < midnightSeconds + .017;
+  midnight.hidden = !(needsBurst && elapsed < countdownMs + 250 && midnight.readyState >= 2 && !midnight.seeking);
   backup.hidden = !midnight.hidden || (!film.error && decoded && !film.seeking &&
-    drift < .18 && !needsBurst && (reveal || film.currentTime < 10));
+    drift < .18 && !needsBurst && (reveal || film.currentTime < midnightSeconds));
   if (!backup.hidden) {
     backup.classList.toggle("greeting", reveal);
-    backup.textContent = reveal ? "HAPPY NEW YEAR" : String(Math.ceil(10 - seconds));
+    backup.textContent = reveal ? "HAPPY NEW YEAR" : String(Math.ceil(midnightSeconds - seconds));
   }
-  const fade = Math.min(1, (16 - seconds) / .42);
+  const fade = Math.min(1, (durationMs - elapsed) / 420);
   stage.style.opacity = fade;
   year.hidden = !reveal;
   if (reveal) {
@@ -110,7 +114,7 @@ function tick() {
                           : Math.min(innerWidth / 1280, innerHeight / 720);
     year.style.top = (innerHeight / 2 + (portrait ? 105 : 93) * unit) + "px";
     year.style.fontSize = ((portrait ? 247 : 344) * unit) + "px";
-    const scale = 1 - .065 * Math.exp(-5 * (seconds - 10));
+    const scale = 1 - .065 * Math.exp(-5 * (seconds - midnightSeconds));
     year.style.transform = "translate(-50%, -50%) scale(" + scale + ")";
   }
   frame = requestAnimationFrame(tick);
