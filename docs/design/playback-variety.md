@@ -12,6 +12,18 @@ Live Auto now fits the queue before the director evaluates the cut. It keeps sep
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
 
+### Live overlays and colour changes · 02b2d935 and cfd97137
+
+Turn on **Auto accents** under **FX → Layers**. In **Accent choices**, tick the overlays Auto may use. To try [Diffraction](../../shaders/accents/diffraction.wgsl) alone, click **None** and tick **Diffraction**. On a compatible driving cut it adds two arcs of light around the subject. Midrange energy moves the glints and bass opens the split colours. The long sweep follows the screen orientation. Perform shows the active overlay beside the effect, and FX shows the strength during the fade. The default stays off.
+
+[Live Auto](../../src/accent.rs) rolls 40% on eligible driving cuts. It filters overlays by subject, so a stage can get fog while an analyser never gets a second waveform. It avoids repeating the last overlay if another fits, favours less-used overlays, then breaks ties in favour of a different family. A single choice can repeat. With no match the scene plays alone. Accents can ease out within a shot but clear on an unaccented cut. Authored cues and timeline Auto ignore the live checklist.
+
+[Auto Echo](../../src/echo.rs) rests after a driving pick and clears its trails on incompatible scenes. Breakdown echoes remain available. [Auto palettes](../../src/palettes.rs) now remember the last two distinct colours across moods. They stay inside the Style list and keep the existing hold and dwell times.
+
+The mixed-subject test compares the old uniform draw and the new picker using the same 17 overlays, ten repeating subjects, 16 seeds and 256 driving cuts per seed. Across 1,637 picks, exact repeats fell from 97 to 0 and consecutive picks from the same family fell from 283 to 155. This is a picker test, independent of the full scene replay below.
+
+With Diffraction at 60%, two 220-frame 1080p runs on the RTX 5070 Ti measured 0.24–0.28 ms/frame for Cassini Drift, 0.25–0.29 for Midnight Manta and 0.12 for EQ Bars. These are whole render times. Screenshots and eight-bar clips used the synthetic 126 BPM input.
+
 ### Returning to a subject
 
 Live Random Auto remembers two subjects that actually went on air. CDJ followed by Decks stays in the booth, while Laser Fan → CDJ → Laser Show returns to beams after one shot. [The picker](../../src/rotation.rs) groups these and other recognisable subjects. Unclassified shots do not count as one subject.
