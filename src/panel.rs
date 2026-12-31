@@ -150,6 +150,8 @@ fn ago_str(t: std::time::SystemTime) -> String {
 
 /// Things the panel asks the app to do (beyond editing settings directly).
 pub enum UiCommand {
+    Desk(crate::desk::Command),
+    ReleasePad,
     Countdown(crate::nye::Command),
     Do(Action),
     GoToScene(usize),
@@ -208,6 +210,8 @@ pub struct LookRow {
 /// Live state shown in the panel's status area, written by the render thread.
 #[derive(Clone, Default)]
 pub struct Status {
+    pub desk: crate::desk::Status,
+    pub views: [Option<(egui::TextureId, usize)>; 2],
     pub countdown: crate::nye::Status,
     pub bpm: f32,
     pub confidence: f32,
@@ -327,7 +331,10 @@ impl Tab {
     }
 }
 
+mod live;
 pub struct Panel {
+    monitor: Arc<crate::render::monitor::Monitor>,
+    views: [egui::TextureId; 2],
     /// Clone of `win.window` — kept as a field so `p.window` keeps working.
     pub window: Arc<Window>,
     win: crate::egui_win::EguiWin,
@@ -368,7 +375,8 @@ impl Panel {
         icon: Option<Icon>,
         anchor: Option<&Window>,
     ) -> anyhow::Result<Self> {
-        let win = crate::egui_win::EguiWin::new(
+        let monitor = gpu.monitor.clone();
+        let mut win = crate::egui_win::EguiWin::new(
             event_loop,
             gpu,
             icon,
@@ -382,6 +390,8 @@ impl Panel {
         let window = win.window.clone();
         Ok(Self {
             window,
+            monitor,
+            views: win.monitors(),
             win,
             rebinding: None,
             midi_learn: None,
@@ -429,6 +439,13 @@ impl Panel {
         midi_status: &(bool, String),
         remote_status: &(bool, String),
     ) -> (Vec<UiCommand>, bool, PanelFrame) {
+        let mut state = status.clone();
+        if let Some((_, cue)) =
+            crate::lock(&self.monitor.ready).filter(|(t, _)| t.elapsed() < Duration::from_millis(500))
+        {
+            state.views = [Some((self.views[0], state.scene)), cue.map(|i| (self.views[1], i))];
+        }
+        let status = &state;
         let mut commands = Vec::new();
         let mut changed = false;
 
@@ -499,6 +516,21 @@ impl Panel {
                 &mut commands,
             );
         });
+        if self.tab == Tab::Perform {
+            let hover = self
+                .win
+                .ctx
+                .data_mut(|d| d.remove_temp::<usize>(egui::Id::unique("preview_hover")));
+            let cue = if settings.desk.live || settings.desk.cue_library || status.desk.rehearse {
+                status.desk.preview.or(status.next_scene)
+            } else if settings.perform_pads {
+                status.next_scene
+            } else {
+                None
+            };
+            *crate::lock(&self.monitor.request) =
+                Some((Instant::now(), hover.or(cue), status.desk.preview_fx.unwrap_or(Fx::Off)));
+        }
         (commands, changed, frame)
     }
 
@@ -593,7 +625,9 @@ fn build_ui(
         })
         .show(ui, |ui| match *tab {
             Tab::Perform => {
-                if s.perform_pads {
+                if s.desk.live {
+                    live::page(ui, s, st, scenes, thumbs, want_thumbs, cmd);
+                } else if s.perform_pads {
                     pads_view(ui, s, st, scenes, look_name, thumbs, want_thumbs, cmd);
                 } else {
                     // Native controls can widen the panel response beyond
@@ -611,7 +645,7 @@ fn build_ui(
                                 .stroke(egui::Stroke::new(1.0, crate::ui_theme::BORDER)),
                         )
                         .show(ui, |ui| {
-                            inspector(ui, s, st, scenes, tab, thumbs, want_thumbs, cmd);
+                            inspector(ui, s, st, scenes, tab, cmd);
                         });
                     // A wrapped row can grow the parent cursor back under
                     // the inspector. Bound the entire library to the space
@@ -661,6 +695,9 @@ fn topbar(ui: &mut egui::Ui, tab: &mut Tab, s: &mut Settings, st: &Status) {
     use crate::ui_theme::*;
     ui.horizontal(|ui| {
         for t in Tab::ALL {
+            if s.performance_lock && t != Tab::Perform {
+                continue;
+            }
             let sel = *tab == t;
             let b = egui::Button::new(
                 egui::RichText::new(t.label())
@@ -685,7 +722,7 @@ fn topbar(ui: &mut egui::Ui, tab: &mut Tab, s: &mut Settings, st: &Status) {
         let pads_on = *tab == Tab::Perform && s.perform_pads;
         let mut need = 0.0;
         if *tab == Tab::Perform {
-            need += 126.0; // Library/Pads segmented
+            need += 178.0; // Library/Pads segmented
         }
         if !pads_on {
             need += 118.0; // BPM + beat pips
@@ -697,7 +734,17 @@ fn topbar(ui: &mut egui::Ui, tab: &mut Tab, s: &mut Settings, st: &Status) {
             // right edge so variable-width readouts (BPM digits, pills
             // appearing) can't push the buttons out from under the cursor.
             if *tab == Tab::Perform {
-                segmented(ui, &mut s.perform_pads, &[(false, "Library"), (true, "Pads")]);
+                let mut layout = if s.desk.live {
+                    2
+                } else if s.perform_pads {
+                    1
+                } else {
+                    0
+                };
+                if !s.performance_lock && segmented(ui, &mut layout, &[(0, "Library"), (1, "Pads"), (2, "Live")]) {
+                    s.desk.live = layout == 2;
+                    s.perform_pads = layout == 1;
+                }
                 ui.add_space(6.0);
             }
             // The Pads view has the big BPM readout — one readout per
@@ -1501,12 +1548,39 @@ fn scene_tile(
     let dim = if blocked || !on { 0.45 } else { 1.0 };
 
     p.rect_filled(rect, 6.0, CARD);
-    let img_r = egui::Rect::from_min_size(
-        rect.min + egui::vec2(5.0, 5.0),
-        egui::vec2(w - 10.0, img_h),
-    );
+    let img_r = egui::Rect::from_min_size(rect.min + egui::vec2(5.0, 5.0), egui::vec2(w - 10.0, img_h));
     let key = format!("scene:{name}");
-    scene_thumb(ui, img_r, &key, dim, thumbs, want, cmd);
+    if s.desk.animated
+        && resp.hovered()
+        && !blocked
+        && !s.desk.cue_library
+        && !st.desk.rehearse
+        && !name.starts_with("camera_")
+    {
+        ui.ctx().data_mut(|d| {
+            let dwell = egui::Id::unique("hover_dwell");
+            let (j, start, last) =
+                d.get_temp::<(usize, Instant, Instant)>(dwell)
+                    .unwrap_or((i, Instant::now(), Instant::now()));
+            let start = if i != j || last.elapsed() > Duration::from_millis(150) {
+                Instant::now()
+            } else {
+                start
+            };
+            d.insert_temp(dwell, (i, start, Instant::now()));
+            if start.elapsed() >= Duration::from_millis(220) {
+                d.insert_temp(egui::Id::unique("preview_hover"), i);
+            }
+        });
+    }
+    if s.desk.animated
+        && resp.hovered()
+        && let Some((id, _)) = st.views[1].filter(|(_, j)| *j == i)
+    {
+        live::image(ui, img_r, id);
+    } else {
+        scene_thumb(ui, img_r, &key, dim, thumbs, want, cmd);
+    }
 
     // Type tag, top-left over the thumbnail. Plain ASCII-ish labels — the
     // bundled font has no ❄ glyph.
@@ -1663,15 +1737,19 @@ fn scene_tile(
         ),
         egui::StrokeKind::Inside,
     );
-    let queued_click =
-        resp.secondary_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.shift));
-    if queued_click && !blocked {
+    let queued_click = resp.secondary_clicked() || (resp.clicked() && ui.input(|i| i.modifiers.shift));
+    let audition = s.desk.cue_library || st.desk.rehearse;
+    if audition && (resp.clicked() || queued_click) && !cb_clicked && !star_clicked && !blocked {
+        cmd.push(UiCommand::Desk(crate::desk::Command::Preview(i)));
+    } else if queued_click && !blocked {
         cmd.push(UiCommand::QueueNext(i));
     } else if resp.clicked() && !cb_clicked && !star_clicked && !blocked {
         cmd.push(UiCommand::GoToScene(i));
     }
     resp.on_hover_text(if blocked {
         format!("{title} ({name}) — out of rotation (scene set off)")
+    } else if audition {
+        format!("{title} · click to preview privately")
     } else if slow {
         format!("{title} ({name}) — under 30 fps in the GPU check · click to cut anyway")
     } else {
@@ -1689,8 +1767,6 @@ fn inspector(
     st: &Status,
     scenes: &[String],
     tab: &mut Tab,
-    thumbs: &mut HashMap<String, egui::TextureHandle>,
-    want: &mut HashMap<String, Instant>,
     cmd: &mut Vec<UiCommand>,
 ) {
     use crate::ui_theme::*;
@@ -1703,7 +1779,7 @@ fn inspector(
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
             ui.spacing_mut().scroll.floating = false;
-            inspector_body(ui, s, st, scenes, tab, thumbs, want, cmd);
+            inspector_body(ui, s, st, scenes, tab, cmd);
         });
 
     // Blackout + Fullscreen, always reachable (1b foot).
@@ -1739,32 +1815,28 @@ fn inspector_body(
     st: &Status,
     scenes: &[String],
     tab: &mut Tab,
-    thumbs: &mut HashMap<String, egui::TextureHandle>,
-    want: &mut HashMap<String, Instant>,
     cmd: &mut Vec<UiCommand>,
 ) {
     use crate::ui_theme::*;
     // Live preview with the accent frame + a "live output" caption baked
     // into its lower-left corner (mockup 1b).
     let name = scenes.get(st.scene).cloned().unwrap_or_default();
-    let title = st
-        .scene_titles
-        .get(st.scene)
-        .cloned()
-        .unwrap_or_else(|| name.clone());
+    let title = st.scene_titles.get(st.scene).cloned().unwrap_or_else(|| name.clone());
     let w = ui.available_width();
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(w, w * 9.0 / 16.0), egui::Sense::hover());
-    let key = format!("scene:{name}");
-    scene_thumb(ui, rect, &key, 1.0, thumbs, want, cmd);
-    ui.painter().rect_stroke(
-        rect,
-        6.0,
-        egui::Stroke::new(1.5, ACCENT),
-        egui::StrokeKind::Inside,
-    );
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, w * 9.0 / 16.0), egui::Sense::hover());
+    if let Some((id, _)) = st.views[0] {
+        live::image(ui, live::fit(rect, st.desk.aspect), id);
+    } else {
+        ui.painter().rect_filled(rect, 6., INSET);
+    }
+    ui.painter()
+        .rect_stroke(rect, 6.0, egui::Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
     let p = ui.painter();
-    let cap = "live output";
+    let cap = if st.views[0].is_some() {
+        "ON AIR"
+    } else {
+        "Waiting for output"
+    };
     let cap_font = egui::FontId::monospace(10.0);
     let cap_w = text_w(p, cap, &cap_font) + 14.0;
     let cap_r = egui::Rect::from_min_max(
@@ -1774,6 +1846,21 @@ fn inspector_body(
     p.rect_filled(cap_r, 4.0, INSET.gamma_multiply(0.85));
     p.text(cap_r.center(), egui::Align2::CENTER_CENTER, cap, cap_font, MUTED);
 
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut s.desk.cue_library, "Preview first");
+        ui.checkbox(&mut s.desk.animated, "Animate hover");
+    });
+    if s.desk.cue_library || st.desk.rehearse || st.desk.due.is_some() {
+        if let Some(i) = st.desk.preview.or(st.next_scene) {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(w, w * 0.36), egui::Sense::hover());
+            live::cue_image(ui, r, st, i);
+            ui.small(format!(
+                "Preview · {}",
+                st.scene_titles.get(i).map_or("", String::as_str)
+            ));
+        }
+        live::transport(ui, st, cmd);
+    }
     // Name left, "bar N of M" right — then the thin cut-progress bar.
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -2295,7 +2382,9 @@ fn pads_view(
             cmd,
             w,
             preview_h,
-            "NOW",
+            "ON AIR",
+            st.desk.aspect,
+            st.views[0].map(|x| x.0),
             scenes.get(st.scene),
             st.scene_titles.get(st.scene).map(String::as_str),
             {
@@ -2314,10 +2403,10 @@ fn pads_view(
             w,
             preview_h,
             "UP NEXT",
+            16. / 9.,
+            st.views[1].filter(|(_, i)| Some(*i) == st.next_scene).map(|x| x.0),
             st.next_scene.and_then(|i| scenes.get(i)),
-            st.next_scene
-                .and_then(|i| st.scene_titles.get(i))
-                .map(String::as_str),
+            st.next_scene.and_then(|i| st.scene_titles.get(i)).map(String::as_str),
             st.next_reason.to_owned(),
         );
     });
@@ -2382,9 +2471,9 @@ fn pads_view(
             st.blackout,
         ),
         (
-            Action::MarkPhrase,
-            "mark section",
-            format!("this beat = bar 1 of {}", s.phrase_bars),
+            Action::MarkDownbeat,
+            "mark downbeat",
+            "this beat = beat 1".into(),
             PadKind::Warn,
             false,
         ),
@@ -2630,6 +2719,8 @@ fn pad_preview(
     w: f32,
     h: f32,
     title: &str,
+    aspect: f32,
+    feed: Option<egui::TextureId>,
     scene: Option<&String>,
     disp: Option<&str>,
     line: String,
@@ -2668,17 +2759,14 @@ fn pad_preview(
         egui::pos2(rect.min.x + gut + 6.0 + avail.x / 2.0, rect.center().y),
         egui::vec2(iw, ih),
     );
-    if let Some(name) = scene {
+    if let Some(id) = feed {
+        live::image(ui, live::fit(tr, aspect), id);
+    } else if let Some(name) = scene.filter(|_| title != "ON AIR") {
         let key = format!("scene:{name}");
         scene_thumb(ui, tr, &key, 1.0, thumbs, want, cmd);
     } else {
         p.rect_filled(tr, 4.0, RAISED);
-        p.rect_stroke(
-            tr,
-            4.0,
-            egui::Stroke::new(1.0, BORDER),
-            egui::StrokeKind::Inside,
-        );
+        p.rect_stroke(tr, 4.0, egui::Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
     }
     // Name + timing caption inside the frame, lower-left — the display
     // title, while `scene` (the id) stays the thumbnail key.

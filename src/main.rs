@@ -51,6 +51,7 @@ mod teach;
 mod config;
 mod dancer;
 mod director;
+mod desk;
 mod editor;
 mod fx_timing;
 mod gfx;
@@ -211,6 +212,7 @@ enum AppEvent {
 
 /// Work the event thread hands to the render thread.
 enum Msg {
+    Desk(desk::Command),
     Countdown(nye::Command),
     ClearVariation,
     Resize(u32, u32),
@@ -732,6 +734,7 @@ fn render_loop(
     let mut countdown = nye::Player::load();
     let mut held = false;
     let mut rotation = rotation::Rotation::default();
+    let mut rig = desk::Rig::default();
     let mut variations = variations::Variations::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
@@ -832,8 +835,15 @@ fn render_loop(
                 Msg::Countdown(command) => countdown.command(command),
                 Msg::ClearVariation => variations.active = None,
                 Msg::Resize(w, h) => r.note_size(w, h),
-                Msg::GoToScene(i) => dir.cut_to(i),
-                Msg::QueueNext(i) => dir.queue_next(i),
+                Msg::Desk(c) => rig.inbox.push(c),
+                Msg::GoToScene(i) => {
+                    rig.direct();
+                    dir.cut_to(i);
+                }
+                Msg::QueueNext(i) => {
+                    rig.direct();
+                    dir.queue_next(i);
+                }
                 Msg::PerfCheck => {
                     if let Some(chk) = check.take() {
                         // Pressed again = cancel: hand the user's scene back.
@@ -848,18 +858,30 @@ fn render_loop(
                 }
                 Msg::Release(Action::HoldEcho) => HOLD_ECHO.store(false, Ordering::Relaxed),
                 Msg::Release(Action::HoldBurst) => dancer.burst.release(),
-                Msg::Release(_) => {}
-                Msg::Act(a) => apply_render(
-                    &mut r,
-                    &mut dir,
-                    &mut dancer,
-                    &mut blackout,
-                    &audio,
-                    &shared,
-                    a,
-                ),
+                Msg::Release(a) => {
+                    if let Some(k) = desk::buttons().iter().position(|x| *x == a) {
+                        rig.inbox.push(desk::Command::Release(k));
+                    }
+                }
+                Msg::Act(a) => {
+                    if matches!(
+                        a,
+                        Action::NextScene
+                            | Action::PrevScene
+                            | Action::ModeManual
+                            | Action::ModeStatic
+                            | Action::ModeAuto
+                    ) {
+                        rig.direct();
+                    }
+                    apply_render(&mut r, &mut dir, &mut dancer, &mut blackout, &audio, &shared, a);
+                }
                 Msg::LoadSong(path, fresh) => {
-                    eprintln!("Timeline: load song {}{}", path.display(), if fresh { " (new set)" } else { "" });
+                    eprintln!(
+                        "Timeline: load song {}{}",
+                        path.display(),
+                        if fresh { " (new set)" } else { "" }
+                    );
                     if fresh {
                         // A new set: keep the old show (saved if it has
                         // changes), stop it, and start an empty timeline.
@@ -1661,9 +1683,79 @@ fn render_loop(
         countdown.tick(now, venue_bar, |slot, pixels| r.upload_countdown(slot, pixels));
         let takeover = countdown.status.live;
         let live = !in_show && check.is_none() && !takeover;
-        if held && live { dir.resume_live(pos); }
+        let controls = if live && s.mode == Mode::Auto {
+            desk::mix(&s)
+        } else {
+            Default::default()
+        };
+        controls.apply(&mut s);
+        let operator_cut = rig.update(
+            &mut dir,
+            &s,
+            &allowed,
+            &usable,
+            &shared.scene_names,
+            pos,
+            f.downbeat as f64,
+            live,
+            || {
+                let st = lock(&shared.status);
+                (
+                    record_palette(&st.palette_now),
+                    st.fx,
+                    st.timed_fx.map_or(s.fx_amt, |p| p.wet),
+                )
+            },
+            now,
+        );
+        if operator_cut && !usable.contains(&dir.scene) {
+            usable.push(dir.scene);
+        }
+        if let Some(shot) = &rig.recall {
+            s.palette = shot.palette.clone();
+            s.fx_auto = false;
+            s.fx = shot.fx;
+            s.fx_amt = shot.amount;
+            s.dancer_enabled = shot.dancer;
+            s.dancer_style = Some(shot.style.min(dancer::STYLES.len() - 1));
+            if let Some(i) = shot
+                .clip
+                .as_ref()
+                .and_then(|id| shared.clip_names.iter().position(|n| n == id))
+                && dancer.current() != Some(i)
+            {
+                dancer.request(i);
+            }
+            s.show_params.insert(shot.scene.clone(), shot.controls.clone());
+        }
+        if let Some(p) = &rig.palette {
+            s.palette = p.clone();
+        }
+        if let Some((fx, amt)) = rig.effect {
+            s.fx = fx;
+            s.fx_amt = amt;
+            s.fx_auto = false;
+        }
+        if let Some((_, fx, _)) = rig.momentary {
+            s.fx = fx;
+            s.fx_auto = false;
+        }
+        let clean_output = live && rig.state.clean;
+        if clean_output {
+            s.fx_auto = false;
+            s.fx = Fx::Off;
+            s.accent_auto = false;
+            s.echo = Tristate::Off;
+            s.dancer_enabled = false;
+            s.camera_layer = config::CamLayer::Off;
+        }
+        if held && live {
+            dir.resume_live(pos);
+        }
         held = takeover && !in_show;
-        if held { s.mode = Mode::Manual; }
+        if held {
+            s.mode = Mode::Manual;
+        }
         if live && s.mode == Mode::Auto && usable.is_empty() && r.scene_name(dir.scene) != "void" {
             if let Some(i) = r.usable_scenes().into_iter().find(|&i| r.scene_name(i) == "void") {
                 dir.cut_to(i);
@@ -1680,19 +1772,35 @@ fn render_loop(
         // Only an unqueued cut initiated inside the director may borrow
         // native controls. A Look, direct scene click or show owns its shot.
         let before = dir.scene;
-        let pinned = dir.next_queued || glide.is_some();
+        let pinned = dir.next_queued || glide.is_some() || operator_cut;
+        let actual_mode = s.mode;
+        if live && (operator_cut || rig.holding()) {
+            s.mode = Mode::Manual;
+        }
         let ev = dir.update(&f, pos, dt, &usable, &s);
+        s.mode = actual_mode;
+        if dir.scene != before {
+            rig.direct();
+            rig.current = Some(dir.scene);
+        }
         if !held {
-            let arrival = (ev.cut && before != dir.scene && !pinned).then_some(
-                if ev.drop { variations::Role::Drop } else { variations::Role::Rotation }
-            );
+            let arrival = (ev.cut && before != dir.scene && !pinned).then_some(if ev.drop {
+                variations::Role::Drop
+            } else {
+                variations::Role::Rotation
+            });
             let name = r.scene_name(dir.scene);
             variations.update(name, dir.scene_started, &s, live, arrival, || {
-                lock(&shared.looks).iter().filter(|l| l.scene.as_deref() == Some(name)
-                    && l.variation.is_some()).cloned().collect()
+                lock(&shared.looks)
+                    .iter()
+                    .filter(|l| l.scene.as_deref() == Some(name) && l.variation.is_some())
+                    .cloned()
+                    .collect()
             });
         }
-        if let Some(v) = &variations.active {
+        if let Some(v) = &variations.active
+            && rig.recall.is_none()
+        {
             v.overlay(r.scene_name(dir.scene), &mut s);
         }
         if live && s.mode == Mode::Auto && dir.next.is_none() && usable.len() > 1 {
@@ -1826,15 +1934,14 @@ fn render_loop(
         }
         dancer.bpm = f.bpm;
         // Breakdowns and drops re-pick the dancer too (graceful <-> driving).
-        if (ev.cut || ev.phrase || ev.mode_change) && s.mode != Mode::Manual && dancer.enabled {
+        if (ev.cut || ev.phrase || ev.mode_change)
+            && s.mode != Mode::Manual
+            && dancer.enabled
+            && !rig.state.dancer
+            && rig.recall.is_none()
+        {
             let intensity = dir.intensity;
-            dancer.on_cut(
-                intensity,
-                || dir.rand(),
-                s.dancer_style,
-                s.canon,
-                &s.disabled_clips,
-            );
+            dancer.on_cut(intensity, || dir.rand(), s.dancer_style, s.canon, &s.disabled_clips);
         }
         // Disintegrate on a drop: the payoff of the breakdown. Not in Manual
         // (nothing moves by itself there) nor during a timeline show (a
@@ -1852,7 +1959,7 @@ fn render_loop(
             s.dancer_size,
             s.dancer_trails,
             &s.disabled_clips,
-            s.mode != Mode::Manual,
+            s.mode != Mode::Manual && !rig.state.dancer && rig.recall.is_none(),
         );
         let base_meta = ai::scene_meta(r.scene_name(dir.scene));
         let clean = base_meta.clean;
@@ -1918,14 +2025,30 @@ fn render_loop(
             }
             trans_scene = dir.scene;
         }
-        let accents_on = if in_show { s.accent_shows } else { s.accent_auto && s.mode != Mode::Manual };
+        let accents_on = if in_show {
+            s.accent_shows
+        } else {
+            s.accent_auto && s.mode != Mode::Manual
+        };
         // A show can take over or end without switching the base scene.
         let shot_changed = accent_scene.replace((dir.scene, in_show)) != Some((dir.scene, in_show));
         let base = r.scene_name(dir.scene);
-        let show_accent = show_fx.accent.as_deref().filter(|_| in_show).and_then(|n| r.accent_index(n));
-        let base_ok = r.accents_available() && !r.is_heavy(dir.scene)
-            && !base.starts_with("video_") && !base_meta.flight && !takeover;
-        let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
+        let show_accent = show_fx
+            .accent
+            .as_deref()
+            .filter(|_| in_show)
+            .and_then(|n| r.accent_index(n));
+        let base_ok = r.accents_available()
+            && !r.is_heavy(dir.scene)
+            && !base.starts_with("video_")
+            && !base_meta.flight
+            && !takeover
+            && !clean_output;
+        let acc_amt = if show_accent.is_some() {
+            s.accent_amt.max(0.6)
+        } else {
+            s.accent_amt
+        };
         if !base_ok {
             // A fade from the previous shot must never leak onto footage.
             accent_layer.reset();
@@ -1985,7 +2108,11 @@ fn render_loop(
             echo_mode = Tristate::On;
             echo_amt = a * (0.35 + 0.65 * p);
         }
-        let echo_now = echo_fx.tick(dt, echo_mode, echo_amt.clamp(0.0, 1.0), echo_ok, f.calm);
+        let echo_now = if clean_output {
+            0.
+        } else {
+            echo_fx.tick(dt, echo_mode, echo_amt.clamp(0.0, 1.0), echo_ok, f.calm)
+        };
         if live && (busy || accent.is_some() || echo_now > 0.01) && trans_test.is_none() {
             dir.flash = 0.0;
         }
@@ -2000,7 +2127,11 @@ fn render_loop(
             let target = show.unwrap_or_else(|| s.finish_for(r.scene_name(dir.scene)));
             finish_now = config::Finish::lerp(&finish_now, &target, (dt * 6.0).min(1.0));
             let (lens, post) = finish_now.uniforms();
-            r.set_finish(lens, post);
+            if clean_output {
+                r.set_finish([0.; 4], [0.; 4]);
+            } else {
+                r.set_finish(lens, post);
+            }
         }
 
         // Tempo changes ease in; position only ever moves forward smoothly.
@@ -2009,7 +2140,7 @@ fn render_loop(
         // easing back after it.
         let drive_target = match show_fx.drive {
             Some((x, p)) if in_show => 1.0 + (x.clamp(0.65, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
-            _ => 1.0,
+            _ => 0.65 + 0.7 * controls.energy.clamp(0., 1.),
         };
         drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
         let speed_target = (1.0 - 0.45 * f.calm) * drive_now;
@@ -2044,23 +2175,23 @@ fn render_loop(
         // (blackout's fade is far too slow for this). `dir.fill_strobe` is
         // the auto-pilot strobing a detected fill — suppressed on
         // tunnel/flight scenes, where it reads as jerky (AGENTS.md).
-        let fill_strobe = dir.fill_strobe
-            && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
+        let fill_strobe = dir.fill_strobe && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
         // Photosensitive-safe turns every strobe off; fills still stutter
         // video scenes (`vbeat.fill`), which is motion, not light.
         if rotation_log && logged_scene != Some((dir.scene, takeover)) {
             logged_scene = Some((dir.scene, takeover));
-            eprintln!("rotation t={:.3} scene={} takeover={takeover} drop={} variation={} fx={effective_fx:?} fps={fps:.0}",
-                now.duration_since(log_origin).as_secs_f32(), r.scene_name(dir.scene),
-                ev.drop, variations.active.is_some());
+            eprintln!(
+                "rotation t={:.3} scene={} takeover={takeover} drop={} variation={} fx={effective_fx:?} fps={fps:.0}",
+                now.duration_since(log_origin).as_secs_f32(),
+                r.scene_name(dir.scene),
+                ev.drop,
+                variations.active.is_some()
+            );
         }
-        let strobe_live = !takeover && !s.photo_safe && (STROBE.load(Ordering::Relaxed) || fill_strobe);
+        let strobe_live =
+            !clean_output && !takeover && !s.photo_safe && (STROBE.load(Ordering::Relaxed) || fill_strobe);
         r.set_safe(s.photo_safe);
-        let strobe_gate = if strobe_live && f.onset < 0.45 {
-            0.0
-        } else {
-            1.0
-        };
+        let strobe_gate = if strobe_live && f.onset < 0.45 { 0.0 } else { 1.0 };
 
         // Video clip scenes: advance the play head (speed follows the
         // smoothed drive, or locked to the bar for `@video-lock` scenes,
@@ -2210,12 +2341,12 @@ fn render_loop(
             bpm: f.bpm,
             build: f.build,
             scene_time: (now - dir.scene_started).as_secs_f32(),
-            intensity: dir.intensity,
+            intensity: (dir.intensity * (0.5 + controls.energy)).clamp(0., 1.),
             hue: dir.hue,
             seed: dir.seed,
             // The cut flash is a full-frame white: off in safe mode.
             // No cut flash on tunnels and flights (AGENTS §2: reads as jerky).
-            flash: if s.photo_safe || crate::ai::scene_meta(r.scene_name(dir.scene)).flight {
+            flash: if clean_output || s.photo_safe || crate::ai::scene_meta(r.scene_name(dir.scene)).flight {
                 0.0
             } else {
                 dir.flash
@@ -2449,11 +2580,18 @@ fn render_loop(
         }
         // Resolve after live lyrics and sign cleanup. The newest active Neon
         // cue owns the tubes. Other styles still use their own SDF slots.
-        let newest = text_slots.iter().flatten()
+        let newest = text_slots
+            .iter()
+            .flatten()
             .filter(|ts| ts.neon && ts.out_at.is_none())
             .max_by(|a, b| a.born.total_cmp(&b.born));
-        r.set_words(newest.map(|ts| (ts.spec.text.as_str(), ts.spec.pos)), on_sign);
-        let text_arg = (any_text && !on_sign).then_some(&text_u);
+        r.set_words(
+            newest
+                .filter(|_| !clean_output)
+                .map(|ts| (ts.spec.text.as_str(), ts.spec.pos)),
+            on_sign,
+        );
+        let text_arg = (any_text && !on_sign && !clean_output).then_some(&text_u);
         // Stream overlays: now-playing card, branding, ticker.
         if shared.np_replay.swap(false, Ordering::Relaxed) {
             overlays.replay_card(now_t);
@@ -2484,6 +2622,10 @@ fn render_loop(
         // A native 3D show's controls (Speed, Reactivity, its own knobs).
         let nt = showparams::tweak(&s.show_params, r.scene_name(dir.scene));
         r.set_native_tweak(nt);
+        if clean_output {
+            ov_u = None;
+            dancer_u = None;
+        }
         if let Err(e) = r.render(dir.scene, &u, dancer_u.as_ref(), text_arg, ov_u.as_ref()) {
             eprintln!("render error: {e}");
         }
@@ -2500,7 +2642,30 @@ fn render_loop(
                 .as_ref()
                 .and_then(|n| shared.clip_names.iter().position(|c| c == n))
                 .and_then(|i| shared.clip_titles.get(i).cloned());
+            if live && !clean_output && !rig.state.replay {
+                let id = r.scene_name(dir.scene);
+                rig.observe(
+                    now,
+                    dir.scene,
+                    &shared.scene_names,
+                    desk::Shot {
+                        scene: id.into(),
+                        palette: record_palette(pal),
+                        fx: selected_fx,
+                        amount: s.fx_amt,
+                        dancer: s.dancer_enabled,
+                        style: dancer.style,
+                        clip: clip_now.clone(),
+                        controls: s.show_params.get(id).cloned().unwrap_or_default(),
+                    },
+                );
+            }
+            rig.state.gpu_ms = r.gpu_ms();
+            let (width, height) = r.size();
+            rig.state.aspect = width as f32 / height.max(1) as f32;
             *lock(&shared.status) = Status {
+                desk: rig.state.clone(),
+                views: [None; 2],
                 looks: Vec::new(), // filled by the event thread when the panel draws
                 look_notice: None,
                 bpm: f.bpm,
@@ -2567,6 +2732,7 @@ fn render_loop(
             }
         }
     }
+    rig.tape.stop(Instant::now());
 }
 
 /// Fold a finished GPU baseline into the rig: persist `perf.json`, publish
@@ -2686,6 +2852,18 @@ fn apply_render(
             HOLD_ECHO.store(true, Ordering::Relaxed);
             HOLD_ECHO_BEATS.store(0, Ordering::Relaxed);
         }
+        Action::Pad1
+        | Action::Pad2
+        | Action::Pad3
+        | Action::Pad4
+        | Action::Pad5
+        | Action::Pad6
+        | Action::Pad7
+        | Action::Pad8
+        | Action::TakeNow
+        | Action::TakeBar
+        | Action::TakePhrase
+        | Action::CancelTake => {}
         Action::ToggleCamera => {
             if s.camera_layer == config::CamLayer::Off {
                 s.camera_layer = match s.camera_layer_last {
@@ -2862,7 +3040,62 @@ impl App {
     }
 
     fn apply(&mut self, action: Action, event_loop: &ActiveEventLoop) {
+        if let Some(k) = desk::buttons().iter().position(|a| *a == action) {
+            let Some(sh) = self.shared.clone() else { return };
+            let pad = {
+                let s = lock(&sh.settings);
+                desk::pad(&s, 8 * s.desk.bank.min(5) + k)
+            };
+            let Some((kind, id)) = pad.target.split_once(':') else {
+                return;
+            };
+            let rehearsal = lock(&sh.status).desk.rehearse;
+            match kind {
+                "scene" => {
+                    if let Some(i) = sh.scene_names.iter().position(|n| n == id) {
+                        self.send(Msg::Desk(desk::Command::Preview(i)));
+                        if !rehearsal
+                            && let Some(t) = [desk::Launch::Now, desk::Launch::Bar, desk::Launch::Phrase]
+                                .get(pad.trigger.wrapping_sub(1))
+                        {
+                            self.send(Msg::Desk(desk::Command::Take(*t)));
+                        }
+                    }
+                }
+                "event" if !lock(&sh.status).countdown.busy => self.send(Msg::Countdown(nye::Command::Begin(
+                    nye::Mode::Rehearse,
+                    nye::next_midnight(),
+                    0,
+                    String::new(),
+                    false,
+                ))),
+                "fx" => {
+                    if let Some(f) = Fx::ALL.into_iter().find(|f| format!("{f:?}") == id) {
+                        if rehearsal {
+                            self.send(Msg::Desk(desk::Command::TestFx(f)))
+                        } else if pad.trigger == 1 {
+                            self.send(Msg::Desk(desk::Command::Momentary(Some((k, f)))))
+                        } else {
+                            self.remote_cmd(event_loop, remote::RemoteCmd::Set(remote::SetKey::Fx(f)))
+                        }
+                    }
+                }
+                _ if rehearsal => {}
+                "look" => self.remote_cmd(event_loop, remote::RemoteCmd::Look(id.into())),
+                "act" => {
+                    if let Some(a) = Action::ALL.into_iter().find(|a| !a.is_hold() && format!("{a:?}") == id) {
+                        self.apply(a, event_loop);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         match action {
+            Action::TakeNow => self.send(Msg::Desk(desk::Command::Take(desk::Launch::Now))),
+            Action::TakeBar => self.send(Msg::Desk(desk::Command::Take(desk::Launch::Bar))),
+            Action::TakePhrase => self.send(Msg::Desk(desk::Command::Take(desk::Launch::Phrase))),
+            Action::CancelTake => self.send(Msg::Desk(desk::Command::Cancel)),
             Action::Fullscreen => {
                 if let Some(w) = &self.window {
                     toggle_fullscreen(w);
@@ -3581,6 +3814,8 @@ impl App {
     /// A command from the panel or the editor window.
     fn ui_command(&mut self, c: UiCommand, shared: &Shared, event_loop: &ActiveEventLoop) {
         match c {
+            UiCommand::ReleasePad => self.send(Msg::Desk(desk::Command::Momentary(None))),
+            UiCommand::Desk(c) => self.send(Msg::Desk(c)),
             UiCommand::Countdown(c) => self.send(Msg::Countdown(c)),
             UiCommand::Do(a) => self.apply(a, event_loop),
             UiCommand::GoToScene(i) => {
@@ -4935,6 +5170,14 @@ fn main() -> Result<()> {
     };
     event_loop.run_app(&mut app)?;
     Ok(())
+}
+
+fn record_palette(id: &str) -> String {
+    if id.starts_with("art#") {
+        palettes::ART.into()
+    } else {
+        id.into()
+    }
 }
 
 /// The on-air scene's controls for the remote (`state.scene_controls`), in

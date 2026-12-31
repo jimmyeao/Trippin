@@ -74,7 +74,7 @@ impl Event {
     }
 }
 
-fn next_midnight() -> String {
+pub(crate) fn next_midnight() -> String {
     let now = Local::now();
     Local
         .with_ymd_and_hms(now.year() + 1, 1, 1, 0, 0, 0)

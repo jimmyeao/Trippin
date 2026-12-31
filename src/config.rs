@@ -61,10 +61,22 @@ pub enum Action {
     HoldBurst,
     /// The camera layer off, or back on as it was (`camera_layer_last`).
     ToggleCamera,
+    Pad1,
+    Pad2,
+    Pad3,
+    Pad4,
+    Pad5,
+    Pad6,
+    Pad7,
+    Pad8,
+    TakeNow,
+    TakeBar,
+    TakePhrase,
+    CancelTake,
 }
 
 impl Action {
-    pub const ALL: [Action; 44] = [
+    pub const ALL: [Action; 56] = [
         Action::NextScene,
         Action::PrevScene,
         Action::ModeAuto,
@@ -109,6 +121,18 @@ impl Action {
         Action::HoldEcho,
         Action::HoldBurst,
         Action::ToggleCamera,
+        Action::Pad1,
+        Action::Pad2,
+        Action::Pad3,
+        Action::Pad4,
+        Action::Pad5,
+        Action::Pad6,
+        Action::Pad7,
+        Action::Pad8,
+        Action::TakeNow,
+        Action::TakeBar,
+        Action::TakePhrase,
+        Action::CancelTake,
     ];
 
     pub fn label(self) -> &'static str {
@@ -156,13 +180,25 @@ impl Action {
             Action::CycleEcho => "Echo trails: auto / on / off",
             Action::HoldEcho => "Echo trails while held",
             Action::HoldBurst => "Dancer bursts while held, re-forms on release",
+            Action::Pad1 => "Live pad 1 (current bank)",
+            Action::Pad2 => "Live pad 2 (current bank)",
+            Action::Pad3 => "Live pad 3 (current bank)",
+            Action::Pad4 => "Live pad 4 (current bank)",
+            Action::Pad5 => "Live pad 5 (current bank)",
+            Action::Pad6 => "Live pad 6 (current bank)",
+            Action::Pad7 => "Live pad 7 (current bank)",
+            Action::Pad8 => "Live pad 8 (current bank)",
+            Action::TakeNow => "Take preview now",
+            Action::TakeBar => "Take preview on next bar",
+            Action::TakePhrase => "Take preview on next phrase",
+            Action::CancelTake => "Cancel take or clear preview",
             Action::ToggleCamera => "Camera layer on / off",
         }
     }
 
     /// A hold action: on while its key or pad is down, off on release.
     pub fn is_hold(self) -> bool {
-        matches!(self, Action::HoldEcho | Action::HoldBurst)
+        matches!(self, Action::HoldEcho | Action::HoldBurst) || crate::desk::buttons().contains(&self)
     }
 
     /// The Look slot (1..=8) this action recalls, if it is one of `Look1..8`.
@@ -233,6 +269,18 @@ impl Action {
             | Action::Look6
             | Action::Look7
             | Action::Look8
+            | Action::Pad1
+            | Action::Pad2
+            | Action::Pad3
+            | Action::Pad4
+            | Action::Pad5
+            | Action::Pad6
+            | Action::Pad7
+            | Action::Pad8
+            | Action::TakeNow
+            | Action::TakeBar
+            | Action::TakePhrase
+            | Action::CancelTake
             | Action::NextTheme => "",
         }
     }
@@ -648,6 +696,9 @@ pub struct WledLight {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(skip)]
+    pub performance_lock: bool,
+    pub desk: crate::desk::Desk,
     pub keys: BTreeMap<Action, String>,
     /// MIDI input port to listen on ("" = off). Note-on presses fire the
     /// action bound in `midi_notes`.
@@ -916,6 +967,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            performance_lock: false,
+            desk: Default::default(),
             keys: Action::ALL
                 .iter()
                 .map(|a| (*a, a.default_key().to_string()))

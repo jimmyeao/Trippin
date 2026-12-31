@@ -361,6 +361,18 @@ impl Rotation {
         // the whole pool, even when every usable scene is a laser rig.
         let best_repeat = choices.iter().map(|c| c.repeat).min().unwrap_or_default();
         choices.retain(|c| c.repeat == best_repeat);
+        // Variety only breaks ties after all repeat and availability rules.
+        let variety = crate::desk::mix(s).variety;
+        if variety < 0.4 {
+            let fav = |c: &Candidate| s.favourite_scenes.iter().any(|n| n == name(c.index));
+            if choices.iter().any(fav) {
+                choices.retain(fav);
+            }
+        } else if variety > 0.6 && choices.len() > 2 {
+            choices.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+            let threshold = choices[(choices.len() - 1) / 2].seconds;
+            choices.retain(|c| c.seconds <= threshold);
+        }
         let mass = |c: &Candidate| if c.distance.is_none() { weight } else { 1.0 };
         let mut best = None;
         for _ in 0..choices.len().min(3) {
