@@ -255,6 +255,9 @@ fn bucket(f: &Features) -> usize {
 pub struct Auto {
     name: &'static str,
     bucket: usize,
+    /// Last distinct gradient across all moods. Styles often share names
+    /// between their groove, driving and peak families.
+    previous: Option<&'static str>,
     /// Rotation cursor per bucket — consecutive visits cycle its list.
     idx: [usize; 4],
     /// Beat clock when the live pick took effect.
@@ -271,6 +274,7 @@ impl Default for Auto {
             name: "rainbow",
             bucket: usize::MAX,
             idx: [0; 4],
+            previous: None,
             since: f64::MIN,
             last_move: f64::MIN,
             cand: None,
@@ -287,17 +291,26 @@ impl Auto {
             || beat - self.since < 16.0 || beat - self.last_move < 32.0 {
             return false;
         }
-        let list = Self::family(b, over);
-        for offset in 1..=list.len() {
-            let index = (self.idx[b] + offset) % list.len();
-            if list[index] != self.name {
-                self.name = list[index];
-                self.idx[b] = index;
-                self.last_move = beat;
-                return true;
-            }
+        if !self.advance(b, over) {
+            return false;
         }
-        false
+        self.last_move = beat;
+        true
+    }
+
+    /// Walk the Style's order from its cursor. Prefer a third colour to
+    /// bouncing straight back, but keep two-colour families cycling.
+    fn advance(&mut self, b: usize, over: Option<&[Vec<&'static str>; 4]>) -> bool {
+        let list = Self::family(b, over);
+        let next = (1..=list.len())
+            .map(|offset| (self.idx[b] + offset) % list.len())
+            .filter(|&i| list[i] != self.name)
+            .min_by_key(|&i| Some(list[i]) == self.previous);
+        let Some(i) = next else { return false };
+        self.idx[b] = i;
+        self.previous = Some(self.name);
+        self.name = list[i];
+        true
     }
 
     fn family<'a>(b: usize, over: Option<&'a [Vec<&'static str>; 4]>) -> &'a [&'static str] {
@@ -331,9 +344,7 @@ impl Auto {
         } else if let Some((_, since)) = self.cand.filter(|(cb, _)| *cb == b) {
             if beat - since >= HOLD && beat - self.since >= DWELL {
                 self.bucket = b;
-                self.idx[b] += 1;
-                let list = Self::family(b, over);
-                self.name = list[self.idx[b] % list.len()];
+                self.advance(b, over);
                 self.since = beat;
                 self.cand = None;
             }
@@ -554,6 +565,34 @@ mod tests {
         f.energy = 0.9;
         a.pick_in(&f, 65., Some(&family));
         assert!(MOODS[3].contains(&a.pick_in(&f, 67., Some(&family))));
+    }
+
+    #[test]
+    fn shared_families_do_not_restart_on_the_colour_already_on_screen() {
+        let mut a = Auto::default();
+        a.start_with("cyber");
+        let mut lists: [Vec<&str>; 4] = Default::default();
+        lists[1] = vec!["cyber", "magenta", "party"];
+        lists[2] = vec!["cyber", "magenta", "party", "sunset"];
+        let groove = feats(0., 0.32, 0.);
+        let driving = feats(0., 0.60, 0.);
+        let mut last = "cyber";
+        let mut previous = "";
+        for step in 0..16 {
+            let b = step % 2 + 1;
+            let f = if b == 1 { &groove } else { &driving };
+            let beat = step as f64 * 16.;
+            assert_eq!(a.pick_in(f, beat, Some(&lists)), last);
+            let next = a.pick_in(f, beat + 2., Some(&lists));
+            assert!(lists[b].contains(&next));
+            assert_ne!(next, last);
+            assert_ne!(next, previous);
+            (previous, last) = (last, next);
+        }
+        lists[1] = vec![last, last];
+        a.pick_in(&groove, 256., Some(&lists));
+        assert_eq!(a.pick_in(&groove, 258., Some(&lists)), last);
+        assert_eq!(a.previous, Some(previous));
     }
 
     #[test]
