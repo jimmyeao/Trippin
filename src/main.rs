@@ -3356,10 +3356,18 @@ impl App {
             midimap::Msg::NoteOff { num, .. } => self.midi_release(num),
             _ => {}
         }
-        let cmds = {
+        let scene = lock(&sh.status).scene;
+        let (release, cmds) = {
             let s = lock(&sh.settings);
-            self.midi_router.route(&s.midi_map, m)
+            let id = sh.scene_names.get(scene).map_or("", String::as_str);
+            (
+                self.midi_router.released(&s.midi_map, m),
+                self.midi_router.route_live(&s, id, m),
+            )
         };
+        if let Some(a) = release {
+            self.send(Msg::Release(a));
+        }
         for c in cmds {
             self.remote_cmd(event_loop, c);
         }
@@ -3482,6 +3490,16 @@ impl App {
                         SetKey::Fx(fx) => {
                             s.fx_auto = false;
                             s.fx = fx;
+                        }
+                        SetKey::Director(k, v) => {
+                            let m = desk::mix_mut(&mut s);
+                            match k {
+                                0 => m.energy = v,
+                                1 => m.variety = v,
+                                2 => m.complexity = v,
+                                3 => m.pace = v,
+                                _ => return,
+                            }
                         }
                         SetKey::FxAmt(v) => s.fx_amt = v,
                         SetKey::FxAuto(b) => s.fx_auto = b,
@@ -3679,6 +3697,7 @@ impl App {
                     "palette_now": st.palette_now,
                     "random_order": s.random_order,
                     "phrase_bars": s.phrase_bars,
+                    "director_mix": desk::mix(&s),
                     "fx_amt": s.fx_amt,
                     "fx_auto": s.fx_auto,
                     "dancer_size": s.dancer_size,

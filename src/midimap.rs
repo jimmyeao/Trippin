@@ -41,6 +41,7 @@ impl Src {
 /// A slider a knob or fader can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Control {
+    Director(u8),
     FxAmt,
     AccentAmt,
     EchoAmt,
@@ -62,7 +63,11 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 25] = [
+    pub const ALL: [Control; 29] = [
+        Control::Director(0),
+        Control::Director(1),
+        Control::Director(2),
+        Control::Director(3),
         Control::FxAmt,
         Control::AccentAmt,
         Control::EchoAmt,
@@ -92,6 +97,12 @@ impl Control {
 
     pub fn label(self) -> String {
         match self {
+            Control::Director(k) => format!(
+                "Auto · {}",
+                ["Energy", "Variety", "Complexity", "Pace"]
+                    .get(k as usize)
+                    .unwrap_or(&"?")
+            ),
             Control::FxAmt => "Effect strength".into(),
             Control::AccentAmt => "Accent amount".into(),
             Control::EchoAmt => "Echo amount".into(),
@@ -113,11 +124,55 @@ impl Control {
         }
     }
 
+    /// Inverse of cmd. Whole controls need a full step for a relative tick.
+    fn value(self, s: &crate::config::Settings, scene: &str) -> Option<(f32, f32)> {
+        use Control::*;
+        let mut step = 1.0 / 127.0;
+        let v = match self {
+            Director(k) => {
+                let m = crate::desk::mix(s);
+                *[m.energy, m.variety, m.complexity, m.pace].get(k as usize)?
+            }
+            FxAmt => s.fx_amt,
+            AccentAmt => s.accent_amt,
+            EchoAmt => s.echo_amt,
+            DancerSize => (s.dancer_size - 0.4) / 0.6,
+            CameraAmt => s.camera_amt,
+            CameraTol => s.camera_tol,
+            RotoAmt => s.roto_amt,
+            RotoDetail => s.roto_detail,
+            RotoInk => s.roto_ink,
+            RotoBands => {
+                step = 1.0 / 6.;
+                (s.roto_bands as f32 - 2.) * step
+            }
+            RotoPal => s.roto_pal,
+            BrandOpacity => (s.brand_opacity - 0.1) / 0.9,
+            NpSize => (s.np_size - 0.5) / 1.5,
+            Finish(k) => s.finish_for(scene).get(k as usize),
+            SceneCtl(k) => {
+                let (_, rows) = crate::remote_scene_controls(s, scene);
+                let row = rows.get(k as usize)?;
+                let min = row["min"].as_f64()?;
+                let range = row["max"].as_f64()? - min;
+                if range <= 0. {
+                    return None;
+                }
+                if row["whole"].as_bool()? {
+                    step = 1. / range as f32;
+                }
+                ((row["value"].as_f64()? - min) / range) as f32
+            }
+        };
+        Some((v.clamp(0., 1.), step))
+    }
+
     /// The command that sets this control to `v` (0..1 across its range).
     pub fn cmd(self, v: f32) -> RemoteCmd {
         let v = v.clamp(0.0, 1.0);
         let lerp = |a: f32, b: f32| a + (b - a) * v;
         RemoteCmd::Set(match self {
+            Control::Director(k) => SetKey::Director(k, v),
             Control::FxAmt => SetKey::FxAmt(v),
             Control::AccentAmt => SetKey::AccentAmt(v),
             Control::EchoAmt => SetKey::EchoAmt(v),
@@ -249,10 +304,69 @@ impl Msg {
 /// button on a CC fires once as it crosses upward through 64.
 #[derive(Default)]
 pub struct Router {
+    pickup: std::collections::HashMap<Src, (Control, String, u8, Option<f32>)>,
     last_cc: std::collections::HashMap<(u8, u8), u8>,
 }
 
 impl Router {
+    pub fn route_live(&mut self, s: &crate::config::Settings, scene: &str, msg: Msg) -> Vec<RemoteCmd> {
+        if let Msg::Cc { val, ch, num } = msg {
+            let src = Src::Cc { ch, num };
+            if let Some(Target::Control(c)) = s.midi_map.iter().find(|b| b.src == src).map(|b| &b.target) {
+                let relative = s.desk.relative.contains(&src);
+                if relative || s.desk.pickup {
+                    let Some((v, step)) = c.value(s, scene) else {
+                        self.pickup.remove(&src);
+                        return Vec::new();
+                    };
+                    if relative {
+                        self.pickup.remove(&src);
+                        let delta = match val {
+                            0 | 64 => return Vec::new(),
+                            1..=63 => val as f32,
+                            _ => val as f32 - 128.,
+                        };
+                        return vec![c.cmd(v + delta * step)];
+                    }
+                    let scope = match c {
+                        Control::Director(_) => s.style.as_deref().unwrap_or(""),
+                        Control::SceneCtl(_) | Control::Finish(_) => scene,
+                        _ => "",
+                    };
+                    let goal = (v * 127.).round() as u8;
+                    let prev = self.pickup.get(&src).filter(|(ctl, key, ..)| ctl == c && key == scope);
+                    let pass = val.abs_diff(goal) <= 1
+                        || prev.is_some_and(|(_, _, old, sent)| {
+                            (*old.min(&val)..=*old.max(&val)).contains(&goal)
+                                || sent.is_some_and(|x| (x - v).abs() <= step * 0.501)
+                        });
+                    self.pickup
+                        .insert(src, (*c, scope.into(), val, pass.then_some(val as f32 / 127.)));
+                    if !pass {
+                        return Vec::new();
+                    }
+                } else {
+                    self.pickup.remove(&src);
+                }
+            }
+        }
+        self.route(&s.midi_map, msg)
+    }
+
+    /// Return only genuine releases. A low CC repeated on every tick must
+    /// never turn off a held effect on another pad.
+    pub fn released(&self, map: &[Binding], msg: Msg) -> Option<Action> {
+        let src = match msg {
+            Msg::NoteOff { ch, num } => Src::Note { ch, num },
+            Msg::Cc { ch, num, val } if val < 64 && self.last_cc.get(&(ch, num))? >= &64 => Src::Cc { ch, num },
+            _ => return None,
+        };
+        match map.iter().find(|b| b.src == src)?.target {
+            Target::Action(a) if a.is_hold() => Some(a),
+            _ => None,
+        }
+    }
+
     /// The commands `msg` triggers under `map`.
     pub fn route(&mut self, map: &[Binding], msg: Msg) -> Vec<RemoteCmd> {
         let mut out = Vec::new();
@@ -300,6 +414,55 @@ pub fn learn(map: &mut Vec<Binding>, src: Src, target: Target) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soft_pickup_crosses_and_rearms_when_software_moves() {
+        let mut s = crate::config::Settings::default();
+        s.desk.pickup = true;
+        s.fx_amt = 0.5;
+        let mut r = Router::default();
+        learn(
+            &mut s.midi_map,
+            Src::Cc { ch: 0, num: 1 },
+            Target::Control(Control::FxAmt),
+        );
+        let msg = |val| Msg::Cc { ch: 0, num: 1, val };
+        assert!(r.route_live(&s, "", msg(10)).is_empty());
+        assert!(r.route_live(&s, "", msg(32)).is_empty());
+        assert_eq!(r.route_live(&s, "", msg(74)).len(), 1);
+        s.fx_amt = 0.9;
+        assert!(r.route_live(&s, "", msg(75)).is_empty());
+        assert_eq!(r.route_live(&s, "", msg(120)).len(), 1);
+    }
+
+    #[test]
+    fn encoder_and_release_edges() {
+        let mut s = crate::config::Settings::default();
+        let mut r = Router::default();
+        let src = Src::Cc { ch: 4, num: 12 };
+        s.desk.relative.push(src);
+        learn(&mut s.midi_map, src, Target::Control(Control::Director(2)));
+        let msg = |val| Msg::Cc { ch: 4, num: 12, val };
+        for (val, sign) in [(1, 1.), (127, -1.)] {
+            assert!(matches!(r.route_live(&s, "", msg(val)).as_slice(),
+                [RemoteCmd::Set(SetKey::Director(2, v))] if (*v - 0.5) * sign > 0.));
+        }
+        assert!(r.route_live(&s, "", msg(64)).is_empty());
+        learn(&mut s.midi_map, src, Target::Action(Action::Pad2));
+        r.route_live(&s, "", msg(127));
+        assert_eq!(r.released(&s.midi_map, msg(0)), Some(Action::Pad2));
+        r.route_live(&s, "", msg(0));
+        assert_eq!(r.released(&s.midi_map, msg(0)), None);
+        learn(
+            &mut s.midi_map,
+            Src::Note { ch: 2, num: 10 },
+            Target::Action(Action::Pad3),
+        );
+        assert_eq!(
+            r.released(&s.midi_map, Msg::NoteOff { ch: 2, num: 10 }),
+            Some(Action::Pad3)
+        );
+    }
 
     #[test]
     fn parses_notes_ccs_and_programs() {

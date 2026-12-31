@@ -98,6 +98,7 @@ impl SceneSel {
 pub enum SetKey {
     Palette(String),
     Fx(Fx),
+    Director(u8, f32),
     FxAmt(f32),
     FxAuto(bool),
     DancerSize(f32),
@@ -771,6 +772,10 @@ pub(crate) fn parse_set(key: &str, value: Value) -> Result<SetKey> {
                 .to_string(),
         ),
         "fx" => SetKey::Fx(serde_json::from_value(value)?),
+        "energy" => SetKey::Director(0, f(0.0..=1.0)?),
+        "variety" => SetKey::Director(1, f(0.0..=1.0)?),
+        "complexity" => SetKey::Director(2, f(0.0..=1.0)?),
+        "pace" => SetKey::Director(3, f(0.0..=1.0)?),
         "fx_amt" => SetKey::FxAmt(f(0.0..=1.0)?),
         "fx_auto" => SetKey::FxAuto(flag()?),
         "dancer_size" => SetKey::DancerSize(f(0.4..=1.0)?),

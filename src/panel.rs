@@ -5843,6 +5843,8 @@ fn midi_tab(
     section_label(ui, "mappings");
     card().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        ui.checkbox(&mut s.desk.pickup, "Soft pickup for absolute faders")
+            .on_hover_text("Wait until the hardware crosses the current value before moving it.");
         if s.midi_map.is_empty() && s.midi_notes.is_empty() {
             ui.small("None yet.");
             return;
@@ -5850,35 +5852,64 @@ fn midi_tab(
         let mut remove: Option<usize> = None;
         let mut remove_note: Option<Action> = None;
         let mut relearn: Option<Target> = None;
-        egui::Grid::new("midi_map_grid").num_columns(4).spacing(egui::vec2(12.0, 6.0)).striped(true).show(ui, |ui| {
-            ui.label(egui::RichText::new("control").size(11.0).color(MUTED));
-            ui.label(egui::RichText::new("does").size(11.0).color(MUTED));
-            ui.label("");
-            ui.label("");
-            ui.end_row();
-            for (i, b) in s.midi_map.iter().enumerate() {
-                ui.label(egui::RichText::new(b.src.label()).monospace().size(11.5));
-                ui.label(egui::RichText::new(b.target.label(&title)).size(12.0));
-                if ui.small_button("relearn").on_hover_text("Map this to a different control").clicked() {
-                    relearn = Some(b.target.clone());
-                    remove = Some(i);
-                }
-                if ui.small_button("remove").clicked() {
-                    remove = Some(i);
-                }
-                ui.end_row();
-            }
-            // The Keys page's pad bindings (any channel) belong here too.
-            for (a, n) in &s.midi_notes {
-                ui.label(egui::RichText::new(format!("Note {} ({n}) · any ch", crate::midi::note_name(*n))).monospace().size(11.5));
-                ui.label(egui::RichText::new(format!("Action: {} (Keys page)", a.label())).size(12.0));
+        egui::Grid::new("midi_map_grid")
+            .num_columns(4)
+            .spacing(egui::vec2(12.0, 6.0))
+            .striped(true)
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new("control").size(11.0).color(MUTED));
+                ui.label(egui::RichText::new("does").size(11.0).color(MUTED));
                 ui.label("");
-                if ui.small_button("remove").clicked() {
-                    remove_note = Some(*a);
-                }
+                ui.label("");
                 ui.end_row();
-            }
-        });
+                for (i, b) in s.midi_map.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(b.src.label()).monospace().size(11.5));
+                        if matches!(b.src, crate::midimap::Src::Cc { .. })
+                            && matches!(b.target, crate::midimap::Target::Control(_))
+                        {
+                            let mut rel = s.desk.relative.contains(&b.src);
+                            if ui
+                                .checkbox(&mut rel, "Relative")
+                                .on_hover_text("Two’s complement encoder · 1 up, 127 down")
+                                .changed()
+                            {
+                                s.desk.relative.retain(|src| *src != b.src);
+                                if rel {
+                                    s.desk.relative.push(b.src);
+                                }
+                            }
+                        }
+                    });
+                    ui.label(egui::RichText::new(b.target.label(&title)).size(12.0));
+                    if ui
+                        .small_button("relearn")
+                        .on_hover_text("Map this to a different control")
+                        .clicked()
+                    {
+                        relearn = Some(b.target.clone());
+                        remove = Some(i);
+                    }
+                    if ui.small_button("remove").clicked() {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+                // The Keys page's pad bindings (any channel) belong here too.
+                for (a, n) in &s.midi_notes {
+                    ui.label(
+                        egui::RichText::new(format!("Note {} ({n}) · any ch", crate::midi::note_name(*n)))
+                            .monospace()
+                            .size(11.5),
+                    );
+                    ui.label(egui::RichText::new(format!("Action: {} (Keys page)", a.label())).size(12.0));
+                    ui.label("");
+                    if ui.small_button("remove").clicked() {
+                        remove_note = Some(*a);
+                    }
+                    ui.end_row();
+                }
+            });
         if let Some(i) = remove {
             s.midi_map.remove(i);
         }
