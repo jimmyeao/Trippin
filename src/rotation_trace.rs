@@ -16,7 +16,20 @@ fn half_hour_sweep() {
     }
 }
 
-fn replay(seed: u64) {
+#[test]
+#[ignore = "Half hour per mixer preset with rising energy and composition contrast"]
+fn studio_profile_sweep() {
+    for (title,mix) in crate::desk::performance::PRESETS {
+        eprintln!("profile={title}");
+        run(20261231,Some(mix));
+    }
+}
+
+fn replay(seed:u64) {
+    run(seed,None);
+}
+
+fn run(seed: u64, profile:Option<crate::desk::Mix>) {
     let names: Vec<_> = include_str!("../docs/design/playback-sample.tsv")
         .lines()
         .skip(1)
@@ -34,6 +47,7 @@ fn replay(seed: u64) {
         fx_auto: true,
         ..Default::default()
     };
+    let base_bars=settings.phrase_bars;
     let all: Vec<_> = (0..names.len()).collect();
     let mut pool = vec![];
     let mut last_key = None;
@@ -73,6 +87,9 @@ fn replay(seed: u64) {
         let bar = (pos / 4.0) as usize;
         let section = bar % 96;
         let calm = (32..48).contains(&section) || (52..55).contains(&section);
+        if profile.is_some(){
+            f.build=if (26..31).contains(&section) {0.35} else {0.};
+        }
         f.calm = if calm { 1. } else { 0. };
         f.groove = 1.0 - f.calm;
         f.energy = if calm {
@@ -98,7 +115,14 @@ fn replay(seed: u64) {
         if last_key != Some(key) {
             last_key = Some(key);
             settings.style = Some(if tick < 900 * 60 { "dance" } else { "party" }.into());
+            if profile.is_some(){settings.phrase_bars=base_bars;}
             styles::overlay(&mut settings, styles::catalog());
+            if let Some(mix)=profile{
+                *crate::desk::mix_mut(&mut settings)=mix;
+                settings.desk.studio.anticipate=true;
+                settings.desk.studio.contrast=true;
+                mix.apply(&mut settings);
+            }
             pool = if tick >= 1740 * 60 {
                 vec![find("laser_show"), find("ring_runner")]
             } else {

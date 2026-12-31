@@ -171,11 +171,33 @@ For a larger selection, **Library → Preview first** uses the same queue.
   hotkeys and MIDI presses do. Also use this menu to edit a pad’s label,
   colour or assignment. Effects can latch or last while
   held. **Lock layout** protects pad edits and keeps the Live view open.
-- **Mixer** places the controls below, to either side or floating inside the
-  panel. Energy controls motion, Variety biases Auto's shortlist, Complexity
+- **Browse +** opens a scene finder. Click to preview or drag a result to a
+  pad. Drag one pad onto another to swap them. **Filters** combines energy,
+  measured movement, subject, catalogue colour, recent plays and your ratings.
+  Right-click a result to rate it. Save a named filter as a smart collection.
+  It updates with your history and ratings. **Clear filters** restores the list.
+- **Layout** sets the monitor height and mixer position, enables moving
+  thumbnails for the two monitored scenes, and offers larger touch controls
+  and fullscreen. Esc exits fullscreen. Save a named layout to remember all
+  six banks of eight pads, the current bank and desk presentation.
+  Loading a layout leaves the playing scene alone.
+- **Relaxed**, **Club**, **Festival** and **Cinematic** set the four mixer
+  sliders for the current Style. Energy controls motion, Variety biases Auto's shortlist, Complexity
   adjusts layer strength and Pace changes the phrase length. Each Style
   remembers its own values. Reset centres all four. Lock palette, effect or
   dancer to keep Auto from changing that layer.
+- **Auto behaviour** can anticipate a sustained build, favour a different
+  colour or framing on the next pick, and blend live palette changes.
+  Anticipation prepares the next scene without forcing an early cut.
+- **Freeze** holds a frame for a beat and fades back. **Chop** samples
+  once per beat for four beats. **Slow** eases the motion clocks down for
+  four beats. Tap again to cancel. These live buttons sit out protected
+  scenes, shows and countdowns. **FX ramp** sets the fade-in and release
+  in beats for effect pads set to **While held**.
+- **Check** shows audio signal and recovery, video output, countdown status,
+  preloading and render scale. With GPU timings available, **Adaptive GPU
+  quality** adjusts internal resolution at cuts under sustained load. The
+  output dimensions stay fixed.
 - **Record decisions** saves scene and look changes in the data folder under
   `visual-sets`. **Replay last** plays those choices against the current
   audio at the recorded times. For an exact video use the Stream recorder.
@@ -233,6 +255,7 @@ Default keys (all rebindable in the panel):
 | (unbound) | **hold** effects, best on a MIDI pad: echo trails while held; the dancer (and logo) burst out while held and re-form when you let go |
 | (unbound) | Look 1 to 8: recall the saved Look on that slot (bind keys or pads on the Keys page) |
 | (unbound) | Live pad 1 to 8 in the selected bank |
+| (unbound) | Freeze one beat, Chop one bar, Slow one bar |
 | (unbound) | Take preview now, next bar, next phrase, or cancel and clear |
 
 **MIDI controllers** (the **MIDI** page): map anything to a pad, key,

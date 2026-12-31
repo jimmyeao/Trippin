@@ -241,7 +241,54 @@ display waits. It cannot predict decoder, shader compilation or device
 stalls. Confirm headroom on M2 and check pickup with physical controllers
 before a live show.
 
+### Live controls and longer sets · 31 December 2026
+
+Named layouts store the resolved assignments across all 48 pads plus desk
+presentation. Smart collections store filter criteria and follow ratings and
+recent play history. Colour comes from catalogue descriptions. Movement uses
+the measured motion ratings. Neither needs a readback of the live output.
+
+With **Anticipate builds** enabled a sustained rise can prepare a hotter shot
+after two beats. It has no authority to cut or replace an operator selection.
+**Contrast colour and framing** breaks ties within the musically suitable
+shortlist using flight, subject tags, movement and broad colour families.
+The four presets change the Style mixer. The new Auto options remain separate.
+
+The optional GPU control waits for a cut after two seconds above 15.3 ms or
+eight seconds below 9 ms. It steps between 100%, 85% and 70% of the starting
+scale. On that cut the previous render targets are gone, so skip the
+dissolve. A failed device or stalled analyser can retry at five-second
+intervals even if intentional silence had backed off for five minutes.
+The preloader requests the first frame of an upcoming video while the base
+scene is not video. Only one programme video worker is needed.
+
+The deterministic 30-minute comparison used seed 20261231, rise detection
+and contrast on the same scene sample. Each run honoured the queued override,
+caught all 20 drop events, and logged zero consecutive identical named motifs
+and zero runs of three distortions. A motif can return after one other shot.
+The last minute deliberately restricts the pool to Laser Show and Ring Runner.
+Cinematic had seven repeat visits and some were close together.
+
+| Preset | Scene starts | Distinct scenes | Motif returns after one other shot |
+| --- | ---: | ---: | ---: |
+| Relaxed | 140 | 114 | 6 |
+| Club | 233 | 137 | 12 |
+| Festival | 434 | 143 | 32 |
+| Cinematic | 101 | 94 | 4 |
+
+Reproduce with `cargo test --release rotation_trace:: -- --ignored --nocapture`.
+These are accelerated director simulations. Actual visual timing needs a live
+music check, particularly the short returns and the faster Festival pacing.
+
 ## Verification notes
+
+- Windows release suite after adding Live controls passed 466 tests with
+  eight ignored by default. Also ran the 16-seed rotation sweep, preset
+  comparison and local Alice media checks. Verified drag to assign,
+  saving all 48 assignments, combining and recalling filters and a private
+  New Year rehearsal on Windows. The 2027 reveal left the programme playing.
+  Landscape and portrait playback each delivered 1,200 unique frames in
+  the timed test. Local loopback was quiet with occasional buffer errors.
 
 - The Live desk passed 455 Windows release tests, with seven ignored by
   default. The separate 16-seed half-hour sweep passed. The isolated
