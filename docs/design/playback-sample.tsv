@@ -1,0 +1,257 @@
+scene	shipped_energy	shipped_motion_1_to_5	sample_energy	mean_luma_delta	mean_luma	mean_rgb_range	main_styles	calm_styles	tags
+after_hours	0.28	2	0.65	0.0206	0.258	0.212	hiphop_rnb chill	house_techno rock hiphop_rnb chill	urban dark slow
+amber_draw	0.63	1	0.61	0.0160	0.239	0.299	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic warm dark slow
+arc_furnace	0.84	3	0.65	0.0270	0.169	0.173	house_techno		neon dark driving analyser
+arc_sweep	0.46	5	0.47	0.0238	0.104	0.126			geometric neon analyser
+arch_run	0.88	5	0.92	0.0901	0.280	0.253	house_techno hiphop_rnb		urban flight driving dark
+assembly_3d		2	0.4	0.0177	0.117	0.122	dance rock hiphop_rnb party		character stage neon
+atlas_moth_3d	0.56	2	0.66	0.0276	0.247	0.134	dance pop rock party		organic bright character
+aurora	0.22	2	0.43	0.0112	0.186	0.197	chill	dance house_techno pop rock chill party	cold organic slow analyser
+aurora_veil	0.31	1	0.26	0.0156	0.077	0.079	chill	dance house_techno hiphop_rnb chill	cold abstract slow
+aurora_wave	0.55	1	0.5	0.0092	0.322	0.280	rock chill	dance house_techno pop rock chill party	cold organic slow
+barcode	0.84	5	0.9	0.0911	0.233	0.255	dance		geometric abstract driving
+bass_blocks	0.81	5	0.66	0.0300	0.145	0.189	dance house_techno hiphop_rnb		urban neon flight driving
+basscore_3d		1	0.21	0.0105	0.105	0.100	dance party		stage geometric neon driving
+black_current	0.48	3	0.69	0.0283	0.173	0.219	house_techno rock hiphop_rnb		abstract organic dark
+black_quarry_3d	0.66	2	0.43	0.0141	0.278	0.091	house_techno rock hiphop_rnb		stage dark abstract
+blade_field_3d	0.78	5	0.75	0.0799	0.260	0.089	dance rock party		stage cold driving
+block_tunnel	0.81	5	0.88	0.0736	0.208	0.252	dance house_techno		geometric flight driving
+bokeh_lights	0.62	4	0.6	0.0164	0.225	0.248	hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	abstract slow dark
+borrowed_noon	0.24	1	0.24	0.0056	0.135	0.129	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	warm dark slow
+bounce	0.43	3	0.41	0.0136	0.161	0.153	dance pop party		abstract bright driving
+bubbles_3d		4	0.56	0.0232	0.134	0.178	pop rock chill	dance pop rock hiphop_rnb chill party	abstract organic slow
+bulb_grid_3d	0.44	4	0.43	0.0184	0.121	0.126	house_techno		geometric dark
+canyon_run	0.62	4	0.65	0.0288	0.136	0.215	pop rock party		organic flight warm
+cathedral	0.24	3	0.19	0.0109	0.101	0.086	hiphop_rnb chill	house_techno rock hiphop_rnb chill	urban slow dark
+cathode_orchard	0.65	1	0.34	0.0088	0.209	0.133			analyser warm dark
+caustics	0.64	1	0.58	0.0124	0.327	0.460	rock chill	dance house_techno pop rock chill party	organic cold slow
+cdj_3d		2	0.03	0.0044	0.054	0.029	house_techno		stage dark analyser
+chains_3d	0.07	4	0.49	0.0267	0.137	0.080	house_techno		dark geometric
+chevrons	0.44	5	0.42	0.0143	0.130	0.177	dance		geometric neon driving
+chladni_3d		5	0.21	0.0151	0.026	0.073			abstract geometric analyser
+chrome_3d		3	0.21	0.0139	0.068	0.075			abstract geometric neon
+chrome_bloom	0.13	2	0.12	0.0054	0.108	0.068	hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	abstract slow dark
+chrome_ferro	0.25	1	0.27	0.0071	0.181	0.106	hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	abstract slow dark
+chrome_helix_3d	0.2	3	0.5	0.0391	0.095	0.040	house_techno		geometric dark
+chrome_serpent_3d	0.66	3	0.36	0.0225	0.085	0.072	dance pop rock hiphop_rnb party		character organic driving
+chrome_spheres	0.29	5	0.22	0.0171	0.019	0.043	chill	dance hiphop_rnb chill	abstract geometric slow
+cinder_vault_3d	0.74	4	0.61	0.0238	0.136	0.226	house_techno		stage geometric dark driving
+city_rain	0.23	4	0.17	0.0125	0.058	0.081	house_techno hiphop_rnb		urban neon dark
+colossus_3d		2	0.27	0.0125	0.119	0.101	hiphop_rnb chill	house_techno rock hiphop_rnb chill	character dark slow
+cosmic_nest	0.43	5	0.41	0.0310	0.042	0.061	house_techno		space abstract dark
+crown_tide_3d	0.72	3	0.52	0.0293	0.149	0.066	house_techno rock hiphop_rnb		organic dark driving
+crystals_3d		5	0.59	0.0362	0.098	0.133			geometric cold abstract
+cube_spin	0.54	4	0.59	0.0280	0.141	0.136			geometric retro neon
+cymatics	0.46	1	0.48	0.0181	0.144	0.140			abstract geometric analyser
+decks_3d		1	0.03	0.0045	0.051	0.026	house_techno		stage dark analyser
+desert_highway	0.14	2	0.12	0.0073	0.080	0.085	pop rock party		flight warm organic
+dj_battle_3d		3	0.34	0.0132	0.087	0.189	dance rock hiphop_rnb party		character stage driving
+djbot_3d		4	0.67	0.0244	0.150	0.289	dance rock hiphop_rnb party		character stage driving
+dot_field	0.5	5	0.49	0.0181	0.115	0.210	dance		stage analyser geometric
+drone_show	0.23	1	0.31	0.0137	0.084	0.143	chill	dance house_techno rock hiphop_rnb chill	abstract geometric dark slow
+drone_title	0.12	2	0.31	0.0169	0.066	0.107	house_techno		urban dark geometric
+dunes	0.54	2	0.56	0.0117	0.528	0.253	pop rock chill party	pop rock chill party	organic warm slow
+echo_rings	0.67	5	0.69	0.0288	0.178	0.204	dance		geometric neon driving
+echo_tunnel	0.3	1	0.39	0.0054	0.224	0.210	house_techno		geometric neon flight
+eclipse_3d		2	0.42	0.0153	0.145	0.134	chill	dance house_techno rock hiphop_rnb chill	space dark slow analyser
+ember_meridian	0.71	3	0.66	0.0215	0.212	0.249	dance pop rock party		organic warm driving
+endless_fold_3d	0.53	2	0.43	0.0252	0.108	0.074			geometric abstract cold
+eq_bars	0.4	2	0.39	0.0090	0.189	0.192	dance		analyser geometric bright
+eq_round	0.16	1	0.16	0.0052	0.098	0.117			analyser geometric neon
+eq_skyline	0.39	3	0.37	0.0126	0.128	0.181	house_techno		analyser urban
+escapement_3d	0.69	3	0.42	0.0241	0.102	0.087	dance		geometric analyser driving
+faultline	0.67	4	0.73	0.0342	0.157	0.220	house_techno		organic dark driving analyser
+fibres_3d		1	0.5	0.0301	0.080	0.122	rock chill	pop rock chill party	organic neon slow
+final_approach	0.68	3	0.44	0.0162	0.158	0.129	dance house_techno hiphop_rnb		flight urban driving
+fire_3d		4	0.73	0.0403	0.182	0.138	dance rock party		stage warm bright
+fire_mandala	0.23	1	0.24	0.0086	0.138	0.111	pop rock party		warm abstract organic
+fire_wall	0.53	1	0.5	0.0116	0.216	0.268	dance pop rock party		warm organic driving
+firebird	0.78	2	0.28	0.0125	0.079	0.161	dance pop rock hiphop_rnb party		character organic warm driving
+fireflies_3d		3	0.32	0.0175	0.088	0.096	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic dark slow
+fireworks	0.62	5	0.7	0.0536	0.162	0.117	party		seasonal bright urban
+flare_ring	0.74	5	0.8	0.1356	0.206	0.137	dance pop party		geometric bright driving
+flood_gates	0.66	5	0.86	0.0355	0.266	0.399	dance house_techno rock party		flight stage cold
+flow_field	0.46	5	0.45	0.0296	0.069	0.095	pop rock chill	dance pop rock hiphop_rnb chill party	abstract organic slow
+fluid	0.38	2	0.37	0.0114	0.154	0.157	pop rock chill	dance pop rock hiphop_rnb chill party	abstract organic slow
+fluid_3d		4	0.52	0.0259	0.124	0.121	dance pop rock party		organic abstract bright
+flux_drive_3d	0.76	2	0.34	0.0164	0.129	0.075	house_techno		geometric driving dark analyser
+fold_theatre_3d	0.68	1	0.1	0.0060	0.097	0.061	dance		stage geometric analyser driving
+fractal_flight	0.87	5	0.92	0.0485	0.319	0.430	dance house_techno		abstract space flight driving
+gallery_cube_3d	0.21	3	0.48	0.0207	0.170	0.098	house_techno		geometric dark
+glacier_cave	0.64	1	0.58	0.0117	0.437	0.396	rock hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	cold organic dark slow
+glass_keys	0.64	1	0.5	0.0134	0.248	0.188			analyser geometric neon
+glass_monoliths	0.55	1	0.52	0.0127	0.236	0.243	chill	dance house_techno rock hiphop_rnb chill	abstract geometric dark slow
+glass_orb_3d	0.02	1	0.01	0.0027	0.032	0.028	house_techno		neon geometric dark
+gloaming_gill_3d	0.7	2	0.69	0.0233	0.255	0.222	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic dark slow
+glow_surf	0.65	4	0.72	0.0365	0.150	0.188	rock		abstract neon organic
+golden_recursion	0.6	4	0.42	0.0225	0.102	0.113	pop party		geometric warm abstract
+gravity_well_3d	0.69	3	0.48	0.0307	0.086	0.099	dance pop rock party		space abstract warm driving
+grid_flash	0.8	5	0.59	0.0374	0.129	0.103	dance		geometric neon retro driving
+groovebox_3d		2	0.17	0.0067	0.126	0.089	dance		stage retro analyser
+gyro_core	0.27	3	0.21	0.0139	0.062	0.076	chill	dance house_techno rock hiphop_rnb chill	geometric abstract dark slow
+gyroid_drift	0.79	4	0.83	0.0360	0.243	0.270	dance		abstract geometric driving
+harbour_lights	0.63	1	0.6	0.0148	0.285	0.259	dance		stage neon analyser
+heart_of_fire_3d	0.67	4	0.35	0.0229	0.057	0.083	dance pop rock party		warm organic driving
+heartbeat	0.51	5	0.52	0.0189	0.139	0.177	house_techno		analyser dark neon
+helix	0.29	5	0.58	0.0364	0.112	0.115			geometric analyser neon
+highlands	0.38	1	0.39	0.0082	0.355	0.134	pop rock party		organic flight warm
+hot_shop_3d	0.53	2	0.49	0.0221	0.199	0.069	pop rock party		abstract organic warm
+hypno	0.58	3	0.6	0.0169	0.227	0.243	dance		geometric retro driving
+induction_hall_3d	0.62	2	0.33	0.0153	0.169	0.020	dance party		stage cold geometric
+infinity_cathedral_3d	0.59	3	0.61	0.0188	0.251	0.182	house_techno		stage geometric dark
+infinity_room	0.33	5	0.29	0.0192	0.047	0.065	chill	dance hiphop_rnb chill	geometric abstract slow
+ink	0.06	3	0.07	0.0044	0.077	0.065	rock hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	abstract organic dark slow
+inner_weather	0.61	1	0.21	0.0132	0.082	0.088	house_techno rock hiphop_rnb		organic dark abstract
+jellyfish_3d		3	0.3	0.0135	0.102	0.130	rock chill	dance house_techno pop rock chill party	organic cold slow
+julia_portal	0.82	5	0.88	0.0427	0.269	0.289	dance		abstract geometric driving
+kaleido	0.65	2	0.63	0.0175	0.201	0.413	dance pop party		abstract bright driving
+kaleido_3d		5	0.65	0.0536	0.110	0.133	dance pop party		abstract geometric bright
+kifs_cathedral	0.86	5	0.92	0.0572	0.290	0.333	dance		abstract geometric driving
+kinetic_3d		4	0.34	0.0241	0.065	0.050	dance party		stage geometric neon
+laser_cavern	0.42	4	0.46	0.0264	0.093	0.113	house_techno rock hiphop_rnb		stage neon dark
+laser_fan	0.56	5	0.71	0.0326	0.145	0.248	dance rock party		stage neon driving
+laser_show	0.18	3	0.66	0.0268	0.137	0.254	dance rock party		stage neon driving
+laser_tunnel_3d	0.65	4	0.65	0.0340	0.132	0.174	dance party		stage neon geometric driving
+lasers_3d		2	0.45	0.0236	0.103	0.119	house_techno rock hiphop_rnb		neon stage dark
+lattice	0.91	5	0.74	0.0823	0.132	0.162	dance house_techno		geometric flight driving
+lava_3d		1	0.21	0.0070	0.129	0.115	pop	pop rock party	retro warm slow
+led_chase	0.67	5	0.69	0.0304	0.169	0.201	dance rock party		stage bright driving
+led_wall	0.31	4	0.74	0.0228	0.313	0.387	dance		stage analyser bright
+levels	0.49	1	0.47	0.0126	0.280	0.156	dance		analyser retro bright
+leviathan_3d		3	0.19	0.0157	0.020	0.022	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic dark slow
+leviathan_engine_3d	0.72	2	0.41	0.0207	0.115	0.104	dance pop party		geometric warm driving
+light_cage	0.45	3	0.47	0.0087	0.235	0.306	dance party		stage geometric neon
+light_forest_3d	0.45	5	0.46	0.0360	0.057	0.067	house_techno		geometric dark flight
+light_tide_3d	0.53	4	0.58	0.0338	0.191	0.048	dance rock party		stage cold organic
+lightning	0.65	5	0.69	0.0353	0.106	0.264	house_techno rock hiphop_rnb		organic cold dark driving
+lightstorm_3d		1	0.56	0.0180	0.198	0.178	dance rock party		stage neon driving
+liquid_god_3d	0.48	1	0.35	0.0164	0.134	0.079	rock hiphop_rnb		dark character organic
+lissajous	0.47	5	0.47	0.0233	0.124	0.116			geometric retro neon
+logo_trip	0.5	2	0.6	0.0136	0.410	0.267	dance pop		abstract bright retro
+lyra_cascade_3d	0.55	4	0.77	0.0374	0.180	0.215	house_techno		abstract neon dark analyser
+malachite_coil_3d	0.77	3	0.78	0.0443	0.189	0.186	house_techno rock hiphop_rnb		organic dark driving
+marble_3d		2	0.66	0.0166	0.353	0.294	dance pop rock party		organic abstract bright
+megastructure	0.37	3	0.34	0.0182	0.089	0.089	chill	house_techno rock hiphop_rnb chill	urban geometric dark slow
+mercury_cadence	0.59	4	0.57	0.0244	0.130	0.173	house_techno		geometric dark driving
+meteors_3d		1	0.07	0.0040	0.071	0.070	house_techno		space cold dark
+mirror_cubes_3d	0.63	4	0.67	0.0507	0.250	0.038	house_techno		stage dark geometric
+mirrors_3d		5	0.35	0.0245	0.057	0.043	house_techno		stage geometric dark
+moire	0.95	4	0.46	0.0177	0.138	0.133			abstract geometric retro
+morph_sculpture	0.18	1	0.14	0.0086	0.073	0.096	hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	abstract slow dark
+moving_heads_3d	0.13	1	0.17	0.0077	0.097	0.112	dance rock party		stage neon driving
+murmuration_3d		4	0.43	0.0334	0.054	0.063	pop rock		organic abstract space
+nebula	0.68	2	0.66	0.0212	0.166	0.481	chill	dance house_techno hiphop_rnb chill party	space abstract slow
+neon_alley	0.39	4	0.4	0.0176	0.122	0.118	house_techno hiphop_rnb		urban neon dark flight
+neon_coaster	0.7	4	0.74	0.0342	0.177	0.211	dance house_techno hiphop_rnb		urban neon flight driving
+neon_downpour_3d	0.39	5	0.82	0.0530	0.219	0.195	rock hiphop_rnb chill	pop rock hiphop_rnb chill party	neon organic slow urban
+neon_hall_3d	0.51	5	0.57	0.0348	0.150	0.069	house_techno		neon geometric dark
+neon_portals	0.79	5	0.8	0.0868	0.176	0.174	dance house_techno		geometric neon flight driving
+neon_shapes_3d	0.2	1	0.21	0.0113	0.123	0.065	house_techno		neon geometric dark
+neon_wall_3d	0.03	1	0.04	0.0048	0.044	0.058	house_techno		neon geometric dark
+night_press	0.52	2	0.38	0.0125	0.249	0.095	house_techno		geometric dark analyser
+ocean	0.85	4	0.9	0.0544	0.371	0.244	house_techno rock hiphop_rnb		organic cold dark
+ocean_3d		1	0.46	0.0138	0.153	0.218	house_techno rock hiphop_rnb		organic cold dark
+opal_drift	0.46	5	0.71	0.0374	0.215	0.121	pop rock chill	dance pop rock hiphop_rnb chill party	organic abstract slow
+opal_eye	0.65	1	0.31	0.0135	0.124	0.117	rock hiphop_rnb		character organic dark
+orbit_night	0.03	1	0.01	0.0027	0.026	0.024	chill	dance house_techno rock hiphop_rnb chill	space dark slow
+orbiters	0.28	5	0.21	0.0143	0.053	0.081			geometric abstract neon
+oxide_waltz	0.49	2	0.48	0.0145	0.233	0.136	house_techno		geometric dark analyser driving
+panorama_3d	0.64	5	0.54	0.0296	0.113	0.126	dance		stage analyser bright
+parallax_vault_3d	0.74	4	0.44	0.0214	0.175	0.050	dance party		stage cold geometric driving
+particle_cube	0.5	4	0.61	0.0337	0.138	0.124			geometric abstract neon
+particle_dandelion	0.25	1	0.17	0.0096	0.081	0.104	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic slow dark
+particle_dna	0.5	3	0.38	0.0162	0.115	0.131			abstract geometric neon
+particle_flow	0.62	5	0.96	0.0553	0.512	0.620	rock		abstract organic neon
+particle_fountain	0.65	2	0.6	0.0197	0.171	0.221	dance pop party		abstract driving bright
+particle_iso	0.83	3	0.69	0.0310	0.231	0.135			geometric analyser neon
+particle_knot	0.5	2	0.39	0.0152	0.116	0.149			geometric abstract neon
+particle_morph	0.55	2	0.4	0.0132	0.167	0.141	dance		geometric abstract driving
+particle_nebula	0.3	1	0.84	0.0328	0.328	0.301	chill	dance house_techno hiphop_rnb chill party	space abstract slow
+particle_orbits	0.45	3	0.64	0.0209	0.210	0.234			space geometric neon
+particle_polygons	0.44	4	0.46	0.0227	0.095	0.137	dance pop party		geometric abstract bright
+particle_rose	0.35	2	0.21	0.0105	0.076	0.128	pop rock chill	dance pop rock hiphop_rnb chill party	organic abstract slow
+particle_sea	0.35	3	0.69	0.0286	0.126	0.453	rock chill	dance house_techno pop rock chill party	organic cold slow
+particle_smoke_rings	0.4	2	0.17	0.0081	0.069	0.128	house_techno rock hiphop_rnb		abstract organic dark
+particle_sphere	0.55	2	0.59	0.0188	0.197	0.203			abstract geometric analyser
+particle_tornado	0.6	1	0.33	0.0111	0.137	0.146	dance pop rock		organic abstract driving
+pelagic_lace_3d	0.49	2	0.53	0.0214	0.144	0.154	house_techno rock hiphop_rnb		organic dark abstract
+pendulum_3d		3	0.12	0.0100	0.076	0.057	chill	chill	geometric neon slow
+phase_stack	0.68	4	0.15	0.0110	0.040	0.092	house_techno		geometric driving dark
+pillars_3d		4	0.1	0.0101	0.034	0.062	dance party		stage geometric neon driving
+pin_atlas_3d	0.73	1	0.59	0.0235	0.153	0.176	dance		stage geometric analyser driving
+pinwheel	0.49	4	0.46	0.0138	0.164	0.199	dance pop		geometric retro bright driving
+pixel_fall	0.6	5	0.6	0.0187	0.185	0.226	dance		retro neon driving
+pixelbars_3d		3	0.2	0.0103	0.094	0.110	dance rock party		stage neon driving
+plasma	0.62	4	0.55	0.0090	0.623	0.652	dance pop		retro abstract bright
+polar_bloom	0.16	1	0.15	0.0070	0.083	0.116	chill	dance hiphop_rnb chill	analyser abstract slow
+portal_zoom	0.87	5	0.92	0.0613	0.438	0.234	dance house_techno		geometric flight driving
+pressure_lock	0.76	1	0.45	0.0152	0.157	0.149	house_techno		geometric analyser driving dark
+prism_3d		1	0.45	0.0359	0.066	0.057	dance party		stage neon geometric driving
+prism_field	0.93	4	0.95	0.0556	0.398	0.411	dance		geometric abstract driving
+prism_lance	0.52	4	0.54	0.0197	0.119	0.235	chill	dance house_techno chill	cold geometric slow
+pulse_grid	0.52	4	0.51	0.0233	0.107	0.165	dance		stage analyser neon
+quicksilver	0.54	4	0.55	0.0263	0.114	0.161	rock		abstract organic cold
+radar_3d		3	0.39	0.0171	0.107	0.132			analyser retro neon
+rain_window	0.17	1	0.16	0.0076	0.106	0.089	hiphop_rnb chill	house_techno rock hiphop_rnb chill	urban dark slow
+rave_hall	0.85	5	0.92	0.0581	0.289	0.295	dance house_techno rock party		stage neon flight driving
+reactor_3d	0.81	4	0.77	0.0387	0.230	0.163	dance		neon geometric driving
+reed_engine_3d	0.76	2	0.67	0.0307	0.191	0.148	dance		analyser warm geometric driving
+ring_runner	0.84	5	0.91	0.0987	0.203	0.336	dance house_techno		geometric neon flight driving
+rings	0.7	3	0.65	0.0153	0.363	0.421	dance		geometric neon driving
+ripple	0.64	5	0.65	0.0248	0.155	0.225	rock chill	dance house_techno pop rock chill party	organic cold slow
+robot_band_3d		3	0.4	0.0181	0.087	0.135	dance rock party		character stage bright
+robot_club_3d		3	0.53	0.0268	0.128	0.120	dance rock hiphop_rnb party		character stage neon driving
+robot_rave_3d		4	0.66	0.0258	0.133	0.310	dance rock hiphop_rnb party		character stage neon driving
+rooftop_city	0.47	4	0.47	0.0243	0.120	0.110	house_techno hiphop_rnb		urban neon dark
+rosewood_hush	0.47	3	0.45	0.0155	0.161	0.143			warm dark analyser
+salt_flats	0.32	1	0.3	0.0110	0.161	0.108	rock chill	dance house_techno pop rock chill party	organic slow cold
+shard_storm_3d	0.78	5	0.57	0.0601	0.089	0.085	dance		abstract geometric driving
+shockwaves	0.76	5	0.35	0.0255	0.054	0.050	dance		geometric neon driving
+silk_flow	0.7	4	0.69	0.0219	0.193	0.447	pop rock chill	dance pop rock hiphop_rnb chill party	abstract organic slow
+silk_screen	0.66	2	0.75	0.0253	0.350	0.230	dance pop party		abstract geometric bright
+singularity_3d	0.73	3	0.56	0.0377	0.107	0.094	dance		geometric analyser driving
+sleeve_notes	0.59	2	0.59	0.0176	0.294	0.171			geometric retro analyser
+sonic_loom	0.51	4	0.9	0.0472	0.333	0.275	pop party		abstract geometric warm
+sparks	0.22	2	0.17	0.0104	0.097	0.082	dance rock party		warm stage driving
+spectrogram	0.66	4	0.66	0.0193	0.198	0.352			analyser retro neon
+spectrum_3d		2	0.53	0.0230	0.173	0.115			analyser geometric neon
+spectrum_rings	0.33	2	0.31	0.0096	0.119	0.180			analyser geometric neon
+spine_garden_3d	0.7	3	0.59	0.0365	0.140	0.081	dance pop rock		organic abstract driving
+spiral_galaxy	0.76	5	0.79	0.0336	0.244	0.238	chill	dance house_techno chill party	space slow
+split_flap	0.72	5	0.72	0.0413	0.146	0.170	dance party		stage geometric neon
+stage_rig	0.22	4	0.24	0.0110	0.101	0.124	dance rock party		stage bright driving
+star_engine	0.85	5	0.8	0.0683	0.139	0.228	dance		space abstract driving
+stardrive	0.51	3	0.4	0.0183	0.053	0.166	dance house_techno		space flight driving
+storm_front	0.32	2	0.3	0.0143	0.138	0.066	house_techno rock hiphop_rnb		organic dark cold
+stripes_flow	0.97	5	0.99	0.1169	0.389	0.540	dance pop party		abstract bright driving
+strobe_bars	0.52	2	0.5	0.0122	0.198	0.273	dance rock party		stage bright driving
+subway_rush	0.29	5	0.12	0.0121	0.031	0.054	house_techno hiphop_rnb		urban flight driving dark
+summit_array_3d	0.68	5	0.77	0.0491	0.157	0.209	dance party		stage geometric driving
+sunburst	0.89	5	0.94	0.0662	0.332	0.320	dance pop rock party		warm bright driving
+sunset_waves	0.66	1	0.6	0.0134	0.297	0.560	pop		warm retro organic
+surface_tension	0.39	2	0.43	0.0139	0.157	0.156	pop rock chill	dance pop rock hiphop_rnb chill party	organic abstract slow
+suspended_mass_3d	0.39	4	0.59	0.0241	0.276	0.099	rock party	dance house_techno	stage cold slow
+switchyard_3d	0.78	3	0.45	0.0138	0.193	0.147	dance house_techno		urban neon geometric driving
+synthwave_3d		4	0.85	0.0402	0.263	0.246	dance pop		retro driving warm
+tentacle_bloom	0.03	1	0.03	0.0028	0.034	0.050	house_techno rock hiphop_rnb		abstract organic dark
+tesseract_3d		3	0.18	0.0148	0.035	0.039			geometric neon abstract
+through_bore	0.63	4	0.39	0.0151	0.136	0.130			abstract neon geometric
+tidal_cathedral_3d		1	0.31	0.0096	0.133	0.170	hiphop_rnb chill	dance house_techno rock hiphop_rnb chill	urban cold dark slow
+torus_dance	0.25	1	0.2	0.0098	0.086	0.125	chill	dance hiphop_rnb chill	geometric abstract slow
+trefoil_cable_3d	0.59	2	0.24	0.0163	0.079	0.030			geometric analyser neon
+tunnel	0.93	5	0.96	0.0658	0.400	0.427	dance house_techno		geometric flight driving
+tunnel_3d		5	0.76	0.0334	0.144	0.455	dance house_techno		geometric neon flight driving
+velvet_bloom	0.43	2	0.56	0.0177	0.264	0.146	pop rock chill party	pop rock chill party	organic warm slow
+vermilion_lock	0.78	4	0.79	0.0407	0.199	0.200	house_techno		geometric dark driving
+vesper_quill_3d	0.39	2	0.37	0.0142	0.106	0.170	rock hiphop_rnb chill	house_techno rock hiphop_rnb chill	organic slow dark
+voronoi_pulse	0.73	4	0.68	0.0163	0.364	0.493	dance pop party		abstract geometric bright
+vortex	0.72	5	0.74	0.0268	0.234	0.236	dance		space abstract driving
+vu	0.47	3	0.51	0.0159	0.224	0.147	dance		analyser retro bright
+warehouse_haze	0.13	5	0.55	0.0216	0.149	0.164	house_techno rock hiphop_rnb		stage urban dark
+warp_grid	0.6	3	0.64	0.0342	0.116	0.187	dance house_techno		retro neon flight driving
+water_ballet	0.71	5	0.61	0.0315	0.147	0.128	dance rock party		organic urban stage bright
+waveform	0.84	3	0.88	0.0486	0.379	0.225			analyser retro neon
+waveshaper	0.49	2	0.46	0.0098	0.211	0.248			abstract neon analyser
+weather_map	0.57	4	0.74	0.0332	0.335	0.135	dance rock		organic cold driving
+winter_3d		2	0.77	0.0308	0.266	0.218	party	pop rock chill party	seasonal warm slow
+wire_terrain	0.92	5	0.95	0.0655	0.320	0.448	house_techno		retro neon flight

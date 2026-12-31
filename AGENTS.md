@@ -763,7 +763,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   (Application Support), even with `TRIPPIN_NO_DEV_PACKS=1`. To rate new
   built-in scenes, back up and restore those files (the repo's `packs/`
   copies are what shipped) and keep only the new entries in
-  `shaders/scene_energy.json`.
+  `shaders/scene_energy.json`. A partial `--snap a,b --snap-energy`
+  **replaces** each affected file with just those entries and ranks only
+  against that sample. For a review use a scratch copy of `shaders/` as
+  the working directory's shader tree, name the full built-in comparison
+  set explicitly and leave pack scenes out.
 - **Scene controls** (`camera::scene_params`, up to eight controls in
   roto4 + roto5) serve the camera scenes only since `now_playing` was
   removed (owner, with type_field and crystal_cave; saved shows go to

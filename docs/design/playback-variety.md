@@ -1,0 +1,91 @@
+# Why Auto can feel repetitive
+
+31 December 2026 · Trippin 0.39.0 · reviewed at `40edf318`
+
+**Change the choice at a phrase boundary first.** In Dance, four bars at 126 BPM last 7.62 seconds. That is long enough to recognise Laser Fan and short enough to miss its second formation. At the next boundary, let the rig answer itself, change a property of the current look, or change the subject. Save the biggest change for a musical arrival.
+
+This is a review and an offline experiment. Live behaviour, settings and shipped scene ratings are unchanged.
+
+## What plays well together
+
+I sampled six points from 1.2 to 16.2 seconds in 14 scenes at both 16:9 and 9:16. The examples below compare individual renders. Some pairs belong to different Styles.
+
+| What I saw | What I would do in Auto |
+|---|---|
+| **Laser Fan** swings from two crossing fans into a concentrated sweep between 7.5 and 8.4 seconds. **Laser Show** sends the light up from the crowd. They share a subject, but the second formation of Fan changes the composition more than some scene cuts. | Let a rig play for eight bars on a steady groove. Try the new formation at bar five, with no cut lift. Honour drops and Play Next. The formation clock runs with the music, so inspect the upcoming cue rather than assuming the scene started at formation one. |
+| **CDJ** and **Decks** both start wide on a dark booth. At 16.2 seconds one is tight on a jog wheel, the other low over the vinyl. The openings are especially hard to distinguish on a phone. | Space out booth shots. Give the camera time to get to the detail or offer a close starting angle for short holds. |
+| **Ring Runner** and **Tunnel 3D** differ in material and colour. Both pull the eye down the same central axis. | After one flight, favour a lateral sweep or a changing silhouette. For a deliberate run of flights, carry the axis and avoid a flash or zoom on the join. |
+| **Fluid 3D** goes from separate dye feeds to a marbled mass. The drumless sample keeps much more open space. **Chladni** bends a fine surface against black. **Aurora** keeps a readable horizon in both formats. | Use the empty space as part of the build. Hold Fluid as the feeds join. Let a change from a thin surface to a full room supply the impact. |
+| **Stage Rig** changes its screen from rings to a spectrum to a wave. **Warehouse Haze** puts shafts across another wide, dark room. In portrait the centre panel dominates both. | Distinguish screen-led, light-led and booth shots within the broad `stage` tag. A screen change can carry a phrase without also changing the dancer, colour and FX. |
+| **Particle Cube** and **Particle Knot** start as a cage and a loop. At full Kaleido 6 or 8 they both become centred radial flowers. | Track the visible treatment. Avoid a second radial treatment even when both the shader and the FX names changed. Leave space for the original silhouette. |
+
+## What the GPU measured
+
+[All 256 scene measurements and Style memberships](playback-sample.tsv) are included as tab-separated data. A blank shipped energy cell means unrated. On the synthetic groove, **CDJ and Decks both scored 0.03, Fluid 3D 0.52 and Tunnel 3D 0.76**. All four lack measured energy in the current file. Of 43 such scenes, 28 scored at or below 0.47 and 13 at or above 0.53, the edges of the two live mood windows. These are raw sample values before the live boost for thin lights and club rigs.
+
+The score is relative to this pool. [The sampler](../../src/snap.rs) ranks average luminance change between pairs of frames (50%), brightness (25%) and colour spread (25%). It sampled 320×180 at 3, 5 and 7 seconds and again 34 ms later. A dark moving surface can score low. Chladni scored 0.21 with a separate structural motion rating of 5/5. Review those disagreements first. Do not replace shipped values wholesale or compare rankings from different pools as absolute measurements.
+
+## How much the picker contributes
+
+[Run the experiment](../../tools/playback_variety.py) with `python tools/playback_variety.py`. It reads the shipped catalogue and Style rules. In this snapshot there are 269 built-in scene files. On 31 December, removing seven camera scenes, five out-of-season entries and the blank timeline scene leaves **256**. This assumes all GPU tiers, no disabled scenes, no packs and compiled shaders. Winter 3D carries the seasonal tag but has no date entry in `SEASONS`.
+
+Ten minutes at 126 BPM, 4/4, steady groove, starting on the grid with one eligible scene. No mood re-picks, drops, fills, operator actions or show cues. Main and calm counts describe separate pools. The simulation only plays the main one. Starts include the first scene. Current distinct IDs are the mathematical expectation for uniform random draws excluding the current scene and up to eight prior IDs. The three percentages are averages across 500 seeded runs each.
+
+| Style | Main / calm | Starts | Distinct now | With bag | Adjacent overlap now / bag / bag + contrast |
+|---|---:|---:|---:|---:|---:|
+| Off | 256 / 256 | 20 | 19.8 | 20 | 8.0 / 8.2 / 0.3% |
+| Dance / EDM | 103 / 36 | 79 | 58.5 | 79 | 17.5 / 17.8 / 2.9% |
+| House & Techno | 68 / 37 | 40 | 33.3 | 40 | 14.7 / 14.8 / 1.3% |
+| Pop | 45 / 20 | 79 | 40.0 | 45 | 0.5 / 0.6 / 0.0% |
+| Rock | 87 / 44 | 79 | 55.4 | 79 | 10.0 / 9.8 / 1.4% |
+| Hip-hop & R&B | 51 / 39 | 40 | 31.1 | 40 | 6.7 / 6.4 / 0.2% |
+| Chill / Lounge | 52 / 53 | 20 | 18.8 | 20 | 0.2 / 0.3 / 0.0% |
+| Party / Wedding | 63 / 23 | 79 | 48.4 | 63 | 26.5 / 27.1 / 16.7% |
+
+A **bag** uses every eligible ID once before refilling. **Contrast** draws up to three unused candidates and prefers one that shares none of `stage`, `flight`, `analyser` or `character` with the current shot. Only the winner is consumed. Overlap means a neighbouring pair shares at least one of those four tags. The rule directly optimises that measure. It misses radial abstract shapes and can penalise genuinely different subjects. Pop's low score says little about its organic scenes. Party has 32 stage scenes out of 63, so reserving alternatives for later matters. Compare actual output before shipping.
+
+**31 scenes miss every named Style**, including both main and calm pools here. Chladni, Spectrum 3D, Trefoil Cable, Through Bore and several particle scenes are among them. They remain available with Style off and by direct selection. Before adding a pack, audition Chladni and Spectrum 3D as Dance answers and Through Bore as a House alternative. Use the existing `Pool.ids` exceptions in [styles.json](../../shaders/styles.json) for individual matches. Check the remaining list with the owner instead of widening a tag across all Styles.
+
+## What to borrow
+
+These are vendor-documented features. I did not run competing products side by side.
+
+| Reference | Useful behaviour | Trippin adaptation |
+|---|---|---|
+| [Resolume Autopilot](https://resolume.com/support/autopilot) | Bag randomisation, clip actions and different durations at layer, group and composition level. | Keep a history of what aired. Give scenes a preferred hold and let the director choose between a new subject and an internal change. |
+| [VDMX Cue List](https://docs.vidvox.net/vdmx/vdmx_plugins) and [NYE workflow](https://vdmx.vidvox.net/tutorials/how-to-do-a-new-years-eve-countdown) | Separate timing sources, cue actions and a choice of automated or performer-led countdown. | Use bars for performance changes and venue time for midnight. Provide one rehearsal control and a manual start for an MC. |
+| [Phosphor VJ](https://phosphorvj.com/docs/) | Generates variations, advances columns on bars and adds a surprise on drops. | Store two or three hand-tuned variations of a strong scene. Reserve one unseen wide or high-motion variation for a confirmed drop. |
+| [Phosphor Visualizer](https://getphosphor.com/windows/) | Music-matched Autopilot with phrase changes and simple controls. | Keep the experience one-click. Put the expected change and its reason beside Next. Both Phosphor products are included because the name is ambiguous. |
+| [Synesthesia playlists and presets](https://www.synesthesia.live/docs/manual/presets.html) | Scene and preset pairings, selective recall, timed items and breakdown/drop transitions. | Extend saved Looks with optional native scene controls. Recall just the camera or material while preserving the current palette, dancer and source. |
+
+## What to build first
+
+1. **Make one decision when the cut lands.** [Director](../../src/director.rs) holds a preview pick. In [the render loop](../../src/main.rs), the Style pool switches before `dir.update`, but `repick_for_mood` runs afterwards. A sudden drop can consume a stale pick or a generic fallback before the hot filter runs. Test the actual cut frame. Keep Play Next, Manual, Static, ordered playback and explicit timeline cues authoritative. Preserve disabled, missing-media, seasonal, GPU and camera filters. Fix the all-filtered fallback in `allowed_scenes` separately so an empty list cannot silently restore everything.
+2. **Use a bag within the mood that fits.** Keep separate main and breakdown histories by Style. Reconcile by stable scene name when the list changes. Sharing a short global history prevents a scene from reappearing immediately across pools. Consume only on air. If the remaining bag has no musical fit, reopen the least recently aired suitable choices. Keep the existing weighting for unrated scenes. Relax contrast first in tiny pools, then history, then hold if only one scene is usable. Never force a calm scene onto a drop to finish a bag.
+3. **Use motion and framing.** [AI shows](../../src/ai.rs) already consider visible motion and rest recent headliners across songs. Live fitting mainly uses energy. All 256 have motion scores and 43 lack a measured energy entry. In particular, Decks (motion 1), CDJ (2), Fluid 3D (4) and Tunnel 3D (5) can all pass the unrated check. Use motion as a tie-breaker. Pilot a short list of subject, framing and travel annotations on the common pairs above. Let an intentional chorus reprise return with a different shot. Avoid penalising authored callbacks in the editor.
+4. **Change one thing on an ordinary boundary.** The default 16-bar grid gives way to 4, 8 or 16 bars by Style. Breakdowns get longer holds. Drops, confirmed breakdowns, surges, vocal passages and fills can intervene. Keep those signals. Let an internal formation, camera or palette answer count as a change, without calling `cut_to` or consuming the queue. A hard cut on a drop and an occasional short dissolve into calm are enough for a first pass. The eight [timeline transitions](../../src/timeline.rs) currently belong to shows or previews.
+5. **Select compatible FX before rolling.** Of 13 named [FX](../../src/config.rs), only Anamorphic survives the clean-scene rule alongside Off. With the default skip list and Auto FX enabled, nine of eleven possible entries are distortions. The renderer drops them on clean scenes, while status can still name the requested effect. Filter first and report the effective result. Remove the current effect before sampling. Today rolling Kaleido 6 while it is active advances to Kaleido 8, giving the latter two slots out of eleven. Group related transforms and give them a rest. Auto FX and accents start disabled, Party enables Auto FX. When enabled, [accents](../../src/accent.rs) roll 40% on eligible driving cuts from 16 overlays. [Auto Echo](../../src/echo.rs) rolls 30% and holds through calm where allowed. Coordinate them with the dancer and cut lift. Preserve the flight, clean-scene and photosensitivity protections.
+
+**First listening test.** Replay the same 30-minute feature trace through both policies including a long breakdown, repeated choruses, a double drop, a Style switch and a two-scene pool. Record actual time on air, repeat distance, consecutive subjects, visible FX, missed arrivals and overrides. Watch both outputs without policy labels at phone size. Reject more variety if it weakens a landing, consumes a queued scene early or costs a frame. Use the [Paradise review](paradise-show-review.md) for an authored regression case.
+
+## New Year's Eve takeover
+
+**Arm once for a displayed date, venue zone and time.** Default to the machine's local zone and the next 1 January. Offer a time override, off-air rehearsal, Cancel and an explicit MC start. Keep this out of random rotation. [Fireworks](../../shaders/scenes/fireworks.wgsl) can already rotate from 28 December through 2 January. The [seasonal check](../../src/config.rs) uses UTC dates and some Styles exclude seasonal scenes. Neither is a midnight trigger.
+
+| Venue clock | Audience sees |
+|---|---|
+| 23:59:30 | Normal show continues. Privately prepare the fireworks, digits and next year. Confirm readiness on the panel. |
+| 23:59:50–59 | Take over on the first frame at or after the start. Dark harbour, a thinning gold ring, high-contrast 10 through 1. Keep the centre clear. Music can move the reflections and outer sparks. |
+| 00:00:00 | Reveal the incoming year and Happy New Year immediately. Force a fresh burst even in silence. No waiting for a downbeat and no extra zero. |
+| After midnight | Let the year read for at least six seconds, then return on the next downbeat with a two-second timeout. A longer celebration can be optional. |
+
+Resolve the target to a single instant when arming. Derive the digit from the ceiling of seconds remaining each frame. Skip elapsed numbers on a late wake. Persist the target and fired or cancelled state so a clock correction or restart cannot replay the same event. A late restart within the active window should resume its current phase. After expiry, show nothing. Provide an output-latency adjustment and show the resolved time to the operator. A stream's distribution delay is separate from projector latency.
+
+Use a temporary output override shared by the window, recording and broadcast paths. Keep analysis, show time and follow-live running underneath. Hide dancer, camera, lyrics, ticker, FX, echo and automatic flashes. Respect blackout, master level, cancel and the safety limiter. Hold Auto's queue, then return to the current show position or the held live scene with a fresh timing window. Require explicit arming over Manual or an authored show. Never write temporary choices into the DJ's settings.
+
+Before release, test with an injected clock at fractional seconds around both boundaries, in a non-UTC zone, through loss of audio, missed frames, restart, backward correction, cancellation, blackout and an active show. Check both orientations, output taps and cold start on Windows and M2.
+
+## Verification notes
+
+- Windows RTX 5070 Ti, Vulkan. Used a release build with existing local Whisper libraries after the nested CMake compiler probe failed. The temporary build-script change was reverted. No macOS build or live DJ set was tested.
+- `--snap` used the synthetic 126 BPM groove. Checked 640×360 and 360×640 at 1.2, 4.2, 7.5, 8.4, 12.2 and 16.2 seconds. Also sampled drumless Aurora, Fluid 3D and Laser Show, full-strength Kaleido 6 and 8, and native neon digits on Fireworks. The standalone 2027 preview uses a larger, fixed type treatment composited over rendered Fireworks. It illustrates the final ten seconds and six-second reveal. It has no live clock or audio.
