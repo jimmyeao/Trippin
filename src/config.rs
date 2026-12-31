@@ -645,6 +645,7 @@ pub struct Settings {
     pub midi_map: Vec<crate::midimap::Binding>,
     pub mode: Mode,
     pub random_order: bool,
+    pub auto_variations: bool,
     /// Bars per scene in auto mode.
     pub phrase_bars: u32,
     /// Cut early when a drop lands.
@@ -901,6 +902,7 @@ impl Default for Settings {
             midi_map: Vec::new(),
             mode: Mode::Auto,
             random_order: true,
+            auto_variations: true,
             phrase_bars: 16,
             cut_on_drops: true,
             disabled_scenes: Vec::new(),

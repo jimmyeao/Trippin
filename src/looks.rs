@@ -53,6 +53,9 @@ pub struct SavedLook {
     /// Absent in older Looks. An empty map recalls native defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub controls: Option<std::collections::BTreeMap<String, f32>>,
+    /// Only the native controls can participate in live Auto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variation: Option<crate::variations::Role>,
     pub palette: Option<String>,
     pub fx: Option<LookFx>,
     pub dancer: Option<LookDancer>,
@@ -116,6 +119,7 @@ pub fn capture(name: &str, s: &Settings, scene: Option<&str>, clip: Option<&str>
         name: name.trim().to_string(),
         slot: None,
         scene: scene.map(str::to_string),
+        variation: None,
         controls: scene.filter(|id| crate::showparams::has_controls(id))
             .map(|id| s.show_params.get(id).cloned().unwrap_or_default()),
         palette: Some(palette),

@@ -263,7 +263,8 @@ Style's name is saved.
 
 With Random on, Auto keeps separate play counts for each Style's main and
 breakdown scenes. It prefers the least played scenes that suit the music and
-compares up to three for a change of subject and motion. The next-scene
+compares up to three for a change of subject, framing and motion. On return
+visits it gives less screen time to scenes that have already had long holds. The next-scene
 preview can change as the music changes. **Play Next** pins a choice.
 With Random off, Auto follows playlist order within the current mood.
 
@@ -271,6 +272,28 @@ On a four-bar grid some cameras, lasers and stage rigs get eight bars to
 finish their move. A drop or queued change can still cut early. A breakdown
 can arrive with a two-beat dissolve. A single enabled scene holds its shot.
 An empty playlist clears the base scene and leaves independent layers alone.
+
+### Scene variations
+
+**Settings → Vary native scenes in Random Auto** is on by default. On
+automatic cuts CDJ and Decks can switch to a four-bar sequence of close
+shots. Spectrum, Basscore, Chladni, Fluid and Tunnel can change shape,
+camera or material on a return visit and have separate versions for drops.
+Built-in variations leave customised scenes alone. The inspector shows
+the active variation. **Keep controls** makes it the scene setting and
+**Use my settings** ends it for this visit.
+
+To make your own, save one or more Looks on a native scene. Right-click
+a Look and choose **Use controls in Auto → Regular cuts** or **Confirmed
+drops only**. Use **Never** to remove it from Auto. A single regular Look
+alternates with your scene settings. Several cycle in turn. A drop Look
+gets priority among equally used, musically suitable scenes that have
+had a rest. It can only play on a confirmed drop. No Look is included
+unless you assign it.
+
+Only the chosen scene's controls change. Your palette, dancer, source,
+finish and FX follow their usual settings. Manual picks, Play Next,
+ordered playback and authored shows skip the automatic variations.
 
 ## New Year countdown
 

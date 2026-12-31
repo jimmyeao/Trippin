@@ -74,6 +74,7 @@ mod nye;
 mod nye_media;
 mod render;
 mod rotation;
+mod variations;
 mod sim;
 mod native3d;
 mod snap;
@@ -210,6 +211,7 @@ enum AppEvent {
 /// Work the event thread hands to the render thread.
 enum Msg {
     Countdown(nye::Command),
+    ClearVariation,
     Resize(u32, u32),
     Act(Action),
     /// A hold action's key or pad came up.
@@ -663,6 +665,9 @@ fn render_loop(
     let mut cam_seen = 0u64;
     video::rescan();
     let mut flow_bpm = 120.0f32;
+    let rotation_log = std::env::var_os("TRIPPIN_ROTATION_LOG").is_some();
+    let mut logged_scene = None;
+    let log_origin = Instant::now();
     let groove_log = std::env::var_os("TRIPPIN_GROOVE_LOG").is_some();
     let mut last_groove_log = Instant::now();
     // Camera-clock speed: eases to ~0.55x in breakdowns (floaty), back to 1x
@@ -725,6 +730,7 @@ fn render_loop(
     let mut countdown = nye::Player::load();
     let mut held = false;
     let mut rotation = rotation::Rotation::default();
+    let mut variations = variations::Variations::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
     // `audio_retry` of sustained silence, backing off when the source is
@@ -817,6 +823,7 @@ fn render_loop(
                 // Route through the settling window too — fullscreen
                 // transitions emit a burst of sizes.
                 Msg::Countdown(command) => countdown.command(command),
+                Msg::ClearVariation => variations.active = None,
                 Msg::Resize(w, h) => r.note_size(w, h),
                 Msg::GoToScene(i) => dir.cut_to(i),
                 Msg::QueueNext(i) => dir.queue_next(i),
@@ -1656,12 +1663,36 @@ fn render_loop(
                 dir.flash = 0.0;
             }
         }
+        if live && s.auto_variations && s.random_order && s.mode == Mode::Auto && s.cut_on_drops
+            && dir.confirmed_drop(&f, pos) && dir.landing(&f) && !dir.next_queued {
+            rotation.reserve_drop(&lock(&shared.looks));
+        }
         if !held {
             rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, live);
         }
+        // Only an unqueued cut initiated inside the director may borrow
+        // native controls. A Look, direct scene click or show owns its shot.
+        let before = dir.scene;
+        let pinned = dir.next_queued || glide.is_some();
         let ev = dir.update(&f, pos, dt, &usable, &s);
+        if !held {
+            let arrival = (ev.cut && before != dir.scene && !pinned).then_some(
+                if ev.drop { variations::Role::Drop } else { variations::Role::Rotation }
+            );
+            let name = r.scene_name(dir.scene);
+            variations.update(name, dir.scene_started, &s, live, arrival, || {
+                lock(&shared.looks).iter().filter(|l| l.scene.as_deref() == Some(name)
+                    && l.variation.is_some()).cloned().collect()
+            });
+        }
+        if let Some(v) = &variations.active {
+            v.overlay(r.scene_name(dir.scene), &mut s);
+        }
         if live && s.mode == Mode::Auto && dir.next.is_none() && usable.len() > 1 {
             rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, true);
+        }
+        if live && s.mode == Mode::Auto {
+            rotation.on_air(r.scene_name(dir.scene), dt);
         }
         // A drop schedules a clip once its payoff has played. Not while a
         // timeline show plays (a paused or scrubbed song fakes drops), nor
@@ -1935,6 +1966,12 @@ fn render_loop(
             && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
         // Photosensitive-safe turns every strobe off; fills still stutter
         // video scenes (`vbeat.fill`), which is motion, not light.
+        if rotation_log && logged_scene != Some((dir.scene, takeover)) {
+            logged_scene = Some((dir.scene, takeover));
+            eprintln!("rotation t={:.3} scene={} takeover={takeover} drop={} variation={} fps={fps:.0}",
+                now.duration_since(log_origin).as_secs_f32(), r.scene_name(dir.scene),
+                ev.drop, variations.active.is_some());
+        }
         let strobe_live = !takeover && !s.photo_safe && (STROBE.load(Ordering::Relaxed) || fill_strobe);
         r.set_safe(s.photo_safe);
         let strobe_gate = if strobe_live && f.onset < 0.45 {
@@ -2392,6 +2429,7 @@ fn render_loop(
                 // starts — the pick is known in every mode that can cut.
                 next_scene: dir.next,
                 next_reason: rotation.reason,
+                variation: variations.active.clone(),
                 bar_in_scene: if s.mode == Mode::Auto {
                     dir.bars_progress(s.phrase_bars).0
                 } else {
@@ -2822,6 +2860,9 @@ impl App {
     /// with a log line and the rest of the Look still applies.
     fn apply_look(&mut self, look: &looks::SavedLook) {
         let Some(sh) = self.shared.clone() else { return };
+        if look.controls.is_some() && look.scene.as_ref() == sh.scene_names.get(lock(&sh.status).scene) {
+            self.send(Msg::ClearVariation);
+        }
         let mut glided_cues = Vec::new();
         let applied = {
             let mut s = self.settings_mut();
@@ -2891,12 +2932,15 @@ impl App {
         if name.is_empty() {
             return;
         }
-        let (scene, clip, palette_now) = {
+        let (scene, clip, palette_now, variation) = {
             let st = lock(&shared.status);
-            (shared.scene_names.get(st.scene).cloned(), st.clip.clone(), st.palette_now.clone())
+            (shared.scene_names.get(st.scene).cloned(), st.clip.clone(), st.palette_now.clone(), st.variation.clone())
         };
         let mut look = {
-            let s = lock(&shared.settings);
+            let mut s = lock(&shared.settings).clone();
+            if let (Some(v), Some(id)) = (variation, scene.as_deref()) {
+                v.overlay(id, &mut s);
+            }
             looks::capture(name, &s, scene.as_deref(), clip.as_deref(), Some(palette_now.as_str()))
         };
         let mut all = lock(&shared.looks);
@@ -3243,9 +3287,10 @@ impl App {
                 // Status copy first, settings second — never nested, same
                 // order the panel uses.
                 let st = lock(&state_sh.status).clone();
-                let s = lock(&state_sh.settings);
+                let mut s = lock(&state_sh.settings).clone();
                 // The on-air native show's controls (showparams.rs).
                 let on_air = state_sh.scene_names.get(st.scene).map(String::as_str).unwrap_or("");
+                if let Some(v) = &st.variation { v.overlay(on_air, &mut s); }
                 let show_controls: Vec<serde_json::Value> = if showparams::has_controls(on_air) {
                     showparams::defs(on_air)
                         .into_iter()
@@ -3260,6 +3305,8 @@ impl App {
                 let (scene_controls_title, scene_controls) = remote_scene_controls(&s, on_air);
                 serde_json::json!({
                     "show_controls": show_controls,
+                    "variation": st.variation.as_ref().map(|v| &v.label),
+                    "next_reason": st.next_reason,
                     "scene_controls": scene_controls,
                     "scene_controls_title": scene_controls_title,
                     "accent_auto": s.accent_auto,
@@ -3402,6 +3449,8 @@ impl App {
             .iter()
             .map(|l| panel::LookRow {
                 id: l.id.clone(), name: l.name.clone(), slot: l.slot,
+                variation: l.variation,
+                has_controls: l.controls.is_some() && l.scene.is_some(),
                 controls_here: l.controls.is_some() && l.scene.as_ref() == shared.scene_names.get(status.scene),
             })
             .collect();
@@ -3470,7 +3519,20 @@ impl App {
             UiCommand::PreviewCue(kind) => self.send(Msg::FireCue(kind)),
             UiCommand::Song(ctl) => self.send(Msg::Transport(ctl)),
             UiCommand::Thumb(name) => self.send(Msg::Thumb(name)),
+            UiCommand::EndVariation => self.send(Msg::ClearVariation),
+            UiCommand::LookVariation(id, role) => {
+                let mut all = lock(&shared.looks);
+                if let Some(l) = all.iter_mut().find(|l| l.id == id && l.controls.is_some()) {
+                    let mut edited = l.clone();
+                    edited.variation = role;
+                    match looks::save(&looks::looks_dir(), &edited) {
+                        Ok(()) => *l = edited,
+                        Err(e) => *lock(&shared.look_notice) = Some((format!("Could not save variation · {e}"), Instant::now())),
+                    }
+                }
+            }
             UiCommand::LookControls(id) => {
+                self.send(Msg::ClearVariation);
                 let scene = lock(&shared.status).scene;
                 let look = lock(&shared.looks).iter().find(|l| l.id == id).cloned();
                 if let (Some(l), Some(name)) = (look, shared.scene_names.get(scene)) {

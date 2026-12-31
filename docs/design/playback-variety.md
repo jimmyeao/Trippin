@@ -12,7 +12,28 @@ Live Auto now fits the queue before the director evaluates the cut. It keeps sep
 
 Four-bar Random sets can give a rig, booth or fluid shot eight bars. A calm cut can use a two-beat dissolve. Auto FX excludes incompatible transformations and rests related ones when possible. An active distortion, burst or forced echo suppresses extra automatic accents. The FX readout reflects the clean-scene filter. Save multiple Looks on a native scene and right-click one to recall its controls alone. Dance adds Chladni and Spectrum 3D. House & Techno adds Through Bore.
 
-Run `cargo test --release half_hour -- --nocapture` for the current [seeded replay](../../src/rotation_trace.rs). The comparison ran the earlier mood fitter and FX sampler from `80e9016d` on the same updated pools and director. Both runs used 108,000 synthetic feature frames at 126 BPM, a repeating 16-bar breakdown and three-bar break between drops, a Play Next across a pool change, Dance then Party at 15 minutes, and a two-scene final minute. The replay exercises selection and timing, without GPU rendering or the dancer's random draws.
+### Screen time and alternative shots
+
+Random Auto now remembers time on screen across Style changes. On repeat rounds it favours the less exposed half of equally used candidates. A shared stage, flight, analyser or character tag costs points even if the subject changes. The ordinary and drop versions of a scene share the same history.
+
+CDJ and Decks get detail shots. Spectrum, Basscore, Chladni, Fluid and Tunnel each get a second treatment for regular cuts and another for confirmed drops. Custom controls take precedence over built-ins. Right-click a saved Look in Perform to offer its native controls for regular cuts or confirmed drops. Play Next, shows and direct scene selections keep their own controls.
+
+Run `cargo test --release half_hour_sweep -- --ignored --nocapture` for the [16-seed replay](../../src/rotation_trace.rs). Mean results over the same half-hour test per seed, including the two-scene final minute, follow.
+
+| Measure | First pass (876afdfb) | With screen time and framing |
+|---|---:|---:|
+| Starts | 233.6 | 235.8 |
+| Distinct scenes | 137.3 | 139.1 |
+| Neighbouring pairs sharing one of the four tags | 31.8 | 21.1 |
+| Median distance between repeats, in starts | 72.3 | 77.3 |
+| Most seconds on one scene | 70.4 | 59.5 |
+| Most seconds on one scene before the forced final minute | 47.9 | 40.0 |
+
+Both versions cut on all 320 confirmed drops and honoured all 16 queued picks. The tag count measures similar framing, not perceived sameness. Set `TRIPPIN_ROTATION_LOG=1` to trace actual changes during a set without recording audio.
+
+### First pass (6f1e4e49)
+
+The original single-seed comparison used the same [replay](../../src/rotation_trace.rs). The comparison ran the earlier mood fitter and FX sampler from `80e9016d` on the same updated pools and director. Both runs used 108,000 synthetic feature frames at 126 BPM, a repeating 16-bar breakdown and three-bar break between drops, a Play Next across a pool change, Dance then Party at 15 minutes, and a two-scene final minute. The replay exercises selection and timing, without GPU rendering or the dancer's random draws.
 
 | Half-hour replay | Earlier picker | New picker |
 |---|---:|---:|

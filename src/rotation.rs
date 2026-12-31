@@ -22,6 +22,10 @@ pub struct Rotation {
     // (number of starts, last start). Lowest count first gives a shuffle
     // bag without invalidating it on a pack reload or an eligibility change.
     bags: HashMap<(Option<String>, bool), HashMap<String, (u32, u64)>>,
+    // A long hold and a quick cut both cost one bag entry. Compare their
+    // actual screen time when two scenes have equal claims in this bag.
+    seconds: HashMap<String, f64>,
+    reserved: Option<Vec<String>>,
     starts: u64,
     aired: Option<usize>,
     pool: Vec<usize>,
@@ -50,9 +54,35 @@ struct Candidate {
     distance: Option<f32>,
     uses: (u32, u64),
     score: u8,
+    motion: u8,
+    reserved: bool,
+    special: bool,
+    seconds: f64,
 }
 
 impl Rotation {
+    /// Once per output frame. Never charge time to a preview, show or takeover.
+    pub fn on_air(&mut self, id: &str, dt: f32) {
+        if let Some(total) = self.seconds.get_mut(id) {
+            *total += f64::from(dt);
+        } else {
+            self.seconds.insert(id.to_owned(), f64::from(dt));
+        }
+    }
+
+    /// Only the actual breakdown exit gets a chance at a reserved shot.
+    pub fn reserve_drop(&mut self, looks: &[crate::looks::SavedLook]) {
+        self.reserved = Some(
+            looks
+                .iter()
+                .filter(|l| {
+                    l.variation == Some(crate::variations::Role::Drop) && l.controls.is_some()
+                })
+                .filter_map(|l| l.scene.clone())
+                .collect(),
+        );
+    }
+
     pub fn prepare<'a>(
         &mut self,
         dir: &mut Director,
@@ -62,6 +92,7 @@ impl Rotation {
         s: &Settings,
         live: bool,
     ) {
+        let reserved = self.reserved.take();
         dir.long_shot = false;
         if !live || s.mode != Mode::Auto {
             self.aired = None;
@@ -116,7 +147,8 @@ impl Rotation {
             && self.style == s.style
             && self.mood == mood
             && self.random == s.random_order
-            && dir.next.is_some()
+            && reserved.is_none()
+            && dir.next.is_some_and(|n| usable.contains(&n))
         {
             return;
         }
@@ -149,7 +181,8 @@ impl Rotation {
             .bags
             .entry((s.style.clone(), mood == Mood::Calm))
             .or_default();
-        let last = subject(current, &ai::scene_meta(current));
+        let from = ai::scene_meta(current);
+        let last = subject(current, &from);
         let mut choices = Vec::new();
         let start = pool
             .iter()
@@ -165,17 +198,33 @@ impl Rotation {
             let id = name(i);
             let m = ai::scene_meta(id);
             let motion = m.motion.unwrap_or(3);
+            let assigned = reserved
+                .as_ref()
+                .is_some_and(|scenes| scenes.iter().any(|n| n == id));
+            let special = assigned
+                || (reserved.is_some()
+                    && crate::variations::has_drop(id)
+                    && s.show_params.get(id).is_none_or(|m| m.is_empty()));
             let (dist, preference) = match mood {
                 Mood::Calm => ((m.energy - 0.25).abs(), 5 - motion.min(5)),
                 Mood::Hot => ((m.energy - 0.75).abs(), motion),
                 Mood::Groove => (0.0, 0),
             };
             let contrast = last.is_empty() || last != subject(id, &m);
+            // A booth and a stage screen are different subjects but share
+            // a room. Prefer a bigger change of framing if the draw has one.
+            let shared = ["stage", "flight", "analyser", "character"].iter()
+                .any(|tag| from.tags.contains(tag) && m.tags.contains(tag));
+            let framing = if !contrast { 0 } else if shared { 4 } else { 9 };
             choices.push(Candidate {
                 index: i,
                 distance: m.rated.then_some(dist),
                 uses: bag.get(id).copied().unwrap_or_default(),
-                score: preference + 6 * u8::from(contrast),
+                score: preference + framing + 2 * u8::from(special),
+                reserved: assigned,
+                special,
+                motion,
+                seconds: self.seconds.get(id).copied().unwrap_or_default(),
             });
         }
         let fits = |c: &Candidate| c.distance.is_none_or(|d| d <= 0.22);
@@ -213,12 +262,30 @@ impl Rotation {
         if choices.iter().any(fresh) {
             choices.retain(fresh);
         }
+        // A dark, slow, unrated shot can otherwise win a hot cut solely
+        // because its subject contrasts. Keep it eligible for tiny pools.
+        if mood == Mood::Hot && choices.iter().any(|c| c.motion >= 3) {
+            choices.retain(|c| c.motion >= 3 || c.distance.is_some() || c.special);
+        }
         let Some(round) = choices.iter().map(|c| c.uses.0).min() else {
             return;
         };
         choices.retain(|c| c.uses.0 == round);
-        if round > 0 {
-            choices.sort_unstable_by_key(|c| c.uses.1);
+        // A DJ-assigned drop Look wins ties in the current round. It
+        // cannot bypass the pool, musical fit, history or usage count.
+        if choices.iter().any(|c| c.reserved) {
+            choices.retain(|c| c.reserved);
+        }
+        // Prefer fresh subjects across Style switches. Reopen the least
+        // exposed half on repeat rounds, using recency to break ties.
+        if choices.iter().any(|c| c.seconds == 0.) {
+            choices.retain(|c| c.seconds == 0.);
+        } else if round > 0 {
+            choices.sort_by(|a, b| {
+                a.seconds
+                    .total_cmp(&b.seconds)
+                    .then(a.uses.1.cmp(&b.uses.1))
+            });
             choices.truncate(choices.len().div_ceil(2).max(3));
         }
         let mass = |c: &Candidate| if c.distance.is_none() { weight } else { 1.0 };
@@ -279,6 +346,55 @@ mod tests {
         rot.prepare(&mut d, |i| names[i], &pool, &f, &s, true);
         assert_eq!(d.next, Some(2));
         assert_eq!(rot.starts, 2);
+    }
+
+    #[test]
+    fn style_switch_prefers_a_fresh_subject_but_never_forces_a_slow_drop() {
+        let names = ["aurora", "ring_runner", "decks_3d"];
+        let mut d = Director::new();
+        let mut rot = Rotation::default();
+        let mut s = Settings {
+            mode: Mode::Auto,
+            random_order: true,
+            ..Default::default()
+        };
+        let mut f = Features {
+            silent: false,
+            energy: 0.4,
+            calm: 0.,
+            ..Default::default()
+        };
+        rot.on_air(names[1], 24.);
+        rot.prepare(&mut d, |i| names[i], &[0, 1, 2], &f, &s, true);
+        assert_eq!(d.next, Some(2));
+        s.style = Some("house_techno".into());
+        f.energy = 0.9;
+        rot.prepare(&mut d, |i| names[i], &[0, 1, 2], &f, &s, true);
+        assert_eq!(d.next, Some(1));
+        rot.prepare(&mut d, |i| names[i], &[0, 2], &f, &s, true);
+        assert_eq!(d.next, Some(2));
+    }
+
+    #[test]
+    fn reserved_look_cannot_restore_a_disabled_scene_or_displace_play_next() {
+        use crate::{looks::SavedLook, variations::Role};
+        let names=["aurora","ring_runner","tunnel_3d"];
+        let mut d=Director::new();
+        let mut rot=Rotation::default();
+        let s=Settings::default();
+        let f=Features{energy:0.9, calm:0., silent:false,..Default::default()};
+        let looks=[SavedLook{scene:Some("tunnel_3d".into()),controls:Some(Default::default()),
+            variation:Some(Role::Drop),..Default::default()}];
+        rot.reserve_drop(&looks);
+        rot.prepare(&mut d,|i|names[i],&[0,1,2],&f,&s,true);
+        assert_eq!(d.next,Some(2));
+        rot.reserve_drop(&looks);
+        rot.prepare(&mut d,|i|names[i],&[0,1],&f,&s,true);
+        assert_eq!(d.next,Some(1));
+        d.queue_next(1);
+        rot.reserve_drop(&looks);
+        rot.prepare(&mut d,|i|names[i],&[0,1,2],&f,&s,true);
+        assert_eq!(d.next,Some(1));
     }
 
     #[test]

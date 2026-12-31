@@ -5,6 +5,18 @@ use crate::{ai, config::Fx, rotation::Rotation, styles};
 
 #[test]
 fn half_hour() {
+    replay(20261231);
+}
+
+#[test]
+#[ignore = "Longer rotation comparison across 16 seeds"]
+fn half_hour_sweep() {
+    for i in 0..16 {
+        replay(20261231 + 2 * i);
+    }
+}
+
+fn replay(seed: u64) {
     let names: Vec<_> = include_str!("../docs/design/playback-sample.tsv")
         .lines()
         .skip(1)
@@ -12,7 +24,7 @@ fn half_hour() {
         .collect();
     let find = |name: &str| names.iter().position(|&n| n == name).unwrap();
     let mut d = Director::new();
-    d.rng = 20261231;
+    d.rng = seed;
     d.scene = find("laser_fan");
     let mut rotation = Rotation::default();
     let mut settings = Settings {
@@ -29,6 +41,7 @@ fn half_hour() {
     let mut last = std::collections::HashMap::from([(d.scene, 0)]);
     let mut adjacent = 0;
     let mut drops = 0;
+    let mut specials = 0;
     let mut missed = 0;
     let mut wrong = 0;
     let mut distances = vec![];
@@ -36,6 +49,7 @@ fn half_hour() {
     let mut visible = 0;
     let mut queued = None;
     let mut overrides = 0;
+    let mut before_finale = 0;
     let mut duration = vec![0u32; names.len()];
     let mut f = Features {
         bpm: 126.,
@@ -80,6 +94,14 @@ fn half_hour() {
             };
         }
         let before = d.scene;
+        if settings.auto_variations
+            && settings.cut_on_drops
+            && d.confirmed_drop(&f, pos)
+            && d.landing(&f)
+            && !d.next_queued
+        {
+            rotation.reserve_drop(&[]);
+        }
         rotation.prepare(&mut d, |i| names[i], &pool, &f, &settings, true);
         let ev = d.update(&f, pos, 1. / 60., &pool, &settings);
         if d.next.is_none() && pool.len() > 1 {
@@ -87,6 +109,9 @@ fn half_hour() {
         }
         if ev.drop {
             drops += 1;
+            if ev.cut && crate::variations::has_drop(names[d.scene]) {
+                specials += 1;
+            }
             if !ev.cut {
                 missed += 1;
             }
@@ -118,13 +143,17 @@ fn half_hour() {
                 visible += 1;
             }
         }
+        if tick == 1740 * 60 {
+            before_finale = duration.iter().max().unwrap() / 60;
+        }
+        rotation.on_air(names[d.scene], 1. / 60.);
         duration[d.scene] += 1;
     }
     distances.sort_unstable();
     let median = distances[distances.len() / 2];
     let longest = duration.iter().max().unwrap() / 60;
     eprintln!(
-        "starts={starts} distinct={} adjacent={adjacent} median_repeat={median} max_total_seconds={longest} drops={drops} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible}",
+        "seed={seed} peak_before_finale={before_finale} starts={starts} distinct={} adjacent={adjacent} median_repeat={median} max_total_seconds={longest} drops={drops} drop_variations={specials} missed={missed} low_energy={wrong} overrides={overrides} visible_fx={visible}",
         last.len()
     );
     assert_eq!(overrides, 1);

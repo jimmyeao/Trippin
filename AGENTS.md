@@ -325,6 +325,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   exactly. Push outward *proportional to the distance from her centre*: a
   fixed-length radial push hollowed the cloud. `--snap-burst <level>` /
   `--snap-burst-at <s>` render it; 0.02 ms at 1080p.
+- **Auto variations** (`variations.rs`) apply to one unqueued Random Auto
+  visit. Overlay only a frame copy, never the persisted Settings. A saved
+  Look opts in with a role and supplies native controls alone. Keep manual
+  picks, Play Next, shows and ordered playback authoritative. The paired
+  booth camera control is appended after zoom, preserving remote indices.
+  Groovebox shares the table but has its own camera. Check built-ins with
+  `--snap-variation rotation` or `--snap-variation drop` and run the
+  16-seed director replay with `cargo test --release half_hour_sweep -- --ignored --nocapture`.
 - **New Year** (`nye.rs`, `nye_media.rs`) is a one-shot venue clock,
   independent of music time. Keep the year out of both Alice masters.
   `tools/nye/pack.py` packs the portrait film clockwise. Present samples

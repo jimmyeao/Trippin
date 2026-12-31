@@ -874,6 +874,19 @@ pub fn run(args: &[String]) -> Result<()> {
         let native = match crate::native3d::header_native(&body) {
             Some(show) => match crate::native3d::Native::new(&device, &queue, &statics, &dir, &show) {
                 Ok(mut n) => {
+                    if let Some(value) = arg(args, "--snap-variation") {
+                        let role = match value {
+                            "rotation" => crate::variations::Role::Rotation,
+                            "drop" => crate::variations::Role::Drop,
+                            _ => anyhow::bail!("Expected --snap-variation rotation or drop"),
+                        };
+                        let Some((label, controls)) = crate::variations::built_in(&name, role) else {
+                            anyhow::bail!("No {value} variation for {name}");
+                        };
+                        println!("{name} · {label}");
+                        crate::showparams::register_native(&name, crate::native3d::params_of(&show));
+                        n.set_tweak(&crate::showparams::tweak(&[(name.clone(), controls)].into(), &name));
+                    }
                     // A sign show spells the sample now-playing line.
                     n.set_text(if name == crate::ai::NEON_SIGN && !words.trim().is_empty() { &words } else { &snap_line });
                     Some(std::cell::RefCell::new(n))

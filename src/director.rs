@@ -379,6 +379,10 @@ impl Director {
         self.cut_to(usable[(i + n - 1) % n]);
     }
 
+    pub fn confirmed_drop(&self, f: &Features, pos: f64) -> bool {
+        self.in_breakdown && f.calm < 0.3 && !f.silent && pos - self.breakdown_enter_pos >= 8.0
+    }
+
     pub fn landing(&self, f: &Features) -> bool {
         self.in_breakdown && f.calm < 0.3 && !f.silent && self.bars_in_scene >= 1
     }
@@ -442,6 +446,7 @@ impl Director {
         let enter = !self.in_breakdown && f.calm > 0.7;
         let leave = self.in_breakdown && f.calm < 0.3;
         let the_drop = self.landing(f);
+        ev.drop = self.confirmed_drop(f, pos);
         if enter || leave {
             self.in_breakdown = enter;
             ev.mode_change = true;
@@ -467,7 +472,6 @@ impl Director {
             self.breakdown_enter_pos = f64::MAX;
             self.last_silent_pos = pos;
         }
-        ev.drop = leave && !f.silent && pos - self.breakdown_enter_pos >= 8.0;
         // Set the guard here too: this fires mid-bar, and the downbeat path
         // below returns early on most frames, so it never saw this drop and
         // flagged the same one again at the next downbeat (M2, real feed).

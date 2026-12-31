@@ -177,6 +177,8 @@ pub enum UiCommand {
     /// Recall a saved Look by id.
     ApplyLook(String),
     LookControls(String),
+    EndVariation,
+    LookVariation(String, Option<crate::variations::Role>),
     /// Accents in timeline shows on/off (the editor's toggle).
     AccentShows(bool),
     AiChoices(crate::ai::choices::Choices),
@@ -194,6 +196,8 @@ pub enum UiCommand {
 #[derive(Clone, Debug, Default)]
 pub struct LookRow {
     pub controls_here: bool,
+    pub has_controls: bool,
+    pub variation: Option<crate::variations::Role>,
     pub id: String,
     pub name: String,
     pub slot: Option<u8>,
@@ -213,6 +217,7 @@ pub struct Status {
     /// Predicted next scene in ordered mode (None = random or unknown).
     pub next_scene: Option<usize>,
     pub next_reason: &'static str,
+    pub variation: Option<std::sync::Arc<crate::variations::Active>>,
     /// "bar N of M" toward the next auto cut (0/0 outside Auto).
     pub bar_in_scene: u32,
     pub bars_total: u32,
@@ -864,6 +869,11 @@ fn looks_strip(ui: &mut egui::Ui, s: &mut Settings, st: &Status, look_name: &mut
                             Some(n) => format!("{n} · {}", l.name),
                             None => l.name.clone(),
                         };
+                        let full = match l.variation {
+                            Some(crate::variations::Role::Rotation) => format!("Auto · {full}"),
+                            Some(crate::variations::Role::Drop) => format!("Drop · {full}"),
+                            None => full,
+                        };
                         let shown = if full.chars().count() > 22 {
                             format!("{}…", full.chars().take(21).collect::<String>())
                         } else {
@@ -874,7 +884,7 @@ fn looks_strip(ui: &mut egui::Ui, s: &mut Settings, st: &Status, look_name: &mut
                                 .fill(RAISED)
                                 .corner_radius(egui::CornerRadius::same(9)),
                         );
-                        r.clone().on_hover_text(format!("{full}\nClick to recall · right-click for key/pad slot or delete"));
+                        r.clone().on_hover_text(format!("{full}\nClick to recall · right-click for Auto, key/pad slot or delete"));
                         if r.clicked() {
                             cmd.push(UiCommand::ApplyLook(l.id.clone()));
                         }
@@ -882,6 +892,22 @@ fn looks_strip(ui: &mut egui::Ui, s: &mut Settings, st: &Status, look_name: &mut
                             if l.controls_here && ui.button("Recall scene controls only").clicked() {
                                 cmd.push(UiCommand::LookControls(l.id.clone()));
                                 ui.close();
+                            }
+                            if l.has_controls {
+                                use crate::variations::Role;
+                                ui.menu_button("Use controls in Auto", |ui| {
+                                    for (role, label) in [
+                                        (None, "Never"),
+                                        (Some(Role::Rotation), "Regular cuts"),
+                                        (Some(Role::Drop), "Confirmed drops only"),
+                                    ] {
+                                        if ui.selectable_label(l.variation == role, label).clicked() {
+                                            cmd.push(UiCommand::LookVariation(l.id.clone(), role));
+                                            ui.close();
+                                        }
+                                    }
+                                }).response.on_hover_text("Only when Random Auto picks this scene. The other layers stay as they are.");
+                                ui.separator();
                             }
                             for n in 1..=crate::looks::SLOTS {
                                 let taken = st.looks.iter().find(|o| o.slot == Some(n) && o.id != l.id);
@@ -1959,7 +1985,7 @@ fn inspector_body(
     if let Some(name) = scenes.get(st.scene).filter(|n| crate::showparams::has_controls(n)) {
         let title = st.scene_titles.get(st.scene).map(String::as_str).unwrap_or(name);
         ui.add_space(8.0);
-        show_controls(ui, s, name, title);
+        show_controls(ui, s, name, title, st.variation.as_deref(), cmd);
     }}
 
 /// A camera scene's own controls (camera::scene_params), saved per scene.
@@ -2683,7 +2709,7 @@ fn palette_column(ui: &mut egui::Ui, s: &mut Settings) {
 
 /// A labelled control row for the inspector — tighter than `row`.
 /// Speed, reactivity and the controls registered by the native show.
-fn show_controls(ui: &mut egui::Ui, s: &mut Settings, scene: &str, title: &str) {
+fn show_controls(ui: &mut egui::Ui, s: &mut Settings, scene: &str, title: &str, active: Option<&crate::variations::Active>, cmd: &mut Vec<UiCommand>) {
     use crate::showparams as sp;
     use crate::ui_theme::*;
     section_label(ui, "show controls");
@@ -2693,12 +2719,32 @@ fn show_controls(ui: &mut egui::Ui, s: &mut Settings, scene: &str, title: &str) 
         let slider_w = (ui.available_width() - 60.0 - 70.0).max(60.0);
         let shown = ellipsize(ui.painter(), title, &egui::FontId::proportional(12.0), ui.available_width());
         ui.label(egui::RichText::new(shown).size(12.0).color(MUTED));
+        let active = active.filter(|v| v.applies(scene, s));
+        if let Some(v) = active {
+            ui.label(egui::RichText::new(format!("Auto · {}", v.label)).size(12.0).color(ACCENT))
+                .on_hover_text("Editing a slider returns control to your settings for this scene.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("Keep controls").on_hover_text("Save these values as the scene settings").clicked() {
+                    s.show_params.insert(scene.to_string(), v.values.clone());
+                    cmd.push(UiCommand::EndVariation);
+                }
+                if ui.small_button("Use my settings").clicked() {
+                    cmd.push(UiCommand::EndVariation);
+                }
+            });
+        }
         let defs = sp::defs(scene);
         for d in &defs {
-            let mut v = sp::value(&s.show_params, scene, d);
+            let mut v = active.map_or_else(|| sp::value(&s.show_params, scene, d),
+                |a| a.values.get(&d.id).copied().unwrap_or(d.default));
             ctl_row(ui, &d.label, |ui| {
                 ui.spacing_mut().slider_width = slider_w;
-                if ui.add(egui::Slider::new(&mut v, d.min..=d.max).max_decimals(2)).changed() {
+                let slider = egui::Slider::new(&mut v, d.min..=d.max).max_decimals(2);
+                let slider = if d.id == "detail" && matches!(scene, "cdj_3d" | "decks_3d") {
+                    slider.step_by(1.0)
+                } else { slider };
+                if ui.add(slider).changed() {
+                    if active.is_some() { cmd.push(UiCommand::EndVariation); }
                     s.show_params.entry(scene.to_string()).or_default().insert(d.id.clone(), v);
                 }
             });
@@ -4927,6 +4973,8 @@ fn settings_tab(
             }
             ui.checkbox(&mut s.random_order, "Random order")
                 .on_hover_text("Shuffle the rotation instead of playing it in order");
+            ui.checkbox(&mut s.auto_variations, "Vary native scenes in Random Auto")
+                .on_hover_text("Alternate camera and material settings on automatic cuts. Right-click a saved Look to use its controls.");
             ui.checkbox(&mut s.update_check, "Check for updates at startup").on_hover_text(
                 "Asks GitHub whether a newer Trippin is out and shows a download link at the top                  if so. Nothing installs by itself, and nothing about you is sent.",
             );
