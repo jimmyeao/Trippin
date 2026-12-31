@@ -177,6 +177,7 @@ pub enum UiCommand {
     /// Recall a saved Look by id.
     ApplyLook(String),
     LookControls(String),
+    LookPart(String, crate::looks::Part),
     EndVariation,
     LookVariation(String, Option<crate::variations::Role>),
     /// Accents in timeline shows on/off (the editor's toggle).
@@ -196,6 +197,7 @@ pub enum UiCommand {
 #[derive(Clone, Debug, Default)]
 pub struct LookRow {
     pub controls_here: bool,
+    pub parts: Vec<crate::looks::Part>,
     pub has_controls: bool,
     pub variation: Option<crate::variations::Role>,
     pub id: String,
@@ -899,6 +901,16 @@ fn looks_strip(ui: &mut egui::Ui, s: &mut Settings, st: &Status, look_name: &mut
                             if l.controls_here && ui.button("Recall scene controls only").clicked() {
                                 cmd.push(UiCommand::LookControls(l.id.clone()));
                                 ui.close();
+                            }
+                            if !l.parts.is_empty() {
+                                ui.menu_button("Recall one layer", |ui| {
+                                    for &part in &l.parts {
+                                        if ui.button(part.label()).clicked() {
+                                            cmd.push(UiCommand::LookPart(l.id.clone(), part));
+                                            ui.close();
+                                        }
+                                    }
+                                }).response.on_hover_text("Leave the scene and all other layers in place.");
                             }
                             if l.has_controls {
                                 use crate::variations::Role;

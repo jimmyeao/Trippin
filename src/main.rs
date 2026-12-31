@@ -3450,6 +3450,7 @@ impl App {
             .map(|l| panel::LookRow {
                 id: l.id.clone(), name: l.name.clone(), slot: l.slot,
                 variation: l.variation,
+                parts: l.parts(),
                 has_controls: l.controls.is_some() && l.scene.is_some(),
                 controls_here: l.controls.is_some() && l.scene.as_ref() == shared.scene_names.get(status.scene),
             })
@@ -3539,6 +3540,12 @@ impl App {
                     if looks::controls(&l, &mut lock(&shared.settings), name) {
                         self.mark_dirty();
                     }
+                }
+            }
+            UiCommand::LookPart(id, part) => {
+                let look = lock(&shared.looks).iter().find(|l| l.id == id).map(|l| l.only(part));
+                if let Some(l) = look {
+                    self.apply_look(&l);
                 }
             }
             UiCommand::ApplyLook(id) => {

@@ -66,6 +66,46 @@ pub struct SavedLook {
     pub requires: Vec<String>,
 }
 
+/// Only layers which can be recalled without switching the base scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Palette,
+    Fx,
+    Dancer,
+}
+
+impl Part {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Palette => "Palette only",
+            Self::Fx => "Effect only",
+            Self::Dancer => "Dancer only",
+        }
+    }
+}
+
+impl SavedLook {
+    pub fn parts(&self) -> Vec<Part> {
+        let mut parts = Vec::new();
+        if self.palette.as_deref().is_some_and(crate::palettes::is_valid) {
+            parts.push(Part::Palette);
+        }
+        if self.fx.is_some() { parts.push(Part::Fx); }
+        if self.dancer.is_some() { parts.push(Part::Dancer); }
+        parts
+    }
+
+    pub fn only(&self, part: Part) -> Self {
+        let mut selected = Self::default();
+        match part {
+            Part::Palette => selected.palette = self.palette.clone(),
+            Part::Fx => selected.fx = self.fx.clone(),
+            Part::Dancer => selected.dancer = self.dancer.clone(),
+        }
+        selected
+    }
+}
+
 /// What [`apply`] left for the app to do (the scene and routine are changed
 /// through the render thread, not by writing settings).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -572,6 +612,24 @@ mod tests {
         let mut s = Settings::default();
         assert!(apply(&look, &mut s, &[], &[]).changed);
         assert!(!apply(&look, &mut s, &[], &[]).changed, "idempotent");
+    }
+
+    #[test]
+    fn recall_one_layer_never_requests_a_scene_or_changes_another_layer() {
+        let source = Settings { palette: "ice".into(), fx: Fx::Twist, dancer_enabled: true, ..Default::default() };
+        let look = capture("Blue", &source, Some("aurora"), Some("steps"), None);
+        assert_eq!(look.parts(), vec![Part::Palette, Part::Fx, Part::Dancer]);
+        for part in look.parts() {
+            let mut target = Settings { palette: "gold".into(), fx: Fx::Off, dancer_enabled: false, ..Default::default() };
+            let applied = apply(&look.only(part), &mut target, &names(&["aurora"]), &names(&["steps"]));
+            assert_eq!(applied.scene, None);
+            assert_eq!(applied.clip.is_some(), part == Part::Dancer);
+            assert_eq!(target.dancer_enabled, part == Part::Dancer);
+            assert_eq!(target.palette == "ice", part == Part::Palette);
+            assert_eq!(target.fx == Fx::Twist, part == Part::Fx);
+            assert!(target.show_params.is_empty());
+        }
+        assert!(SavedLook::default().parts().is_empty());
     }
 
     #[test]
