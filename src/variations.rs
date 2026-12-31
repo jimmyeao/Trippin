@@ -44,6 +44,10 @@ fn preset(scene: &str, role: Role) -> Option<Preset> {
             "Rolling impact",
             &[("zoom", 1.2), ("kickrings", 1.5), ("shafth", 1.45), ("formation", 1.)],
         ),
+        ("midnight_manta_3d", Rotation) => (
+            "Wide glide",
+            &[("distance", 1.12), ("stroke", 1.22), ("bank", 1.25)],
+        ),
         ("chladni_3d", Rotation) => (
             "Folded plate",
             &[("depth", 1.7), ("zoom", 1.1), ("spinamt", 0.65)],
@@ -202,13 +206,13 @@ mod tests {
     #[test]
     fn every_preset_matches_the_registered_controls() {
         for id in [
-            "spectrum", "basscore", "chladni", "tunnel", "fluid", "cdj", "decks",
+            "spectrum", "basscore", "chladni", "tunnel", "fluid", "cdj", "decks", "midnight_manta",
         ] {
             let defs = crate::native3d::params_of(id);
             for role in [Role::Rotation, Role::Drop] {
                 let scene = format!("{id}_3d");
                 let Some((_, values)) = built_in(&scene, role) else {
-                    assert!(role == Role::Drop && matches!(id, "cdj" | "decks"));
+                    assert!(role == Role::Drop && matches!(id, "cdj" | "decks" | "midnight_manta"));
                     continue;
                 };
                 for (key, v) in values {

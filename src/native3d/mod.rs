@@ -70,6 +70,7 @@ mod hot_shop;
 mod escapement;
 mod lyra_cascade;
 mod vesper_quill;
+mod midnight_manta;
 mod cinder_vault;
 mod flux_drive;
 mod hall;

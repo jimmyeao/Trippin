@@ -1,4 +1,6 @@
 {
+  "cassini_drift": ["space", "cold", "slow"],
+  "midnight_manta_3d": ["character", "organic", "cold", "slow"],
   "induction_hall_3d": ["stage", "cold", "geometric"],
   "suspended_mass_3d": ["stage", "cold", "slow"],
   "light_tide_3d": ["stage", "cold", "organic"],

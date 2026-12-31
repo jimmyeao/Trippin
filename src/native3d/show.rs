@@ -283,6 +283,7 @@ pub fn by_name(name: &str) -> Option<Box<dyn Show>> {
         "hot_shop" => Some(Box::new(super::hot_shop::HotShop)),
         "escapement" => Some(Box::new(super::escapement::Escapement)),
         "lyra_cascade" => Some(Box::new(super::lyra_cascade::LyraCascade)),
+        "midnight_manta" => Some(Box::new(super::midnight_manta::MidnightManta::default())),
         "vesper_quill" => Some(Box::new(super::vesper_quill::VesperQuill)),
         "cinder_vault" => Some(Box::new(super::cinder_vault::CinderVault)),
         "leviathan_engine" => Some(super::impact::Scene::Engine.show()),

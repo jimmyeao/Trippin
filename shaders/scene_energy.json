@@ -1,4 +1,6 @@
 {
+  "midnight_manta_3d": 0.61,
+  "cassini_drift": 0.31,
   "induction_hall_3d": 0.62,
   "suspended_mass_3d": 0.39,
   "light_tide_3d": 0.53,

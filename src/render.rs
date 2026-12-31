@@ -332,7 +332,7 @@ pub(crate) fn scene_lens(name: &str, mut lens: [f32; 4]) -> [f32; 4] {
         | "hot_shop_3d" | "pin_atlas_3d" | "velvet_bloom"
         | "escapement_3d" | "black_current"
         | "lyra_cascade_3d" | "ember_meridian"
-        | "vesper_quill_3d" | "inner_weather"
+        | "vesper_quill_3d" | "inner_weather" | "midnight_manta_3d" | "cassini_drift"
         | "cinder_vault_3d"
         | "leviathan_engine_3d" | "liquid_god_3d" | "reactor_3d"
         | "shard_storm_3d" | "infinity_cathedral_3d" | "chrome_serpent_3d"
