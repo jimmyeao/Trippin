@@ -45,7 +45,7 @@ struct U {
     clock4: vec4<f32>,
     // x: 1 = transparent background (present writes alpha); yzw spare.
     misc4: vec4<f32>,
-    // xyz reserved, w is the fraction of title_tex covered by text.
+    // xy reserved, z mixes the original image into timed FX, w is title coverage.
     look4: vec4<f32>,
     // The camera layer (present.wgsl): mode (0 off, 1 behind, 2 in front),
     // strength, key (0 none, 1 green, 2 blue, 3 dark), key tolerance.

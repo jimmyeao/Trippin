@@ -85,7 +85,7 @@ pub struct Uniforms {
     /// x: 1 = transparent background (the renderer sets it — scenes are
     /// skipped and present writes real alpha for OBS/NDI/Spout); yzw spare.
     pub misc4: [f32; 4],
-    /// xyz reserved, w is the fraction of title_tex covered by text.
+    /// xy reserved, z mixes the original image into timed FX, w is title coverage.
     pub look4: [f32; 4],
     /// The camera layer (present.wgsl): mode (0 off, 1 behind the scene,
     /// 2 in front, keyed), strength, key (0 none, 1 green, 2 blue, 3 dark

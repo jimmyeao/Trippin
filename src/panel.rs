@@ -236,6 +236,8 @@ pub struct Status {
     pub fullscreen: bool,
     /// The post effect actually on screen (the auto-pilot's pick in auto mode).
     pub fx: Fx,
+    /// Selected Auto effect and current mix, including its clear opening.
+    pub timed_fx: Option<crate::fx_timing::Progress>,
     /// The echo amount on screen now (0 = off).
     pub echo_now: f32,
     /// The overlay currently drawn, including its fade.
@@ -1999,6 +2001,8 @@ fn inspector_body(
             if let Some((accent, _)) = &st.accent_now {
                 let name = crate::config::titleize(accent);
                 if st.fx == Fx::Off { name } else { format!("{} + {name}", st.fx.label()) }
+            } else if let Some(m) = st.timed_fx {
+                format!("{} · {:.0}%", m.fx.label(), m.wet * 100.)
             } else if s.fx_auto {
                 format!("{} (auto)", st.fx.label())
             } else {
@@ -3604,14 +3608,19 @@ fn accent_controls(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
 }
 
 #[test]
-fn live_accent_controls_keep_the_drawer_open_and_show_cues_independent() {
+fn live_fx_timing_and_accent_choices_stay_independent_of_show_settings() {
+    use crate::fx_timing::{Progress, Timing};
     let ctx = egui::Context::default();
-    let mut s = Settings { accent_shows: true, ..Default::default() };
-    let st = Status { accent_now: Some(("diffraction".into(), 0.6)), ..Default::default() };
+    let mut s = Settings { fx_auto: true, accent_shows: true, ..Default::default() };
+    let st = Status {
+        timed_fx: Some(Progress { fx: Fx::MirrorX, curve: Timing::Swell, beat: 5., wet: 0.5 }),
+        accent_now: Some(("diffraction".into(), 0.6)),
+        ..Default::default()
+    };
     let frame = |s: &mut Settings, events| {
         ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-            ui.set_width(220.);
-            accent_controls(ui, s, &st);
+            ui.set_width(720.);
+            fx_tab(ui, s, &st, &[]);
         })
     };
     let locate = |out: &egui::FullOutput, text: &str| {
@@ -3629,6 +3638,14 @@ fn live_accent_controls_keep_the_drawer_open_and_show_cues_independent() {
             }]);
         }
     };
+    assert_eq!(s.fx_timing, Timing::Hold);
+    for (label, timing) in [("Music", Timing::Music), ("Hit", Timing::Hit), ("Swell", Timing::Swell)] {
+        click(&mut s, label);
+        assert_eq!(s.fx_timing, timing);
+        locate(&frame(&mut s, vec![]), "Mirror X · 50% mix");
+    }
+    assert!(s.fx_auto);
+    assert_eq!(s.fx_amt, 1.);
     locate(&frame(&mut s, vec![]), "On screen · Diffraction · 60%");
     click(&mut s, "Auto accents");
     click(&mut s, "Accent choices");
@@ -3641,6 +3658,36 @@ fn live_accent_controls_keep_the_drawer_open_and_show_cues_independent() {
     click(&mut s, "All");
     assert!(s.accent_auto_skip.is_empty());
     assert!(s.accent_auto && s.accent_shows);
+}
+
+/// One division per bar. Music previews both curves until a cut picks one.
+fn timing_plot(ui: &mut egui::Ui, timing: crate::fx_timing::Timing, live: Option<crate::fx_timing::Progress>, peak: f32) {
+    use crate::{fx_timing::Timing, ui_theme::*};
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 4., INSET);
+    let plot = rect.shrink(6.);
+    let point = |beat: f32, amount: f32| {
+        egui::pos2(plot.left() + plot.width() * beat / 16., plot.bottom() - amount * plot.height())
+    };
+    for bar in 1..4 {
+        let beat = bar as f32 * 4.;
+        p.line_segment([point(beat, 0.), point(beat, 1.)], (1., ACCENT_SEL));
+    }
+    let curve = |kind: Timing, colour| {
+        let points = (0..=96).map(|i| {
+            let beat = i as f32 / 6.;
+            point(beat, peak * kind.level(beat))
+        }).collect();
+        p.add(egui::Shape::line(points, (1.6, colour)));
+    };
+    if let Some(m) = live {
+        curve(m.curve, ACCENT);
+        p.circle_filled(point(m.beat, m.wet), 3.5, TEXT);
+    } else {
+        if timing == Timing::Music { curve(Timing::Hit, MUTED); }
+        curve(timing.resolve(false), ACCENT);
+    }
 }
 
 /// The FX page: whole-frame effects (left); the accent and echo layers and
@@ -3695,7 +3742,25 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
             });
             ui.checkbox(&mut s.fx_auto, "Auto — a fresh effect on every scene cut");
             if s.fx_auto {
-                ui.small(format!("On screen now · {}", st.fx.label()));
+                use crate::fx_timing::Timing::*;
+                ui.small("Live timing · choose how the next effect plays");
+                segmented(ui, &mut s.fx_timing, &[
+                    (Hold, "Hold"), (Hit, "Hit"), (Swell, "Swell"), (Music, "Music"),
+                ]);
+                ui.small(match s.fx_timing {
+                    Hold => "Keep the effect for the full shot.",
+                    Hit => "Start strong and fade out by the end of bar one.",
+                    Swell => "Show the scene first. Fade in on bar two and out by the end of bar three.",
+                    Music => "Hit on drops. Swell on other cuts.",
+                });
+                if let Some(m) = st.timed_fx.filter(|_| s.fx_timing != Hold) {
+                    ui.small(format!("{} · {:.0}% mix", m.fx.label(), m.wet * 100.));
+                } else {
+                    ui.small(format!("On screen now · {}", st.fx.label()));
+                }
+                if s.fx_timing != Hold {
+                    timing_plot(ui, s.fx_timing, st.timed_fx, s.fx_amt);
+                }
                 ui.small("Auto picks from the ticked effects. Include Off or Anamorphic to rest after two distortions.");
                 egui::Grid::new("fx_auto_grid")
                     .num_columns(3)

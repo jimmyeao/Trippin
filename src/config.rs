@@ -700,6 +700,8 @@ pub struct Settings {
     pub fx: Fx,
     /// Pick a fresh post effect on every scene cut.
     pub fx_auto: bool,
+    /// Live Auto only. Authored and manual effects keep their set strength.
+    pub fx_timing: crate::fx_timing::Timing,
     /// Effects Auto never picks (ticked off under the FX card's Auto). A
     /// skip list, so effects added later join Auto by default.
     pub fx_auto_skip: Vec<Fx>,
@@ -944,6 +946,7 @@ impl Default for Settings {
             perform_pads: false,
             fx: Fx::Off,
             fx_auto: false,
+            fx_timing: Default::default(),
             fx_auto_skip: Fx::AUTO_SKIP.to_vec(),
             fx_amt: 1.0,
             accent_auto: false,

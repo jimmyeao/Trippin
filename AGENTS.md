@@ -352,6 +352,12 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Test with `--snap aurora --snap-nye 2035:600 --snap-at 0.01` or
   `cargo test --release nye:: -- --ignored --test-threads=1` with local media.
   Never commit media or the machine's `nye.json` schedule.
+- **Timed Auto FX** (`fx_timing.rs`) latch on live Auto cuts. Keep Hold,
+  explicit picks and timeline cues on the existing strength path. Fade
+  mirrors and other transforms between rendered views through `look4.z`
+  (original image fraction). Interpolating mirrored UVs through 50%
+  collapses half the frame onto one column. Anamorphic fades once in the
+  lens pass. Keep both views inside the common luminance measurement.
 - **Automatic accents** use compiled shader names and live history
   (`accent::Deck`). Keep `accent_auto_skip` separate from authored cues and
   timeline Auto. Clear the old layer immediately on an unaccented cut or

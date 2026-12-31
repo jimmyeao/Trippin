@@ -274,29 +274,8 @@ struct Lum {
 };
 @group(0) @binding(11) var<storage, read_write> lum: Lum;
 
-// The finished frame before grain: FX, bloom, tone map, vignette, cut flash
-// and master. rgb = colour, a = the dancer's coverage (transparent mode).
-// Shared by fs_main and the limiter's measure (fs_lum).
-fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
-    // Negative FX selects a venue film before the common safety limiter.
-    // Fit independently for each surface. Portrait is stored clockwise.
-    if u.fx < 0.0 {
-        let aspect = u.res_x / max(u.res_y, 1.0);
-        let portrait = aspect < 1.0;
-        let ratio = aspect / select(16.0 / 9.0, 9.0 / 16.0, portrait);
-        let p = (scr_uv - 0.5) * max(vec2<f32>(1.0), vec2<f32>(ratio, 1.0 / ratio)) + 0.5;
-        if any(p < vec2<f32>(0.0)) || any(p > vec2<f32>(1.0)) {
-            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
-        }
-        var q = select(p, vec2<f32>(1.0 - p.y, p.x), portrait);
-        q.y = (clamp(q.y, 0.5 / 720.0, 719.5 / 720.0) + select(0.0, 1.0, portrait)) * 0.5;
-        return vec4<f32>(textureSampleLevel(ext_tex, samp, q, 0.0).rgb * u.master, 1.0);
-    }
-    let fxm = i32(u.fx + 0.5);
-    let amt = clamp(u.fx_amt, 0.0, 1.0);
+fn scene_pixel(scr_uv: vec2f, fxm: i32, amt: f32, film: f32, clear_bg: bool) -> vec4f {
     let fx = fx_uv(scr_uv, fxm);
-    let clear_bg = u.misc4.x > 0.5;
-    let film = select(clamp(u.post4.x, 0.0, 1.0), 0.0, clear_bg);
     var uv = mix(scr_uv, fx.xy, amt);
     // Film: gate weave, the frame drifting a hair in the gate (slow noise).
     if film > 0.0 {
@@ -367,6 +346,41 @@ fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
             col = mix(col, c, k);
         }
     }
+    return vec4f(col, cover);
+}
+
+// The finished frame before grain: FX, bloom, tone map, vignette, cut flash
+// and master. rgb = colour, a = the dancer's coverage (transparent mode).
+// Shared by fs_main and the limiter's measure (fs_lum).
+fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
+    // Negative FX selects a venue film before the common safety limiter.
+    // Fit independently for each surface. Portrait is stored clockwise.
+    if u.fx < 0.0 {
+        let aspect = u.res_x / max(u.res_y, 1.0);
+        let portrait = aspect < 1.0;
+        let ratio = aspect / select(16.0 / 9.0, 9.0 / 16.0, portrait);
+        let p = (scr_uv - 0.5) * max(vec2<f32>(1.0), vec2<f32>(ratio, 1.0 / ratio)) + 0.5;
+        if any(p < vec2<f32>(0.0)) || any(p > vec2<f32>(1.0)) {
+            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
+        var q = select(p, vec2<f32>(1.0 - p.y, p.x), portrait);
+        q.y = (clamp(q.y, 0.5 / 720.0, 719.5 / 720.0) + select(0.0, 1.0, portrait)) * 0.5;
+        return vec4<f32>(textureSampleLevel(ext_tex, samp, q, 0.0).rgb * u.master, 1.0);
+    }
+    let fxm = i32(u.fx + 0.5);
+    let amt = clamp(u.fx_amt, 0.0, 1.0);
+    let clear_bg = u.misc4.x > 0.5;
+    let film = select(clamp(u.post4.x, 0.0, 1.0), 0.0, clear_bg);
+    var pixel = scene_pixel(scr_uv, fxm, amt, film, clear_bg);
+    // At half strength, interpolating mirror coordinates samples an
+    // entire half-screen from the centre column. Instead, dissolve the
+    // two views including their bloom and premultiplied dancer coverage.
+    if u.look4.z > 0.0 {
+        let original = scene_pixel(scr_uv, 0, 0.0, film, clear_bg);
+        pixel = mix(pixel, original, u.look4.z);
+    }
+    var col = pixel.rgb;
+    let cover = pixel.a;
     if film > 0.0 {
         col = mix(col, film_print(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0))), film);
     }

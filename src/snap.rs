@@ -35,6 +35,7 @@
 //! Trippin logo).
 //! `--snap-fx <mode>` renders with a post effect at full strength (the
 //! `u.fx` modes in present.wgsl: 1 mirror X ... 5 kaleido 8).
+//! `--snap-fx-timing hit|swell` previews a timed Auto FX cut.
 //! `--snap-safe` turns the photosensitive-safe limiter on (present.wgsl
 //! `fs_lum`). `--snap-flash <s>` renders that many seconds of each scene,
 //! reads every frame back and prints the most flashes in any one second
@@ -376,6 +377,12 @@ pub fn run(args: &[String]) -> Result<()> {
     let track_from: f32 = arg(args, "--snap-track-from").and_then(|s| s.parse().ok()).unwrap_or(60.0);
     let react_s: f32 = arg(args, "--snap-react").and_then(|s| s.parse().ok()).unwrap_or(0.0);
     // `--snap-fx <mode>`: a post effect at full strength (1 mirror X ... 5 kaleido 8).
+    let timing = match arg(args, "--snap-fx-timing") {
+        Some("hit") => Some(crate::fx_timing::Timing::Hit),
+        Some("swell") => Some(crate::fx_timing::Timing::Swell),
+        Some("hold") | None => None,
+        Some(_) => anyhow::bail!("--snap-fx-timing expects hit, swell or hold"),
+    };
     let snap_fx: f32 = arg(args, "--snap-fx").and_then(|s| s.parse().ok()).unwrap_or(0.0);
     // `--snap-logo <image>`: the logo scene's image (else the Trippin logo).
     let snap_logo = arg(args, "--snap-logo").map(String::from);
@@ -1029,6 +1036,12 @@ pub fn run(args: &[String]) -> Result<()> {
             u.look4[3] = title_frac;
             if snap_fx > 0.0 {
                 (u.fx, u.fx_amt) = (snap_fx, 1.0);
+                if let Some(curve) = timing {
+                    let fx = crate::config::Fx::ALL.into_iter()
+                        .find(|f| f.index() == snap_fx).unwrap_or_default();
+                    let m = crate::fx_timing::Mix::new(fx, 1., Some(curve.level(u.beat)));
+                    (u.fx, u.fx_amt, u.look4[2]) = (m.fx.index(), m.strength, m.dry);
+                }
             }
             if countdown.is_some() { u.fx = -1.0; }
             if let Some(c) = &vclip {

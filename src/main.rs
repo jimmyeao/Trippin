@@ -52,6 +52,7 @@ mod config;
 mod dancer;
 mod director;
 mod editor;
+mod fx_timing;
 mod gfx;
 mod egui_win;
 mod midi;
@@ -743,6 +744,7 @@ fn render_loop(
     let mut fx_current = lock(&shared.settings).fx;
     let mut fx_older = None;
     let mut fx_visible = None;
+    let mut fx_envelope = fx_timing::Envelope::default();
     // Accent layer: a light scene the auto-pilot sometimes adds on top.
     let mut accent_layer = accent::Accent::default();
     let mut accent_deck = accent::Deck::default();
@@ -1870,11 +1872,22 @@ fn render_loop(
                 Fx::random(seed, fx_current, &s.fx_auto_skip, clean)
             };
         }
-        let effective_fx = (if s.fx_auto { fx_current } else { s.fx }).effective(clean);
+        let selected_fx = (if s.fx_auto { fx_current } else { s.fx }).effective(clean);
         if live_fx {
-            fx_visible = Some(effective_fx);
+            // Keep history across the dry opening and tail of a timed shot.
+            fx_visible = Some(selected_fx);
         }
-        let busy = burst || effective_fx.distorts() || s.echo == Tristate::On
+        let level = fx_envelope.tick(
+            if live_fx { s.fx_timing } else { fx_timing::Timing::Hold },
+            dir.scene_started, ev.cut.then_some(ev.drop), dt * f.bpm / 60.,
+        );
+        let mix = fx_timing::Mix::new(selected_fx, s.fx_amt, level);
+        let effective_fx = mix.fx;
+        let timed_fx = fx_envelope.progress(selected_fx, s.fx_amt);
+        // Reserve the shot even during a swell's opening so Auto can't
+        // schedule an echo or another overlay underneath the incoming FX.
+        let busy = burst || (effective_fx.distorts() && s.fx_amt > 0.)
+            || timed_fx.is_some_and(|m| m.fx.distorts()) || s.echo == Tristate::On
             || HOLD_ECHO.load(Ordering::Relaxed);
         // Accent layer: decided on each cut; fades out in breakdowns, and
         // is off in Manual and with the setting off. Timeline shows have
@@ -2210,7 +2223,7 @@ fn render_loop(
             flow: flow as f32,
             master: if takeover && blackout { 0.0 } else { master * strobe_gate },
             fx: if takeover { -1.0 } else { effective_fx.index() },
-            fx_amt: s.fx_amt,
+            fx_amt: mix.strength,
             spectrum,
             waveform,
             // The renderer fills these from the scene header.
@@ -2224,7 +2237,7 @@ fn render_loop(
             clock4: clock4.map(|c| c as f32),
             // y: video frame blend (vid() in common.wgsl).
             misc4: [0.0, video.blend, 0.0, 0.0],
-            look4: [1.0, 1.0, 0.0, title_frac],
+            look4: [1.0, 1.0, mix.dry, title_frac],
             // The rotoscope look, or a scene's own controls (camera_*, Now Playing).
             roto4: cam_ctl.0,
             roto5: cam_ctl.1,
@@ -2520,6 +2533,7 @@ fn render_loop(
                 // Published by the event thread — it owns the window state.
                 fullscreen: FULLSCREEN.load(Ordering::Relaxed),
                 fx: if takeover { Fx::Off } else { effective_fx },
+                timed_fx,
                 countdown: countdown.status.clone(),
                 echo_now,
                 accent_now: accent.filter(|(_, amount)| *amount > 0.004)
