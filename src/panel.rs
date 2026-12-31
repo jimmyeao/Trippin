@@ -238,6 +238,8 @@ pub struct Status {
     pub fx: Fx,
     /// The echo amount on screen now (0 = off).
     pub echo_now: f32,
+    /// The overlay currently drawn, including its fade.
+    pub accent_now: Option<(String, f32)>,
     /// The palette actually on screen — the mood pick when `palette = "auto"`.
     pub palette_now: String,
     /// External output status line (NDI receiver count / error) — Some while
@@ -1926,8 +1928,7 @@ fn inspector_body(
         let qw = ui.available_width();
         ui.allocate_ui_with_layout(egui::vec2(qw, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.checkbox(&mut s.accent_auto, egui::RichText::new("Accents").size(12.0)).on_hover_text(
-                "Auto lays a light scene (embers, streaks, notes, comets...) over some scenes while the \
-                 track drives. Strength on the FX page; timeline shows have their own toggle in the editor.",
+                "Auto picks an overlay that suits the scene. Choose overlays and strength on FX. Timeline shows have their own switch.",
             );
             ui.checkbox(&mut s.fx_auto, egui::RichText::new("Auto effects").size(12.0))
                 .on_hover_text("A fresh post effect on every scene cut. Which ones: the FX page.");
@@ -1995,7 +1996,10 @@ fn inspector_body(
         nav_row(
             ui,
             "Effect",
-            if s.fx_auto {
+            if let Some((accent, _)) = &st.accent_now {
+                let name = crate::config::titleize(accent);
+                if st.fx == Fx::Off { name } else { format!("{} + {name}", st.fx.label()) }
+            } else if s.fx_auto {
                 format!("{} (auto)", st.fx.label())
             } else {
                 st.fx.label().to_string()
@@ -2124,6 +2128,8 @@ fn nav_row(ui: &mut egui::Ui, label: &str, value: String, go: impl FnOnce()) {
         MUTED,
     );
     let val_font = egui::FontId::monospace(12.0);
+    let label_w = text_w(p, label, &egui::FontId::proportional(12.0));
+    let value = ellipsize(p, &value, &val_font, (w - label_w - 26.0).max(0.0));
     let vw = text_w(p, &value, &val_font);
     p.text(
         egui::pos2(rect.max.x - 18.0 - vw, rect.center().y),
@@ -3559,6 +3565,84 @@ fn dancer_tab(
     });
 }
 
+fn accent_controls(ui: &mut egui::Ui, s: &mut Settings, st: &Status) {
+    ui.checkbox(&mut s.accent_auto, "Auto accents")
+        .on_hover_text("Adds a light overlay on some driving cuts. Skips heavy scenes, footage, live cameras and flights.");
+    ctl_row(ui, "Accent", |ui| {
+        ui.add_enabled(s.accent_auto, egui::Slider::new(&mut s.accent_amt, 0.0..=1.0));
+    });
+    if let Some((name, amt)) = &st.accent_now {
+        ui.small(format!("On screen · {} · {:.0}%", crate::config::titleize(name), amt * 100.0));
+    }
+    let overlays = crate::accent::layers();
+    let count = overlays.iter().filter(|(n, _)| !s.accent_auto_skip.contains(n)).count();
+    egui::CollapsingHeader::new(format!("Accent choices · {count}/{}", overlays.len()))
+        .id_salt("live_accent_choices").show(ui, |ui| {
+        ui.small("Live Auto rotates the ticked overlays that fit the scene. Timeline cues stay independent.");
+        ui.horizontal(|ui| {
+            if ui.small_button("All").clicked() {
+                s.accent_auto_skip.clear();
+            }
+            if ui.small_button("None").clicked() {
+                s.accent_auto_skip = overlays.iter().map(|(n, _)| n.clone()).collect();
+            }
+        });
+        egui::Grid::new("accent_choices").num_columns(2).spacing(egui::vec2(8., 2.)).show(ui, |ui| {
+            for (i, (name, about)) in overlays.iter().enumerate() {
+                let mut on = !s.accent_auto_skip.contains(name);
+                if ui.checkbox(&mut on, crate::config::titleize(name)).on_hover_text(about).changed() {
+                    if on {
+                        s.accent_auto_skip.retain(|n| n != name);
+                    } else {
+                        s.accent_auto_skip.push(name.clone());
+                    }
+                }
+                if i % 2 == 1 { ui.end_row(); }
+            }
+        });
+    });
+}
+
+#[test]
+fn live_accent_controls_keep_the_drawer_open_and_show_cues_independent() {
+    let ctx = egui::Context::default();
+    let mut s = Settings { accent_shows: true, ..Default::default() };
+    let st = Status { accent_now: Some(("diffraction".into(), 0.6)), ..Default::default() };
+    let frame = |s: &mut Settings, events| {
+        ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            ui.set_width(220.);
+            accent_controls(ui, s, &st);
+        })
+    };
+    let locate = |out: &egui::FullOutput, text: &str| {
+        out.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with(text) =>
+                Some(t.pos + t.galley.size() * 0.5),
+            _ => None,
+        }).unwrap_or_else(|| panic!("missing {text}"))
+    };
+    let click = |s: &mut Settings, label: &str| {
+        let pos = locate(&frame(s, vec![]), label);
+        for pressed in [true, false] {
+            frame(s, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+    };
+    locate(&frame(&mut s, vec![]), "On screen · Diffraction · 60%");
+    click(&mut s, "Auto accents");
+    click(&mut s, "Accent choices");
+    for _ in 0..16 { frame(&mut s, vec![]); }
+    click(&mut s, "None");
+    assert_eq!(s.accent_auto_skip.len(), crate::accent::layers().len());
+    click(&mut s, "Diffraction");
+    assert!(!s.accent_auto_skip.iter().any(|n| n == "diffraction"));
+    assert_eq!(s.accent_auto_skip.len(), crate::accent::layers().len() - 1);
+    click(&mut s, "All");
+    assert!(s.accent_auto_skip.is_empty());
+    assert!(s.accent_auto && s.accent_shows);
+}
+
 /// The FX page: whole-frame effects (left); the accent and echo layers and
 /// the camera layer (right).
 fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
@@ -3701,11 +3785,7 @@ fn fx_tab(ui: &mut egui::Ui, s: &mut Settings, st: &Status, scenes: &[String]) {
             ui.set_width(ui.available_width());
             section_label(ui, "layers");
             ui.add_space(4.0);
-            ui.checkbox(&mut s.accent_auto, "Accent layer — Auto adds a light scene on top")
-                .on_hover_text("On some cuts while the track drives, rising embers, light streaks, a swarm of motes, bokeh, light shafts, ripples, musical notes, sparkles, bubbles, fireflies, petals, comets, floor fog, a spectrum, the waveform or a halo of sparks play over the main scene. Never in breakdowns or over 3D, video or flight scenes.");
-            ctl_row(ui, "Accent", |ui| {
-                ui.add_enabled(s.accent_auto, egui::Slider::new(&mut s.accent_amt, 0.0..=1.0));
-            });
+            accent_controls(ui, s, st);
             ui.add_space(4.0);
             ctl_row(ui, "Echo", |ui| {
                 segmented(

@@ -1792,13 +1792,25 @@ impl Renderer {
         self.accents.iter().position(|s| s.name == name)
     }
 
-    /// How many accent overlays loaded (`shaders/accents/`).
-    pub fn accent_count(&self) -> usize {
-        self.accents.len()
+    pub fn compiled_accents(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.accents.iter().enumerate().filter_map(|(i, a)| {
+            a.pipeline.is_some().then_some((i, a.name.as_str()))
+        })
     }
 
-    /// Set (or clear) the accent layer: an accent index (`accent_count`)
-    /// and its amount 0..1, drawn from the next frame (see accent.wgsl).
+    pub fn accent_name(&self, i: usize) -> Option<&str> {
+        self.accents.get(i).filter(|a| a.pipeline.is_some()).map(|a| a.name.as_str())
+    }
+
+    pub fn accents_available(&self) -> bool {
+        !self.transparent && self.accent_mix.pipeline.is_some()
+    }
+
+    pub fn is_heavy(&self, i: usize) -> bool {
+        self.scenes.get(i).is_none_or(|s| s.heavy)
+    }
+
+    /// Set or clear the accent from the next frame.
     pub fn set_accent(&mut self, accent: Option<(usize, f32)>) {
         self.accent = accent;
     }

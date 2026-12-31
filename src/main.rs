@@ -745,8 +745,10 @@ fn render_loop(
     let mut fx_visible = None;
     // Accent layer: a light scene the auto-pilot sometimes adds on top.
     let mut accent_layer = accent::Accent::default();
+    let mut accent_deck = accent::Deck::default();
+    let mut cue_accent = false;
     // The scene last seen, so a timeline show's scene changes roll accents.
-    let mut accent_scene = usize::MAX;
+    let mut accent_scene = None;
     let mut echo_fx = echo::Echo::default();
     let mut finish_now = config::Finish::default();
     // Type scenes: the now-playing line in the title texture, and the share
@@ -1850,7 +1852,8 @@ fn render_loop(
             &s.disabled_clips,
             s.mode != Mode::Manual,
         );
-        let clean = ai::scene_meta(r.scene_name(dir.scene)).clean;
+        let base_meta = ai::scene_meta(r.scene_name(dir.scene));
+        let clean = base_meta.clean;
         let live_fx = live && s.mode == Mode::Auto && s.fx_auto;
         if !live_fx {
             fx_older = None;
@@ -1871,7 +1874,8 @@ fn render_loop(
         if live_fx {
             fx_visible = Some(effective_fx);
         }
-        let busy = burst || effective_fx.distorts() || s.echo == Tristate::On;
+        let busy = burst || effective_fx.distorts() || s.echo == Tristate::On
+            || HOLD_ECHO.load(Ordering::Relaxed);
         // Accent layer: decided on each cut; fades out in breakdowns, and
         // is off in Manual and with the setting off. Timeline shows have
         // their own switch (`accent_shows`) and roll on each scene change.
@@ -1902,39 +1906,54 @@ fn render_loop(
             trans_scene = dir.scene;
         }
         let accents_on = if in_show { s.accent_shows } else { s.accent_auto && s.mode != Mode::Manual };
-        let show_cut = in_show && dir.scene != accent_scene;
-        accent_scene = dir.scene;
+        // A show can take over or end without switching the base scene.
+        let shot_changed = accent_scene.replace((dir.scene, in_show)) != Some((dir.scene, in_show));
+        let base = r.scene_name(dir.scene);
         let show_accent = show_fx.accent.as_deref().filter(|_| in_show).and_then(|n| r.accent_index(n));
-        if let Some(i) = show_accent {
-            // A show's Accent cue: over anything a light overlay suits.
-            let base = r.scene_name(dir.scene);
-            let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
-                && !base.starts_with("video_")
-                && !crate::ai::scene_meta(base).flight;
-            if base_ok {
-                accent_layer.force(i);
+        let base_ok = r.accents_available() && !r.is_heavy(dir.scene)
+            && !base.starts_with("video_") && !base_meta.flight && !takeover;
+        let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
+        if !base_ok {
+            // A fade from the previous shot must never leak onto footage.
+            accent_layer.reset();
+        } else if let Some(i) = show_accent {
+            accent_layer.force(i);
+        } else if !accents_on || f.calm > 0.7 || (live && busy) {
+            if shot_changed || ev.cut {
+                accent_layer.reset();
             } else {
                 accent_layer.clear();
             }
-        } else if !accents_on || f.calm > 0.7 || (live && busy) {
-            accent_layer.clear();
-        } else if ev.cut || show_cut {
-            let base = r.scene_name(dir.scene);
-            let base_ok = !r.scene_heavy().get(dir.scene).copied().unwrap_or(true)
-                && !base.starts_with("video_")
-                && !crate::ai::scene_meta(base).flight;
+        } else if ev.cut || (in_show && shot_changed) {
             let (roll, pick) = (dir.rand(), dir.rand());
-            accent_layer.on_cut(r.accent_count(), base_ok, f.calm < 0.3, roll, pick);
+            accent_layer.on_cut(f.calm < 0.3 && acc_amt > 0.004, roll, || {
+                if in_show {
+                    // Timeline Auto has its own switch and independent pool.
+                    let count = r.compiled_accents().count();
+                    let k = ((pick * count as f32) as usize).min(count.saturating_sub(1));
+                    r.compiled_accents().nth(k).map(|(i, _)| i)
+                } else if live {
+                    accent_deck.pick(base, &base_meta, r.compiled_accents(), &s.accent_auto_skip, pick)
+                } else {
+                    None
+                }
+            });
+        } else if shot_changed {
+            accent_layer.reset();
+        } else if cue_accent || (live && accent_layer.active().is_some_and(|i| {
+            r.accent_name(i).is_none_or(|n| s.accent_auto_skip.iter().any(|skip| skip == n))
+        })) {
+            accent_layer.clear();
         }
-        let acc_amt = if show_accent.is_some() { s.accent_amt.max(0.6) } else { s.accent_amt };
+        cue_accent = show_accent.is_some();
         let accent = accent_layer.tick(dt, acc_amt.clamp(0.0, 1.0));
         r.set_accent(accent);
         // Echo trails: Auto rolls on each cut and holds through breakdowns.
         if ev.cut {
             echo_fx.on_cut(if busy || accent.is_some() { 1.0 } else { dir.rand() });
         }
-        let echo_ok = !r.scene_feedback(dir.scene)
-            && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
+        let echo_ok = !r.scene_feedback(dir.scene) && !base_meta.flight
+            && (!live || (!busy && accent.is_none()));
         // A timeline show's look is the show's: Auto stays out of it.
         let mut echo_mode = if in_show && s.echo == Tristate::Auto { Tristate::Off } else { s.echo };
         // Echo (hold): on while the key/pad is down; a hold whose release
@@ -2503,6 +2522,8 @@ fn render_loop(
                 fx: if takeover { Fx::Off } else { effective_fx },
                 countdown: countdown.status.clone(),
                 echo_now,
+                accent_now: accent.filter(|(_, amount)| *amount > 0.004)
+                    .and_then(|(i, amount)| Some((r.accent_name(i)?.to_owned(), amount))),
                 output: r.output_status(),
                 groove: f.groove,
                 calm: f.calm,

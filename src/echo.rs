@@ -25,7 +25,8 @@ pub struct Echo {
 impl Echo {
     /// A scene cut: Auto rolls whether this scene gets echo while driving.
     pub fn on_cut(&mut self, roll: f32) {
-        self.picked = roll < CHANCE;
+        // Give automatic trails a rest on the following driving cut.
+        self.picked = !self.picked && roll < CHANCE;
     }
 
     /// Ease toward the wanted amount and return it (0 = off). `scene_ok` is
@@ -33,6 +34,14 @@ impl Echo {
     /// those, On does not (On means on: the first build kept it off there
     /// too, and it "didn't do anything"). `calm` is the breakdown state 0..1.
     pub fn tick(&mut self, dt: f32, mode: Tristate, amount: f32, scene_ok: bool, calm: f32) -> f32 {
+        // Let the renderer clear its history before the next use. Even a
+        // fading frame of old trails is distracting on a flight or a rig
+        // with its own feedback. Explicit holds and show cues still win.
+        if mode == Tristate::Auto && !scene_ok {
+            self.amt = 0.0;
+            self.picked = false;
+            return 0.0;
+        }
         let on = match mode {
             Tristate::Off => false,
             Tristate::On => true,
@@ -50,6 +59,19 @@ impl Echo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_rests_between_driving_echoes_and_clears_incompatible_trails() {
+        let mut e = Echo::default();
+        e.on_cut(0.1);
+        assert!(e.tick(1., Tristate::Auto, 0.7, true, 0.) > 0.);
+        e.on_cut(0.1);
+        assert_eq!(e.tick(1., Tristate::Auto, 0.7, true, 0.), 0.);
+        e.on_cut(0.1);
+        assert!(e.tick(1., Tristate::Auto, 0.7, true, 0.) > 0.);
+        assert_eq!(e.tick(0., Tristate::Auto, 0.7, false, 0.), 0.);
+        assert!(e.tick(1., Tristate::On, 0.7, false, 0.) > 0.);
+    }
 
     #[test]
     fn auto_follows_breakdowns_and_cuts() {

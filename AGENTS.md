@@ -352,6 +352,11 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   Test with `--snap aurora --snap-nye 2035:600 --snap-at 0.01` or
   `cargo test --release nye:: -- --ignored --test-threads=1` with local media.
   Never commit media or the machine's `nye.json` schedule.
+- **Automatic accents** use compiled shader names and live history
+  (`accent::Deck`). Keep `accent_auto_skip` separate from authored cues and
+  timeline Auto. Clear the old layer immediately on an unaccented cut or
+  excluded base, even if it was fading. Ease off within the same shot.
+  The Perform readout follows the rendered layer, including the fade.
 - **Accent layer** (`accent.rs`, `Renderer::set_accent`, accent.wgsl): a
   second scene in its own feedback pair (`acc_targets`), added into the main
   target before the dancer. The mix pass binds the accent as `ext_tex`

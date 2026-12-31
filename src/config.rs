@@ -708,6 +708,8 @@ pub struct Settings {
     /// Auto lays a light accent scene (comets, orbiters...) over some
     /// scenes while the track drives (`accent.rs`).
     pub accent_auto: bool,
+    /// Overlay file stems excluded from live Auto. Timeline cues are independent.
+    pub accent_auto_skip: Vec<String>,
     /// How strongly the accent layer adds in, 0..1.
     pub accent_amt: f32,
     /// Accents in timeline shows too (the editor's "accents" toggle): one is
@@ -945,6 +947,7 @@ impl Default for Settings {
             fx_auto_skip: Fx::AUTO_SKIP.to_vec(),
             fx_amt: 1.0,
             accent_auto: false,
+            accent_auto_skip: Vec::new(),
             accent_amt: 0.6,
             accent_shows: false,
             echo: Tristate::Auto,
