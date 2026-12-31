@@ -58,7 +58,8 @@ impl Quality {
             let dt = dt.clamp(0., 0.1);
             self.pressure = if ms > 15.3 { self.pressure + dt } else { 0. };
             self.headroom = if ms < 9. { self.headroom + dt } else { 0. };
-            if cut {
+            // Short shots can add up to a sustained recovery.
+            if cut && (self.pressure >= 2. || self.headroom >= 8.) {
                 if self.pressure >= 2. {
                     self.level = (self.level + 1).min(2);
                 }
@@ -108,9 +109,142 @@ impl Rise {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Gesture {
+    Freeze,
+    Chop,
+    Slow,
+}
+impl Gesture {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Freeze => "Freeze",
+            Self::Chop => "Chop",
+            Self::Slow => "Slow",
+        }
+    }
+}
+#[derive(Default)]
+pub struct BeatFx {
+    active: Option<(Gesture, f64, i64)>,
+    age: f32,
+    held: Option<crate::config::Fx>,
+    level: f32,
+}
+#[derive(Default)]
+pub struct Treatment {
+    pub still: Option<(bool, f32)>,
+    pub slow: bool,
+    pub held: Option<(crate::config::Fx, f32)>,
+    pub active: Option<Gesture>,
+}
+impl BeatFx {
+    pub fn step(
+        &mut self,
+        pos: f64,
+        request: Option<Gesture>,
+        allow_transport: bool,
+        held: Option<crate::config::Fx>,
+        dt_beats: f32,
+        attack: f32,
+        release: f32,
+    ) -> Treatment {
+        let mut out = Treatment::default();
+        if !allow_transport {
+            self.active = None;
+        } else if let Some(g) = request {
+            self.age = 0.;
+            self.active = if self.active.is_some_and(|(old, ..)| old == g) {
+                None
+            } else {
+                Some((g, pos, -1))
+            };
+        }
+        if let Some((g, start, last)) = self.active {
+            let elapsed = pos - start;
+            self.age += dt_beats;
+            let len = if g == Gesture::Freeze { 1.25 } else { 4. };
+            if elapsed < -0.5 || elapsed >= len || self.age > len as f32 + 1. {
+                self.active = None;
+            } else {
+                out.active = Some(g);
+                let t = elapsed.max(0.) as f32;
+                let pulse = if g == Gesture::Chop {
+                    t.floor() as i64
+                } else {
+                    0
+                };
+                if g == Gesture::Slow {
+                    out.slow = true;
+                } else {
+                    let a = if g == Gesture::Freeze {
+                        (1.25 - t) * 4.
+                    } else {
+                        (0.65 - t.fract()) * 5.
+                    };
+                    let a = a.clamp(0., 1.);
+                    if a > 0. {
+                        out.still = Some((pulse != last, a * a * (3. - 2. * a)));
+                    }
+                }
+                self.active = Some((g, start, pulse));
+            }
+        }
+        let ramp = |time: f32| if time <= 0. { 1. } else { dt_beats / time };
+        if let Some(fx) = held {
+            if self.held != held {
+                self.level = 0.;
+            }
+            self.held = Some(fx);
+            self.level = (self.level + ramp(attack)).min(1.);
+        } else {
+            self.level = (self.level - ramp(release)).max(0.);
+            if self.level == 0. {
+                self.held = None;
+            }
+        }
+        out.held = self.held.map(|fx| (fx, self.level));
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn freeze_and_chop_have_a_finite_release_and_abort_on_takeover() {
+        use Gesture::*;
+        let mut fx = BeatFx::default();
+        let mut step = |pos, req, ok| fx.step(pos, req, ok, None, 0.01, 0., 0.);
+        assert_eq!(step(10., Some(Freeze), true).still, Some((true, 1.)));
+        assert_eq!(step(10.5, None, true).still, Some((false, 1.)));
+        assert_eq!(step(11.125, None, true).still, Some((false, 0.5)));
+        assert_eq!(step(11.25, None, true).still, None);
+        assert_eq!(step(12., Some(Chop), true).still, Some((true, 1.)));
+        assert_eq!(step(12.75, None, true).still, None);
+        assert_eq!(step(13., None, true).still, Some((true, 1.)));
+        assert_eq!(step(14., None, false).active, None);
+        assert!(step(20., Some(Slow), true).slow);
+        assert!(!step(24., None, true).slow);
+    }
+    #[test]
+    fn a_stalled_clock_cannot_leave_the_output_frozen() {
+        let mut fx = BeatFx::default();
+        fx.step(1., Some(Gesture::Freeze), true, None, 0., 0., 0.);
+        for _ in 0..24 {
+            fx.step(1., None, true, None, 0.1, 0., 0.);
+        }
+        assert!(fx.active.is_none());
+    }
+    #[test]
+    fn momentary_ramps_are_continuous_on_release() {
+        let mut fx = BeatFx::default();
+        let mut step = |held| fx.step(0., None, true, held, 0.25, 0.5, 1.).held;
+        let f = crate::config::Fx::MirrorX;
+        assert_eq!(step(Some(f)), Some((f, 0.5)));
+        assert_eq!(step(None), Some((f, 0.25)));
+        assert_eq!(step(None), None);
+    }
     #[test]
     fn gpu_guard_needs_sustained_load_and_a_cut() {
         let mut q = Quality::default();
@@ -124,6 +258,18 @@ mod tests {
         }
         assert_eq!(q.step(true, Some(8.), 0.1, true), 1.);
         assert_eq!(q.step(false, None, 0.1, true), 1.);
+    }
+    #[test]
+    fn frequent_cuts_still_allow_gpu_recovery() {
+        let mut q = Quality::default();
+        for i in 1..=30 {
+            q.step(true, Some(18.), 0.1, i % 10 == 0);
+        }
+        assert_eq!(q.level, 1);
+        for i in 1..=90 {
+            q.step(true, Some(8.), 0.1, i % 10 == 0);
+        }
+        assert_eq!(q.level, 0);
     }
     #[test]
     fn build_needs_two_beats_and_clears_on_silence_or_clock_reset() {

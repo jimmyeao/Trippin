@@ -73,10 +73,13 @@ pub enum Action {
     TakeBar,
     TakePhrase,
     CancelTake,
+    FreezeBeat,
+    ChopBar,
+    SlowBar,
 }
 
 impl Action {
-    pub const ALL: [Action; 56] = [
+    pub const ALL: [Action; 59] = [
         Action::NextScene,
         Action::PrevScene,
         Action::ModeAuto,
@@ -133,6 +136,9 @@ impl Action {
         Action::TakeBar,
         Action::TakePhrase,
         Action::CancelTake,
+        Action::FreezeBeat,
+        Action::ChopBar,
+        Action::SlowBar,
     ];
 
     pub fn label(self) -> &'static str {
@@ -192,6 +198,9 @@ impl Action {
             Action::TakeBar => "Take preview on next bar",
             Action::TakePhrase => "Take preview on next phrase",
             Action::CancelTake => "Cancel take or clear preview",
+            Action::FreezeBeat => "Freeze one beat",
+            Action::ChopBar => "Chop for four beats",
+            Action::SlowBar => "Slow motion for four beats",
             Action::ToggleCamera => "Camera layer on / off",
         }
     }
@@ -281,6 +290,9 @@ impl Action {
             | Action::TakeBar
             | Action::TakePhrase
             | Action::CancelTake
+            | Action::FreezeBeat
+            | Action::ChopBar
+            | Action::SlowBar
             | Action::NextTheme => "",
         }
     }

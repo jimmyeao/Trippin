@@ -639,6 +639,7 @@ pub struct Renderer {
     trans_res: TransRes,
     /// A transition asked for (kind, seconds), started on the next frame.
     trans_want: Option<(u32, f32)>,
+    beat_frame: Option<(bool, f32)>,
     /// The transition running: kind, start (u.time), seconds, seed.
     trans_run: Option<(u32, f32, f32, f32)>,
     /// The lens light pass (lens.wgsl): reads the bloom chain, writes its
@@ -1258,6 +1259,7 @@ impl Renderer {
             },
             trans_res,
             trans_want: None,
+            beat_frame: None,
             trans_run: None,
             lens_pass: Scene {
                 kind: Kind::Lens,
@@ -1462,17 +1464,19 @@ impl Renderer {
 
     /// This changes the internal render size only. Never renegotiate the
     /// swapchain or change the resolution seen by a recorder or an OBS sink.
-    pub fn set_quality(&mut self, factor:f32)->f32 {
-        let scale=(self.base_scale*factor).max(0.25);
-        if (scale-self.scale).abs()>0.001 {
-            self.scale=scale;
-            self.trans_run=None;
-            self.rebuild_targets(self.config.width,self.config.height);
+    pub fn set_quality(&mut self, factor: f32) -> (f32, bool) {
+        let scale = (self.base_scale * factor).max(0.25);
+        let changed = (scale - self.scale).abs() > 0.001;
+        if changed {
+            self.scale = scale;
+            self.rebuild_targets(self.config.width, self.config.height);
         }
-        self.scale
+        (self.scale, changed)
     }
 
-    fn rebuild_targets(&mut self,w:u32,h:u32){
+    fn rebuild_targets(&mut self, w: u32, h: u32) {
+        self.trans_run = None;
+        self.trans_want = None;
         let (tw, th) = scaled(w, h, self.scale);
         self.targets = Self::make_targets(&self.device, tw, th);
         self.bloom.resize(&self.device, tw, th);
@@ -1813,6 +1817,12 @@ impl Renderer {
     /// over `secs` seconds. The old scene's last frame is what moves.
     pub fn start_transition(&mut self, kind: u32, secs: f32) {
         self.trans_want = (kind > 0 && secs > 0.01).then_some((kind, secs));
+    }
+
+    /// A snapshot uses the existing transition texture. The base scene
+    /// continues underneath and both programme paths see the same mix.
+    pub fn set_beat_frame(&mut self, frame: Option<(bool,f32)>) {
+        self.beat_frame=frame;
     }
 
     /// The scene leaves its own trails (reads `prev()`).
@@ -2477,6 +2487,16 @@ impl Renderer {
 
         // A transition: snap the old scene's last frame (still in the
         // previous target) before the new scene draws over it.
+        let beat = self.beat_frame.filter(|_| !self.transparent && self.trans.pipeline.is_some());
+        if beat.is_some_and(|(capture,_)|capture) {
+            self.trans_run=None;
+            self.trans_want=None;
+            let src=&self.targets[prev];
+            self.trans_res.ensure(&self.device,src);
+            if let Some(tex)=self.trans_res.tex.as_ref(){
+                enc.copy_texture_to_texture(src.as_image_copy(),tex.as_image_copy(),src.size());
+            }
+        }
         if let Some((kind, secs)) = self.trans_want.take() {
             if !self.transparent && self.trans.pipeline.is_some() {
                 let src = &self.targets[prev];
@@ -2495,6 +2515,7 @@ impl Renderer {
         if trans_now.is_none() {
             self.trans_run = None;
         }
+        let trans_now=beat.map(|(_,opacity)|[7.,opacity,0.,0.]).or(trans_now);
         if let Some(v) = trans_now {
             self.queue.write_buffer(&self.trans_res.buf, 0, bytemuck::cast_slice(&v));
         }
@@ -2631,7 +2652,7 @@ impl Renderer {
             }
             // A transition: the old scene's last frame moving out over it.
             if let (Some(_), Some(tp), Some(tbg), false) =
-                (trans_now, self.trans.pipeline.as_ref(), self.trans_res.bg.as_ref(), self.transparent)
+                (trans_now.filter(|_|beat.is_none()), self.trans.pipeline.as_ref(), self.trans_res.bg.as_ref(), self.transparent)
             {
                 pass.set_pipeline(tp);
                 pass.set_bind_group(1, tbg, &[]);
@@ -2657,6 +2678,14 @@ impl Renderer {
                     pass.set_pipeline(pp);
                     pass.draw(0..6, 0..BURST_PARTICLES * n);
                 }
+            }
+            // A beat snapshot already includes accent and dancer. Composite
+            // above those layers so a hold never doubles the dancer.
+            if let (Some(_),Some(tp),Some(bg))=(beat,self.trans.pipeline.as_ref(),self.trans_res.bg.as_ref()){
+                pass.set_pipeline(tp);
+                pass.set_bind_group(0,&self.bind_groups[prev],&[]);
+                pass.set_bind_group(1,bg,&[]);
+                pass.draw(0..3,0..1);
             }
             drop(pass);
             self.current = next;

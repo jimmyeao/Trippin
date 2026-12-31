@@ -39,8 +39,14 @@ pub(super) fn target(ui: &mut egui::Ui, s: &mut Settings, key: usize, res: &egui
     }
 }
 
+pub(super) fn popup(ui: &mut egui::Ui, label: &str, body: impl FnOnce(&mut egui::Ui)) {
+    let b = ui.button(label);
+    egui::Popup::menu(&b)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(body);
+}
 pub(super) fn layout(ui: &mut egui::Ui, s: &mut Settings, cmd: &mut Vec<UiCommand>) {
-    ui.menu_button("Layout", |ui| {
+    popup(ui, "Layout", |ui| {
         ui.set_min_width(252.);
         if ui
             .button("Toggle desk fullscreen   ·   Esc to exit")
@@ -123,15 +129,16 @@ pub(super) fn layout(ui: &mut egui::Ui, s: &mut Settings, cmd: &mut Vec<UiComman
     });
 }
 fn choose(ui: &mut egui::Ui, label: &str, val: &mut usize, names: &[&str]) {
-    egui::ComboBox::from_id_salt(label)
-        .width(106.)
-        .selected_text(names.get(*val).copied().unwrap_or(names[0]))
-        .show_ui(ui, |ui| {
-            for (i, n) in names.iter().enumerate() {
-                ui.selectable_value(val, i, *n);
-            }
-        });
+    // A ComboBox takes over egui's popup slot, dismissing the parent menu.
+    // Keep the choices inline so several filters can be combined in one visit.
+    ui.horizontal_wrapped(|ui| {
+        ui.add_sized([58., 20.], egui::Label::new(egui::RichText::new(label).small()));
+        for (i, n) in names.iter().enumerate() {
+            ui.selectable_value(val, i, if i == 0 { "Any" } else { *n });
+        }
+    });
 }
+
 pub(in crate::panel) fn filters(ui: &mut egui::Ui, s: &mut Settings) -> Filter {
     let id = egui::Id::unique("scene-facets");
     let mut f = ui.data(|d| d.get_temp::<Filter>(id)).unwrap_or_default();
@@ -140,31 +147,22 @@ pub(in crate::panel) fn filters(ui: &mut egui::Ui, s: &mut Settings) -> Filter {
         .unwrap_or_default();
     let mut stars = f.stars as usize;
     ui.horizontal_wrapped(|ui| {
-        ui.menu_button(
+        popup(
+            ui,
             if f == Filter::default() {
                 "Filters"
             } else {
                 "Filters •"
             },
             |ui| {
-                ui.set_min_width(248.);
-                ui.horizontal(|ui| {
-                    choose(ui, "energy", &mut f.energy, &ENERGY);
-                    choose(ui, "motion", &mut f.motion, &MOTION);
-                });
-                ui.horizontal(|ui| {
-                    choose(ui, "kind", &mut f.kind, &KIND);
-                    choose(ui, "colour", &mut f.colour, &COLOUR);
-                });
-                ui.horizontal(|ui| {
-                    choose(ui, "played", &mut f.played, &PLAYED);
-                    choose(
-                        ui,
-                        "stars",
-                        &mut stars,
-                        &["Any rating", "1+", "2+", "3+", "4+", "5"],
-                    );
-                });
+                ui.set_width((ui.ctx().content_rect().width() - 32.).clamp(245., 412.));
+                ui.spacing_mut().item_spacing.x = 4.;
+                choose(ui, "Energy", &mut f.energy, &ENERGY);
+                choose(ui, "Motion", &mut f.motion, &MOTION);
+                choose(ui, "Subject", &mut f.kind, &KIND);
+                choose(ui, "Colour", &mut f.colour, &COLOUR);
+                choose(ui, "History", &mut f.played, &PLAYED);
+                choose(ui, "Rating", &mut stars, &["Any rating", "1+", "2+", "3+", "4+", "5"]);
                 f.stars = stars as u8;
                 ui.small("Rate on a tile or right-click a Browse result.");
                 ui.separator();

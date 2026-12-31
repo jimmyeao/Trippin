@@ -188,6 +188,35 @@ fn mixer(ui: &mut egui::Ui, s: &mut Settings, st: &Status, cmd: &mut Vec<UiComma
         ui.checkbox(&mut s.desk.studio.blend,"Blend live palettes");
         ui.checkbox(&mut s.auto_variations,"Use scene variations on return");
     });
+    use crate::desk::performance::Gesture;
+    ui.horizontal_wrapped(|ui| {
+        for (g, hint) in [
+            (Gesture::Freeze, "Hold a beat and dissolve"),
+            (Gesture::Chop, "Sample once per beat for four beats"),
+            (Gesture::Slow, "Ease the motion clocks down for four beats"),
+        ] {
+            if ui
+                .selectable_label(d.gesture == Some(g), g.label())
+                .on_hover_text(hint)
+                .clicked()
+            {
+                cmd.push(UiCommand::Desk(C::Gesture(g)));
+            }
+        }
+        studio::popup(ui, "FX ramp", |ui| {
+            ui.label("While-held pads · beats");
+            ui.add(
+                egui::Slider::new(&mut s.desk.studio.attack, 0.0..=4.)
+                    .step_by(0.125)
+                    .text("Attack"),
+            );
+            ui.add(
+                egui::Slider::new(&mut s.desk.studio.release, 0.0..=4.)
+                    .step_by(0.125)
+                    .text("Release"),
+            );
+        });
+    });
     section_label(ui, "lock layers");
     ui.horizontal_wrapped(|ui| {
         act(ui, "Palette", d.palette, C::Palette, cmd);
@@ -286,7 +315,7 @@ pub(super) fn page(
         } else {
             ui.small(format!("{:.0} fps", st.fps));
         }
-        ui.menu_button(if st.silent {"Check · quiet"}else{"Check"},|ui|{
+        studio::popup(ui,if st.silent {"Check · quiet"}else{"Check"},|ui|{
             ui.set_min_width(260.);
             ui.strong("Pre-show check");
             ui.label(&st.device);
@@ -561,7 +590,15 @@ fn banks(
                                 *id,
                             );
                         } else {
-                            scene_thumb(ui, im, &format!("scene:{n}"), 1., thumbs, want, cmd);
+                            scene_thumb(
+                                ui,
+                                fit(im, 16. / 9.),
+                                &format!("scene:{n}"),
+                                1.,
+                                thumbs,
+                                want,
+                                cmd,
+                            );
                         }
                     }
                 }
@@ -606,115 +643,123 @@ fn banks(
                         res.dnd_set_drag_payload(studio::Drag::Swap(key));
                     }
                     studio::target(ui, s, key, &res);
-                    res.context_menu(|ui| {
-                        ui.set_width(230.);
-                        ui.strong(format!("Pad {} · {}", k + 1, name));
-                        if let Some(idx) = i {
-                            if ui.button("Preview").clicked() {
-                                cmd.push(UiCommand::Desk(C::Preview(idx)));
-                                ui.close();
-                            }
-                            let enabled = st.desk.live && !st.desk.rehearse;
-                            for (label, when) in [
-                                ("Take now", Launch::Now),
-                                ("Next bar", Launch::Bar),
-                                ("Next phrase", Launch::Phrase),
-                            ] {
-                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                                    cmd.push(UiCommand::Desk(C::TakeScene(idx, when)));
+                    egui::Popup::context_menu(&res)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            ui.set_width(230.);
+                            ui.strong(format!("Pad {} · {}", k + 1, name));
+                            if let Some(idx) = i {
+                                if ui.button("Preview").clicked() {
+                                    cmd.push(UiCommand::Desk(C::Preview(idx)));
                                     ui.close();
                                 }
-                            }
-                            if !enabled {
-                                ui.small(if st.desk.rehearse {
-                                    "Exit rehearsal to take a scene"
-                                } else {
-                                    "Show controls output"
+                                let enabled = st.desk.live && !st.desk.rehearse;
+                                for (label, when) in [
+                                    ("Take now", Launch::Now),
+                                    ("Next bar", Launch::Bar),
+                                    ("Next phrase", Launch::Phrase),
+                                ] {
+                                    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                                        cmd.push(UiCommand::Desk(C::TakeScene(idx, when)));
+                                        ui.close();
+                                    }
+                                }
+                                if !enabled {
+                                    ui.small(if st.desk.rehearse {
+                                        "Exit rehearsal to take a scene"
+                                    } else {
+                                        "Show controls output"
+                                    });
+                                }
+                                ui.separator();
+                                let modes = ["Preview", "Take now", "Next bar", "Next phrase"];
+                                let current = modes.get(pad.trigger).copied().unwrap_or(modes[0]);
+                                ui.menu_button(format!("On pad press · {current}"), |ui| {
+                                    for (j, title) in modes.into_iter().enumerate() {
+                                        if ui.selectable_value(&mut pad.trigger, j, title).clicked()
+                                        {
+                                            ui.close();
+                                        }
+                                    }
                                 });
                             }
                             ui.separator();
-                            let modes = ["Preview", "Take now", "Next bar", "Next phrase"];
-                            let current = modes.get(pad.trigger).copied().unwrap_or(modes[0]);
-                            ui.menu_button(format!("On pad press · {current}"), |ui| {
-                                for (j, title) in modes.into_iter().enumerate() {
-                                    if ui.selectable_value(&mut pad.trigger, j, title).clicked() {
+                            ui.small("Pad settings");
+                            ui.text_edit_singleline(&mut pad.label);
+                            ui.horizontal(|ui| {
+                                for (j, c) in colours.iter().enumerate() {
+                                    if ui.add(egui::Button::new("  ").fill(*c)).clicked() {
+                                        pad.colour = j;
+                                    }
+                                }
+                            });
+                            ui.menu_button("Scene", |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(250.)
+                                    .show(ui, |ui| {
+                                        for (i, id) in scenes
+                                            .iter()
+                                            .enumerate()
+                                            .filter(|(_, n)| n.as_str() != "void")
+                                        {
+                                            if ui
+                                                .button(st.scene_titles.get(i).unwrap_or(id))
+                                                .clicked()
+                                            {
+                                                pad.target = format!("scene:{id}");
+                                                pad.trigger = 0;
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                            });
+                            ui.menu_button("Look", |ui| {
+                                for l in &st.looks {
+                                    if ui.button(&l.name).clicked() {
+                                        pad.target = format!("look:{}", l.id);
                                         ui.close();
                                     }
                                 }
                             });
-                        }
-                        ui.separator();
-                        ui.small("Pad settings");
-                        ui.text_edit_singleline(&mut pad.label);
-                        ui.horizontal(|ui| {
-                            for (j, c) in colours.iter().enumerate() {
-                                if ui.add(egui::Button::new("  ").fill(*c)).clicked() {
-                                    pad.colour = j;
-                                }
-                            }
-                        });
-                        ui.menu_button("Scene", |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(250.)
-                                .show(ui, |ui| {
-                                    for (i, id) in scenes
-                                        .iter()
-                                        .enumerate()
-                                        .filter(|(_, n)| n.as_str() != "void")
-                                    {
-                                        if ui.button(st.scene_titles.get(i).unwrap_or(id)).clicked()
-                                        {
-                                            pad.target = format!("scene:{id}");
-                                            pad.trigger = 0;
-                                            ui.close();
-                                        }
+                            ui.menu_button("Effect", |ui| {
+                                for f in Fx::ALL {
+                                    if ui.button(f.label()).clicked() {
+                                        pad.target = format!("fx:{f:?}");
+                                        pad.trigger = 0;
+                                        ui.close();
                                     }
-                                });
-                        });
-                        ui.menu_button("Look", |ui| {
-                            for l in &st.looks {
-                                if ui.button(&l.name).clicked() {
-                                    pad.target = format!("look:{}", l.id);
-                                    ui.close();
                                 }
-                            }
-                        });
-                        ui.menu_button("Effect", |ui| {
-                            for f in Fx::ALL {
-                                if ui.button(f.label()).clicked() {
-                                    pad.target = format!("fx:{f:?}");
-                                    pad.trigger = 0;
-                                    ui.close();
-                                }
-                            }
-                        });
-                        ui.menu_button("Action", |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(240.)
-                                .show(ui, |ui| {
-                                    for a in Action::ALL.into_iter().filter(|a| {
-                                        !a.is_hold()
-                                            && !matches!(a, Action::Strobe | Action::ReloadShaders)
-                                    }) {
-                                        if ui.button(a.label()).clicked() {
-                                            pad.target = format!("act:{a:?}");
-                                            ui.close();
+                            });
+                            ui.menu_button("Action", |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(240.)
+                                    .show(ui, |ui| {
+                                        for a in Action::ALL.into_iter().filter(|a| {
+                                            !a.is_hold()
+                                                && !matches!(
+                                                    a,
+                                                    Action::Strobe | Action::ReloadShaders
+                                                )
+                                        }) {
+                                            if ui.button(a.label()).clicked() {
+                                                pad.target = format!("act:{a:?}");
+                                                ui.close();
+                                            }
                                         }
-                                    }
-                                });
+                                    });
+                            });
+                            if pad.target.starts_with("fx:") {
+                                ui.selectable_value(&mut pad.trigger, 0, "Latch");
+                                ui.selectable_value(&mut pad.trigger, 1, "While held");
+                            }
+                            ui.small(format!("Bind Live pad {} under Keys or MIDI.", k + 1));
+                            if ui.button("Restore pad").clicked() {
+                                s.desk.pads.remove(&key);
+                                ui.close();
+                            } else if pad != crate::desk::pad(s, key) {
+                                s.desk.pads.insert(key, pad.clone());
+                            }
                         });
-                        if pad.target.starts_with("fx:") {
-                            ui.selectable_value(&mut pad.trigger, 0, "Latch");
-                            ui.selectable_value(&mut pad.trigger, 1, "While held");
-                        }
-                        ui.small(format!("Bind Live pad {} under Keys or MIDI.", k + 1));
-                        if ui.button("Restore pad").clicked() {
-                            s.desk.pads.remove(&key);
-                            ui.close();
-                        } else if pad != crate::desk::pad(s, key) {
-                            s.desk.pads.insert(key, pad.clone());
-                        }
-                    });
                 }
                 let hold = pad.trigger == 1 && pad.target.starts_with("fx:");
                 if !res.context_menu_opened() {

@@ -107,6 +107,7 @@ pub enum Command {
     Momentary(Option<(usize, Fx)>),
     Release(usize),
     TestFx(Fx),
+    Gesture(performance::Gesture),
 }
 #[derive(Clone, Default)]
 pub struct Status {
@@ -129,6 +130,7 @@ pub struct Status {
     pub recovery_count: u32,
     pub retry_secs: Option<u32>,
     pub building: bool,
+    pub gesture: Option<performance::Gesture>,
     pub warming: Option<String>,
     pub aspect: f32,
     pub recent: Vec<usize>,
@@ -140,6 +142,7 @@ pub struct Status {
 pub struct Rig {
     pub state: Status,
     pub inbox: Vec<Command>,
+    pub gesture: Option<performance::Gesture>,
     pending: Option<(usize, f64)>,
     previous: Option<(Instant, f64)>,
     hold: Option<f64>,
@@ -340,6 +343,7 @@ impl Rig {
                         self.momentary = None;
                     }
                 }
+                Gesture(g) => self.gesture = Some(g),
                 TestFx(fx) => {
                     if self.state.rehearse {
                         self.state.preview_fx = Some(fx);

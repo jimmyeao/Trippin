@@ -390,6 +390,26 @@ enum Backend {
     Song,
 }
 
+/// Silence can be intentional. A fatal device error or a stalled analyser
+/// must not inherit the five-minute silence backoff after a long break.
+pub fn retry_wait(backoff: Duration, dead: bool, attempted: bool, elapsed: Duration) -> Duration {
+    let interval = match (dead, attempted) {
+        (true, false) => Duration::ZERO,
+        (true, true) => Duration::from_secs(5),
+        (false, _) => backoff,
+    };
+    interval.saturating_sub(elapsed)
+}
+
+#[test]
+fn device_loss_bypasses_silence_backoff_without_spinning() {
+    let secs = Duration::from_secs;
+    assert_eq!(retry_wait(secs(300), false, true, secs(2)), secs(298));
+    assert_eq!(retry_wait(secs(300), true, false, secs(0)), secs(0));
+    assert_eq!(retry_wait(secs(300), true, true, secs(2)), secs(3));
+    assert_eq!(retry_wait(secs(300), true, true, secs(6)), secs(0));
+}
+
 pub struct AudioEngine {
     _backend: Backend,
     pub features: SharedFeatures,

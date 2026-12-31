@@ -17,6 +17,8 @@ pub struct Studio {
     pub anticipate: bool,
     pub contrast: bool,
     pub blend: bool,
+    pub attack: f32,
+    pub release: f32,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]

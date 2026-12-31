@@ -59,6 +59,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p = clamp(tu.p, 0.0, 1.0);
     var col = vec3<f32>(0.0);
     var a = 0.0;
+    // Beat freeze / chop. p is the opacity of a stationary sample.
+    if kind == 7 {
+        return vec4<f32>(old(in.uv) * p, p);
+    }
     if kind >= 4 {
         // Eased so the shape opens fast and settles onto the full frame.
         let e = 1.0 - (1.0 - p) * (1.0 - p);

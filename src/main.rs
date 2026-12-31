@@ -736,6 +736,7 @@ fn render_loop(
     let mut rotation = rotation::Rotation::default();
     let mut rig = desk::Rig::default();
     let mut quality=desk::performance::Quality::default();
+    let mut beat_effects=desk::performance::BeatFx::default();
     let mut variations = variations::Variations::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
@@ -1593,20 +1594,19 @@ fn render_loop(
         // the default device changes). Only cure is a rebuild, which also
         // picks up the current default device. Shows own their engine —
         // a paused timeline's silence is legit and must not rebuild.
+        rig.state.retry_secs = None;
         if player.is_none() {
             let stream_dead = audio.dead.load(Ordering::Relaxed);
             let ana_dead = f.phase_at.elapsed() > Duration::from_secs(3);
             if f.silent || stream_dead || ana_dead {
                 let since = *silent_since.get_or_insert(now);
-                // First dead signal retries at once; after an attempt,
-                // wait out the backoff so a rebuild that keeps failing
-                // (device gone for good) doesn't spin every frame.
-                let due = match last_audio_attempt {
-                    Some(t) => now - t >= audio_retry,
-                    None => stream_dead || ana_dead || now - since >= audio_retry,
-                };
-                if due {
-                    audio.dead.store(false, Ordering::Relaxed);
+                let wait = audio::retry_wait(
+                    audio_retry, stream_dead || ana_dead, last_audio_attempt.is_some(),
+                    now.saturating_duration_since(last_audio_attempt.unwrap_or(since)),
+                );
+                rig.state.retry_secs = Some(wait.as_secs_f32().ceil() as u32);
+                if wait.is_zero() {
+                    // Retain a fatal signal until a new engine actually replaces this one.
                     last_audio_attempt = Some(now);
                     match AudioEngine::start(
                         audio_cfg.0.as_deref(),
@@ -1738,10 +1738,6 @@ fn render_loop(
             s.fx_amt = amt;
             s.fx_auto = false;
         }
-        if let Some((_, fx, _)) = rig.momentary {
-            s.fx = fx;
-            s.fx_auto = false;
-        }
         let clean_output = live && rig.state.clean;
         if clean_output {
             s.fx_auto = false;
@@ -1813,7 +1809,9 @@ fn render_loop(
         }
         rig.state.building=rotation.building;
         let scale=quality.step(live && s.desk.studio.adaptive, r.gpu_ms(),dt,ev.cut);
-        rig.state.render_scale=r.set_quality(scale);
+        // Rebuilt targets have no outgoing frame to dissolve from or freeze.
+        let (render_scale, resized) = r.set_quality(scale);
+        rig.state.render_scale = render_scale;
         if live && !r.scene_name(dir.scene).starts_with("video_") {
             let next=rig.state.preview.filter(|_|rig.state.due.is_some())
                 .or(dir.next).or(rig.state.preview)
@@ -1977,6 +1975,25 @@ fn render_loop(
         );
         let base_meta = ai::scene_meta(r.scene_name(dir.scene));
         let clean = base_meta.clean;
+        let can_play=live && !clean_output && !rig.state.rehearse && !rig.state.replay;
+        let can_sample=can_play && !s.photo_safe && !base_meta.flight && !clean
+            && !r.scene_feedback(dir.scene) && !r.scene_name(dir.scene).starts_with("camera_")
+            && !ev.cut && !resized && trans_test.is_none();
+        let request=rig.gesture.take();
+        if !can_sample && request.is_some() {
+            rig.state.message="Beat FX unavailable for this scene or mode".into();
+        }
+        let treatment=beat_effects.step(
+            pos,request,can_sample,
+            rig.momentary.filter(|_|can_play).map(|(_,fx,_)|fx),dt*f.bpm/60.,
+            s.desk.studio.attack.clamp(0.,4.), if can_play{s.desk.studio.release.clamp(0.,4.)}else{0.},
+        );
+        rig.state.gesture=treatment.active;
+        r.set_beat_frame(treatment.still);
+        if let Some((fx,_))=treatment.held {
+            s.fx=fx;
+            s.fx_auto=false;
+        }
         let live_fx = live && s.mode == Mode::Auto && s.fx_auto;
         if !live_fx {
             fx_older = None;
@@ -2002,7 +2019,10 @@ fn render_loop(
             if live_fx { s.fx_timing } else { fx_timing::Timing::Hold },
             dir.scene_started, ev.cut.then_some(ev.drop), dt * f.bpm / 60.,
         );
-        let mix = fx_timing::Mix::new(selected_fx, s.fx_amt, level);
+        let envelope=treatment.held.and_then(|(_,level)| {
+            (s.desk.studio.attack>0. || s.desk.studio.release>0.).then_some(level)
+        }).or(level);
+        let mix = fx_timing::Mix::new(selected_fx, s.fx_amt, envelope);
         let effective_fx = mix.fx;
         let timed_fx = fx_envelope.progress(selected_fx, s.fx_amt);
         // Reserve the shot even during a swell's opening so Auto can't
@@ -2018,7 +2038,7 @@ fn render_loop(
         // must apply live as they do in the editor.
         // A show's transition style moves its scene changes.
         if dir.scene != trans_scene {
-            if (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
+            if !resized && (in_show || trans_test.is_some()) && trans_scene != usize::MAX {
                 let beat_s = 60.0 / f.bpm.max(60.0);
                 match trans_test.unwrap_or(show_fx.transition) {
                     timeline::Transition::Flash => dir.flash = 1.0,
@@ -2032,7 +2052,7 @@ fn render_loop(
                         }
                     }
                 }
-            } else if live && ev.cut && s.mode == Mode::Auto && s.random_order
+            } else if !resized && live && ev.cut && s.mode == Mode::Auto && s.random_order
                 && f.calm > 0.7 && !ev.drop && dir.rand() < 0.4 {
                 r.start_transition(1, 120.0 / f.bpm.max(60.0));
                 dir.flash = 0.0;
@@ -2154,6 +2174,7 @@ fn render_loop(
         // easing back after it.
         let drive_target = match show_fx.drive {
             Some((x, p)) if in_show => 1.0 + (x.clamp(0.65, 1.8) - 1.0) * p * p * (3.0 - 2.0 * p),
+            _ if treatment.slow => 0.28,
             _ => 0.65 + 0.7 * controls.energy.clamp(0., 1.),
         };
         drive_now += (drive_target - drive_now) * (dt * if drive_target < drive_now { 4.0 } else { 8.0 }).min(1.0);
@@ -2669,14 +2690,12 @@ fn render_loop(
                         amount: s.fx_amt,
                         dancer: s.dancer_enabled,
                         style: dancer.style,
-                        clip: clip_now.clone(),
+                        clip: clip_now.clone().filter(|_|s.dancer_enabled),
                         controls: s.show_params.get(id).cloned().unwrap_or_default(),
                     },
                 );
             }
             rig.state.gpu_ms = r.gpu_ms();
-            rig.state.retry_secs=silent_since.map(|since| audio_retry
-                .saturating_sub(now.saturating_duration_since(last_audio_attempt.unwrap_or(since))).as_secs() as u32);
             let (width, height) = r.size();
             rig.state.aspect = width as f32 / height.max(1) as f32;
             *lock(&shared.status) = Status {
@@ -2879,7 +2898,10 @@ fn apply_render(
         | Action::TakeNow
         | Action::TakeBar
         | Action::TakePhrase
-        | Action::CancelTake => {}
+        | Action::CancelTake
+        | Action::FreezeBeat
+        | Action::ChopBar
+        | Action::SlowBar => {}
         Action::ToggleCamera => {
             if s.camera_layer == config::CamLayer::Off {
                 s.camera_layer = match s.camera_layer_last {
@@ -3112,6 +3134,9 @@ impl App {
             Action::TakeBar => self.send(Msg::Desk(desk::Command::Take(desk::Launch::Bar))),
             Action::TakePhrase => self.send(Msg::Desk(desk::Command::Take(desk::Launch::Phrase))),
             Action::CancelTake => self.send(Msg::Desk(desk::Command::Cancel)),
+            Action::FreezeBeat => self.send(Msg::Desk(desk::Command::Gesture(desk::performance::Gesture::Freeze))),
+            Action::ChopBar => self.send(Msg::Desk(desk::Command::Gesture(desk::performance::Gesture::Chop))),
+            Action::SlowBar => self.send(Msg::Desk(desk::Command::Gesture(desk::performance::Gesture::Slow))),
             Action::Fullscreen => {
                 if let Some(w) = &self.window {
                     toggle_fullscreen(w);
