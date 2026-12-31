@@ -325,6 +325,14 @@ cargo run --release -- --list-midi          # MIDI input ports (pad/key controll
   exactly. Push outward *proportional to the distance from her centre*: a
   fixed-length radial push hollowed the cloud. `--snap-burst <level>` /
   `--snap-burst-at <s>` render it; 0.02 ms at 1080p.
+- **New Year** (`nye.rs`, `nye_media.rs`) is a one-shot venue clock,
+  independent of music time. Keep the year out of both Alice masters.
+  `tools/nye/pack.py` packs the portrait film clockwise. Present samples
+  the appropriate slot of binding 8 at negative `u.fx` before the limiter.
+  Keep the window and output tap in sync and suppress overlays on both.
+  Test with `--snap aurora --snap-nye 2035:600 --snap-at 0.01` or
+  `cargo test --release nye:: -- --ignored --test-threads=1` with local media.
+  Never commit media or the machine's `nye.json` schedule.
 - **Accent layer** (`accent.rs`, `Renderer::set_accent`, accent.wgsl): a
   second scene in its own feedback pair (`acc_targets`), added into the main
   target before the dancer. The mix pass binds the accent as `ext_tex`

@@ -276,6 +276,19 @@ impl Director {
         self.mark_pending = true;
     }
 
+    /// Keep the grid and the operator's queue across a venue takeover.
+    pub fn resume_live(&mut self, pos: f64) {
+        self.bars_in_scene = 0;
+        self.scene_start_bar = self.last_bar;
+        self.last_cut_pos = pos;
+        self.surge_since = f64::MAX;
+        self.vocal_since = f64::MAX;
+        self.calm_since = f64::MAX;
+        self.recent_low = 1.0;
+        self.flash = 0.0;
+        self.pending_cut = false;
+    }
+
     pub fn cut_to(&mut self, scene: usize) {
         if scene != self.scene {
             self.played.push_back(self.scene);

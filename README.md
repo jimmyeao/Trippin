@@ -168,7 +168,7 @@ Through a breakdown the beat coasts on the tempo it had. Everything is saved to 
 the visuals keep animating while the panel is being moved — rendering runs
 on its own thread.
 
-**Modes:** *Auto* cuts scenes every phrase and early on drops, and the dancer
+**Modes:** *Auto* cuts on musical phrases and drops, and the dancer
 follows the track. Phrases are counted on the music, not from the last cut:
 the grid carries on through breakdowns, early cuts (a drop, a fill, a
 breakdown starting) don't shift it, and a drop after a breakdown marks the
@@ -259,6 +259,29 @@ what the Style is setting), so changing those by hand has no effect until you tu
 the Style off. The Perform page shows how many scenes Auto picks from. Only the
 Style's name is saved.
 
+### Live rotation
+
+With Random on, Auto keeps separate play counts for each Style's main and
+breakdown scenes. It prefers the least played scenes that suit the music and
+compares up to three for a change of subject and motion. The next-scene
+preview can change as the music changes. **Play Next** pins a choice.
+With Random off, Auto follows playlist order within the current mood.
+
+On a four-bar grid some cameras, lasers and stage rigs get eight bars to
+finish their move. A drop or queued change can still cut early. A breakdown
+can arrive with a two-beat dissolve. A single enabled scene holds its shot.
+An empty playlist clears the base scene and leaves independent layers alone.
+
+## New Year countdown
+
+Open **Perform → New Year countdown**. Check the reveal date and UTC
+offset, try **Rehearse off air**, then choose **Arm once** for the venue
+clock or **Start live now** for an MC. **Cancel countdown** clears the
+takeover. This works over Manual and timeline shows too. The ten-second
+countdown and ten seconds of fireworks use Alice's two year-free films.
+Trippin draws the year from the selected date. See the
+[media setup and timing guide](tools/nye/README.md).
+
 ## Looks
 
 A **Look** is the visual state saved under a name: the scene, palette, effect and
@@ -270,6 +293,10 @@ dancer, as they are on screen right now. One tap recalls it.
 - **Recall:** click it. Right-click a Look to put it on **slot 1 to 8** (then a
   hotkey, a MIDI pad, OSC `/trippin/look 3` or the remote can recall it) or to
   delete it.
+- **Native scene controls** are saved with the Look. Save several versions
+  of one scene, then right-click one while that scene is playing and choose
+  **Recall scene controls only**. The palette, FX and dancer stay as they are.
+  Earlier Looks leave these controls alone.
 - **Glide** (next to Save look): how a recalled Look arrives. **Cut** changes
   everything at once. **1 beat**, **1 bar** (the default) or **2 bars** blend the
   palette and the effect amount over that time on the live beat (a new effect fades
@@ -601,7 +628,9 @@ panel or with `X`: **Mirror X**, **Mirror Y**, **Quad mirror** or **Kaleido
 The lens effects move like the scenes do, with the bass presence and the
 smooth clocks; none of them pulses on the beat. The **Strength** slider
 blends the transform in (at 50% a mirror sits over the plain frame).
-**Auto** picks a fresh effect on every scene cut, from the effects ticked
+**Auto** picks a compatible effect on scene cuts, giving related transforms
+a rest when possible. Video, laser and stage scenes allow only Off and
+Anamorphic. The panel reports the effective effect. Pick the eligible effects
 under it on the FX page (Mirror Y, Pixels and Tiles start unticked: they
 turn the dancer upside down or chop up the whole picture). The Perform
 page's Controls card has **Auto effects** and **Accents** switches at the

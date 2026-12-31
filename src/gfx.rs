@@ -22,7 +22,9 @@ pub struct Statics {
     _blue: wgpu::Texture,
     pub blue_view: wgpu::TextureView,
     pub repeat: wgpu::Sampler,
-    /// Placeholder for binding 8. Accent and echo supply their own views.
+    /// Two countdown orientations at binding 8. Accent and echo bind their
+    /// own views, leaving the video and camera under the takeover untouched.
+    pub ext: wgpu::Texture,
     pub ext_view: wgpu::TextureView,
     /// Video clip frames (`video.rs`): two VID_W x VID_H slots stacked
     /// vertically, so playback can blend between consecutive frames.
@@ -214,17 +216,17 @@ impl Statics {
         });
         println!("Noise volumes baked in {:.0} ms", t0.elapsed().as_secs_f64() * 1000.0);
         let ext = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("unused mix input"),
+            label: Some("venue countdown"),
             size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
+                width: VID_W,
+                height: VID_H * 2,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let vid = device.create_texture(&wgpu::TextureDescriptor {
@@ -291,6 +293,7 @@ impl Statics {
             _blue: blue,
             repeat,
             ext_view: ext.create_view(&Default::default()),
+            ext,
             vid_view: vid.create_view(&Default::default()),
             vid,
             title_view: title.create_view(&Default::default()),

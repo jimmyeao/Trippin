@@ -6,6 +6,9 @@ __pycache__/
 /sidecar/models
 /tools/.mocap_cache
 /trippin.json
+/nye.json
+/nye.json.tmp
+/nye/*.tvid
 /dist
 /tools/.stock_cache
 /snaps/

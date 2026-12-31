@@ -278,6 +278,20 @@ struct Lum {
 // and master. rgb = colour, a = the dancer's coverage (transparent mode).
 // Shared by fs_main and the limiter's measure (fs_lum).
 fn graded(scr_uv: vec2<f32>) -> vec4<f32> {
+    // Negative FX selects a venue film before the common safety limiter.
+    // Fit independently for each surface. Portrait is stored clockwise.
+    if u.fx < 0.0 {
+        let aspect = u.res_x / max(u.res_y, 1.0);
+        let portrait = aspect < 1.0;
+        let ratio = aspect / select(16.0 / 9.0, 9.0 / 16.0, portrait);
+        let p = (scr_uv - 0.5) * max(vec2<f32>(1.0), vec2<f32>(ratio, 1.0 / ratio)) + 0.5;
+        if any(p < vec2<f32>(0.0)) || any(p > vec2<f32>(1.0)) {
+            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
+        var q = select(p, vec2<f32>(1.0 - p.y, p.x), portrait);
+        q.y = (clamp(q.y, 0.5 / 720.0, 719.5 / 720.0) + select(0.0, 1.0, portrait)) * 0.5;
+        return vec4<f32>(textureSampleLevel(ext_tex, samp, q, 0.0).rgb * u.master, 1.0);
+    }
     let fxm = i32(u.fx + 0.5);
     let amt = clamp(u.fx_amt, 0.0, 1.0);
     let fx = fx_uv(scr_uv, fxm);
@@ -404,6 +418,7 @@ fn fs_lum(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let g = graded(in.uv);
     let gain = select(1.0, lum.gain, lum.on > 0.5);
+    if u.fx < 0.0 { return vec4<f32>(g.rgb * gain, 1.0); }
     var col = g.rgb * gain;
     let cover = g.a * gain;
     let clear_bg = u.misc4.x > 0.5;

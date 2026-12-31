@@ -263,6 +263,11 @@ pub fn run(args: &[String]) -> Result<()> {
     );
     let pal_view = pal.create_view(&Default::default());
     let statics = gfx::Statics::new(&device, &queue);
+    let countdown = arg(args, "--snap-nye");
+    if let Some(spec) = countdown {
+        let pixels = crate::nye_media::still(spec, h > w)?;
+        render::upload_video(&queue, &statics.ext, u32::from(h > w), &pixels);
+    }
     // Type scenes: a sample now-playing line (`--snap-title` to change it).
     let snap_line = arg(args, "--snap-title").unwrap_or("Daft Punk - One More Time").to_string();
     let words = arg(args, "--snap-words").unwrap_or("").replace('|', "\n");
@@ -1012,6 +1017,7 @@ pub fn run(args: &[String]) -> Result<()> {
             if snap_fx > 0.0 {
                 (u.fx, u.fx_amt) = (snap_fx, 1.0);
             }
+            if countdown.is_some() { u.fx = -1.0; }
             if let Some(c) = &vclip {
                 let len = c.frames() as f64 / c.fps as f64;
                 let beat = t as f64 * 126.0 / 60.0;

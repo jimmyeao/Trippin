@@ -150,6 +150,7 @@ fn ago_str(t: std::time::SystemTime) -> String {
 
 /// Things the panel asks the app to do (beyond editing settings directly).
 pub enum UiCommand {
+    Countdown(crate::nye::Command),
     Do(Action),
     GoToScene(usize),
     /// Queue a scene to play at the next cut (right-click / shift-click).
@@ -201,6 +202,7 @@ pub struct LookRow {
 /// Live state shown in the panel's status area, written by the render thread.
 #[derive(Clone, Default)]
 pub struct Status {
+    pub countdown: crate::nye::Status,
     pub bpm: f32,
     pub confidence: f32,
     pub beat_in_bar: u64,
@@ -559,6 +561,10 @@ fn build_ui(
                     }
                 });
             });
+    }
+
+    if *tab == Tab::Perform || st.countdown.busy {
+        egui::Panel::top("venue").show(ui, |ui| crate::nye::panel(ui, &st.countdown, cmd));
     }
 
     // One outer margin for every page (review rule): nothing may touch the

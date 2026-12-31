@@ -4,6 +4,7 @@ version = "0.39.0"
 edition = "2024"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ab_glyph = "0.2.32"
 anyhow = "1.0.104"
 bytemuck = { version = "1.25.2", features = ["derive"] }

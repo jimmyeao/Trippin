@@ -70,6 +70,8 @@ mod output;
 mod palettes;
 mod panel;
 mod perf;
+mod nye;
+mod nye_media;
 mod render;
 mod rotation;
 mod sim;
@@ -207,6 +209,7 @@ enum AppEvent {
 
 /// Work the event thread hands to the render thread.
 enum Msg {
+    Countdown(nye::Command),
     Resize(u32, u32),
     Act(Action),
     /// A hold action's key or pad came up.
@@ -719,6 +722,8 @@ fn render_loop(
     let mut style_pals: Option<(String, [Vec<&'static str>; 4])> = None;
     // The track is in a breakdown, as far as a Style's calm pool is concerned
     // (same 0.7 in / 0.3 out hysteresis as the director's own breakdown mode).
+    let mut countdown = nye::Player::load();
+    let mut held = false;
     let mut rotation = rotation::Rotation::default();
     let mut style_calm = false;
     // Audio watchdog: a stream that dies or goes silent gets rebuilt after
@@ -811,6 +816,7 @@ fn render_loop(
             match msg {
                 // Route through the settling window too — fullscreen
                 // transitions emit a burst of sizes.
+                Msg::Countdown(command) => countdown.command(command),
                 Msg::Resize(w, h) => r.note_size(w, h),
                 Msg::GoToScene(i) => dir.cut_to(i),
                 Msg::QueueNext(i) => dir.queue_next(i),
@@ -1637,14 +1643,22 @@ fn render_loop(
             }
         }
         let in_show = player.is_some() || was_locked;
-        let live = !in_show && check.is_none();
+        let venue_bar = (!f.silent).then(|| ((pos - f.downbeat as f64) / 4.0).floor() as i64);
+        countdown.tick(now, venue_bar, |slot, pixels| r.upload_countdown(slot, pixels));
+        let takeover = countdown.status.live;
+        let live = !in_show && check.is_none() && !takeover;
+        if held && live { dir.resume_live(pos); }
+        held = takeover && !in_show;
+        if held { s.mode = Mode::Manual; }
         if live && s.mode == Mode::Auto && usable.is_empty() && r.scene_name(dir.scene) != "void" {
             if let Some(i) = r.usable_scenes().into_iter().find(|&i| r.scene_name(i) == "void") {
                 dir.cut_to(i);
                 dir.flash = 0.0;
             }
         }
-        rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, live);
+        if !held {
+            rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, live);
+        }
         let ev = dir.update(&f, pos, dt, &usable, &s);
         if live && s.mode == Mode::Auto && dir.next.is_none() && usable.len() > 1 {
             rotation.prepare(&mut dir, |i| r.scene_name(i), &usable, &f, &s, true);
@@ -1921,7 +1935,7 @@ fn render_loop(
             && !crate::ai::scene_meta(r.scene_name(dir.scene)).flight;
         // Photosensitive-safe turns every strobe off; fills still stutter
         // video scenes (`vbeat.fill`), which is motion, not light.
-        let strobe_live = !s.photo_safe && (STROBE.load(Ordering::Relaxed) || fill_strobe);
+        let strobe_live = !takeover && !s.photo_safe && (STROBE.load(Ordering::Relaxed) || fill_strobe);
         r.set_safe(s.photo_safe);
         let strobe_gate = if strobe_live && f.onset < 0.45 {
             0.0
@@ -2088,8 +2102,8 @@ fn render_loop(
                 dir.flash
             },
             flow: flow as f32,
-            master: master * strobe_gate,
-            fx: effective_fx.index(),
+            master: if takeover && blackout { 0.0 } else { master * strobe_gate },
+            fx: if takeover { -1.0 } else { effective_fx.index() },
             fx_amt: s.fx_amt,
             spectrum,
             waveform,
@@ -2395,7 +2409,8 @@ fn render_loop(
                 palette_now: if is_art { palettes::ART.to_string() } else { pal.to_string() },
                 // Published by the event thread — it owns the window state.
                 fullscreen: FULLSCREEN.load(Ordering::Relaxed),
-                fx: effective_fx,
+                fx: if takeover { Fx::Off } else { effective_fx },
+                countdown: countdown.status.clone(),
                 echo_now,
                 output: r.output_status(),
                 groove: f.groove,
@@ -3428,6 +3443,7 @@ impl App {
     /// A command from the panel or the editor window.
     fn ui_command(&mut self, c: UiCommand, shared: &Shared, event_loop: &ActiveEventLoop) {
         match c {
+            UiCommand::Countdown(c) => self.send(Msg::Countdown(c)),
             UiCommand::Do(a) => self.apply(a, event_loop),
             UiCommand::GoToScene(i) => {
                 if let Some(name) = shared.scene_names.get(i) {

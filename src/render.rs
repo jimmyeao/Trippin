@@ -1722,6 +1722,10 @@ impl Renderer {
         upload_video(&self.queue, &self.statics.vid, slot, rgba);
     }
 
+    pub fn upload_countdown(&self, slot: u32, rgba: &[u8]) {
+        upload_video(&self.queue, &self.statics.ext, slot, rgba);
+    }
+
     /// Put a webcam frame into the camera texture (gfx::Statics::upload_cam).
     pub fn upload_cam(&self, rgba: &[u8]) {
         self.statics.upload_cam(&self.queue, rgba);
@@ -2310,6 +2314,11 @@ impl Renderer {
         text: Option<&TextUniforms>,
         overlay: Option<&OvUniforms>,
     ) -> Result<()> {
+        // Both present passes honour the venue takeover. Continue rendering
+        // scene feedback and the show clock underneath.
+        let takeover = u.fx < 0.0;
+        let overlay = overlay.filter(|_| !takeover);
+        let text = text.filter(|_| !takeover);
         let (want_bloom, tonemap) = self
             .scenes
             .get(scene)
@@ -2729,7 +2738,7 @@ impl Renderer {
                 }
             }
             // Text rides on top of the finished frame — post FX can't distort it.
-            if let Some(words) = &self.words {
+            if let Some(words) = self.words.as_ref().filter(|_| !takeover) {
                 words.composite(&mut pass, present_bg, window_size, false);
             }
             if let (Some(_), Some(text), Some(text_bg)) =
@@ -2785,7 +2794,7 @@ impl Renderer {
                         pass.draw(0..6, 0..LOGO_PARTICLES);
                     }
                 }
-                if let Some(words) = &self.words {
+                if let Some(words) = self.words.as_ref().filter(|_| !takeover) {
                     words.composite(&mut pass, &o.bind_groups[out_src], (o.width, o.height), true);
                 }
                 if let (Some(_), Some(tp), Some(tbg)) =
