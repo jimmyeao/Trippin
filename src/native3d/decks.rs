@@ -306,7 +306,7 @@ impl Show for Decks {
         let drift = self.booth.drift;
         let mc = Mix::at(rx);
         self.mixer.draw(out, rx, mc, dt, leds);
-        let (shot, deck, u, sw) = mc.shot(false, drift);
+        let (shot, deck, u, sw) = self.booth.shot(mc, false);
         let mut stylus = [0.; 3];
         for (i, d) in self.records.iter_mut().enumerate() {
             let hidden = i != deck && matches!(shot, 1 | 2 | 4 | 5 | 6);

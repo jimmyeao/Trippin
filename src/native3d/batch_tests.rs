@@ -585,14 +585,21 @@ fn booth_shots_clear_the_controls_and_leave_the_printed_panels_fixed() {
             assert!(m.idx.iter().all(|&k| (k as usize) < m.verts.len()));
             assert!(m.outward_share() > 0.99);
         }
-        let mut knobs = vec![1.0; show.params().len()];
-        knobs[0] = 2.0;
-        *knobs.last_mut().unwrap() = 0.5;
-        show.set_params(&knobs);
+        let defs = show.params();
+        let mut knobs: Vec<_> = defs.iter().map(|p| match p.id.as_str() {
+            "drift" => p.max,
+            "zoom" => p.min,
+            _ => p.default,
+        }).collect();
+        let detail = defs.iter().position(|p| p.id == "detail");
+        assert_eq!(detail.is_some(), name != "groovebox");
         let mut f = Frame::default();
         let mut rx = Rx::default();
         let mut base = None;
-        for bar in 0..64 {
+        for bar in 0..128 {
+            if let Some(i) = detail { knobs[i] = if bar >= 64 { 1.0 } else { 0.0 }; }
+            show.set_params(&knobs);
+            let bar = bar % 64;
             rx.beat_s = bar as f32 * 4.0;
             rx.bpm = if bar < 32 { 80.0 } else { 160.0 };
             rx.bass_fast = (bar % 2) as f32;

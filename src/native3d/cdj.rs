@@ -317,7 +317,7 @@ impl Show for Cdj {
             self.parts.player(out, i, p, master, &self.booth, rx);
         }
         self.calm = calm;
-        let (shot, i, u, sw) = mc.shot(true, drift);
+        let (shot, i, u, sw) = self.booth.shot(mc, true);
         // Pick the subject on the cut. Releasing a loop in the middle of
         // this shot mustn't teleport the camera from the pads to the LCD.
         let pads = if shot == 2 {

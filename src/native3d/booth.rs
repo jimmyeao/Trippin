@@ -58,6 +58,7 @@ pub struct Booth {
     pub extra: f32,
     pub leds: f32,
     zoom: f32,
+    detail: bool,
     clock: super::rx::ClkAcc,
 }
 impl Default for Booth {
@@ -70,6 +71,7 @@ impl Default for Booth {
             extra: 1.0,
             leds: 1.0,
             zoom: 1.0,
+            detail: false,
             clock: Default::default(),
         }
     }
@@ -81,11 +83,23 @@ impl Booth {
             param("lamp", "Booth lamp", 0.3, 2.0, 1.0),
             param("club", "Club lights", 0.0, 2.0, 1.0),
         ];
+        let paired = extra.is_some();
         v.extend(extra);
         v.extend([param("leds", "LED glow", 0.3, 2.0, 1.0), param("zoom", "Camera distance", 0.5, 2.0, 1.0)]);
+        // Groovebox shares the table but has its own camera.
+        if paired {
+            v.push(param("detail", "Detail shots", 0.0, 1.0, 0.0));
+        }
         v
     }
     pub fn set(&mut self, v: &[f32]) {
+        let v = if let [_, _, _, _, _, _, detail] = v {
+            self.detail = *detail >= 0.5;
+            &v[..6]
+        } else {
+            self.detail = false;
+            v
+        };
         if let [drift, lamp, club, extra @ .., leds, zoom] = v {
             self.drift = *drift;
             self.lamp = *lamp;
@@ -95,6 +109,18 @@ impl Booth {
             self.zoom = *zoom;
         }
     }
+    /// An alternate cut list for short visits. Track the active player
+    /// without advancing the mixer handover or the decks' transport.
+    pub fn shot(&self, mix: Mix, cdj: bool) -> (usize, usize, f32, f32) {
+        if !self.detail {
+            return mix.shot(cdj, self.drift);
+        }
+        let shots = if cdj { [2, 1, 3, 5] } else { [6, 1, 3, 2] };
+        let shot = shots[(mix.bar / 4.0) as usize % shots.len()];
+        let u = mix.bar.rem_euclid(4.0) / 4.0;
+        (shot, mix.playing, u, -(PI * u).cos() * self.drift)
+    }
+
     pub fn build(&mut self, m: &mut Vec<MeshData>) {
         self.table = Part::new(m, mesh::rounded_box([14.0, 0.5, 5.6], 0.06, 3));
     }
