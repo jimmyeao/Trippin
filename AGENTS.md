@@ -157,6 +157,9 @@ overlays.
 - On 2026-12-22 the owner retired Koi Current, Pearl Diver, Nacre Vow
   (the vase), Ember Rise, Deep Blue and Clouds. Keep the saved-show
   mappings in `config::REPLACED_SCENES`.
+- Keep New Year's footage reusable. The incoming year comes from the
+  scheduled local midnight at playback. Never bake it into the master or
+  add one to the current year after midnight. See `tools/nye/README.md`.
 - Opal Narrows is retired. Saved shows resolve `opal_narrows` to
   `prism_lance`. Opal Drift and Opal Eye are separate scenes.
 - **50-scene review:** Keep Panorama, Summit Array, Endless Fold, Heart of Fire,

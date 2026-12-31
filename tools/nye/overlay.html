@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Trippin · New Year</title>
+<style>
+* { box-sizing: border-box }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent }
+#stage, video, #backup { position: absolute; inset: 0; width: 100%; height: 100% }
+#stage { background: #040815; opacity: 0 }
+video { object-fit: contain }
+#year, #backup { text-align: center; color: #ffdfa0; font-family: "Bodoni MT", "Bodoni 72", Georgia, serif;
+  font-weight: bold; font-variant-numeric: lining-nums tabular-nums; line-height: 1 }
+#year { position: absolute; left: 50%; white-space: nowrap; color: transparent;
+  background: linear-gradient(#fff5cc 16%, #e7a74f 37%, #fff5cd 56%, #ffcf76 76%, #fff3cd 87%);
+  background-clip: text; -webkit-background-clip: text;
+  filter: drop-shadow(0 .008em #7d491c) drop-shadow(0 .016em .032em #040317) }
+#backup { display: grid; place-items: center; font-size: 40vmin;
+  background: radial-gradient(ellipse at center, #192342, #030510) }
+#backup.greeting { font: bold 5vmin Arial, sans-serif; letter-spacing: .22em; padding-bottom: 31vmin }
+[hidden] { display: none !important }
+</style>
+<div id="stage">
+  <video id="film" muted playsinline preload="auto"></video>
+  <video id="midnight" muted playsinline preload="auto" hidden></video>
+  <div id="backup" hidden></div>
+  <div id="year" hidden></div>
+</div>
+<script>
+"use strict";
+const stage = document.querySelector("#stage");
+const film = document.querySelector("#film");
+const midnight = document.querySelector("#midnight");
+const backup = document.querySelector("#backup");
+const year = document.querySelector("#year");
+const preview = new URLSearchParams(location.search).has("preview");
+const portrait = innerWidth < innerHeight;
+film.src = "NYE-Alice-" + (portrait ? "Portrait" : "Landscape") + ".mp4";
+film.muted = true;
+// Keep the first fireworks frame decoded for the frame where the wall
+// clock reaches midnight before the playing decoder does.
+midnight.addEventListener("loadedmetadata", () => { midnight.currentTime = 10; });
+midnight.src = film.src;
+let decoded = false;
+film.addEventListener("loadeddata", () => { decoded = true; });
+
+// Local midnight belongs to its incoming year for the entire celebration.
+// A source first loaded after midnight can still join the reveal in progress.
+function nextEvent(ms) {
+  const y = new Date(ms).getFullYear();
+  const thisJanuary = new Date(y, 0, 1).getTime();
+  return ms < thisJanuary + 6000 ? thisJanuary : new Date(y + 1, 0, 1).getTime();
+}
+
+let target = nextEvent(Date.now());
+let start = preview ? performance.now() : 0;
+let playing = false;
+let frame = 0;
+let timer = 0;
+let lastSeek = -Infinity;
+let lastPlay = -Infinity;
+function tick() {
+  const wall = Date.now();
+  const elapsed = preview ? performance.now() - start : wall - target + 10000;
+  if (elapsed < 0 || elapsed >= 16000) {
+    if (playing) {
+      film.pause();
+      stage.style.opacity = 0;
+      year.hidden = true;
+      playing = false;
+      lastSeek = lastPlay = -Infinity;
+      if (film.readyState >= 1) film.currentTime = 0;
+    }
+    if (preview) return;
+    if (elapsed >= 16000) target = nextEvent(wall);
+    const wait = target - wall - 10000;
+    if (wait < 1000) frame = requestAnimationFrame(tick);
+    else timer = setTimeout(tick, Math.min(30000, wait - 500));
+    return;
+  }
+
+  playing = true;
+  const seconds = elapsed / 1000;
+  const reveal = seconds >= 10;
+  const drift = Math.abs(film.currentTime - seconds);
+  if (!film.error && film.readyState >= 1 && !film.seeking && drift > .14 && elapsed - lastSeek > 350) {
+    lastSeek = elapsed;
+    film.currentTime = seconds;
+  }
+  if (!film.error && film.paused && elapsed - lastPlay >= 500) {
+    lastPlay = elapsed;
+    film.play().catch(() => {}); // The clock still works without the movie.
+  }
+
+  // Never show a frozen or late countdown number over midnight.
+  const needsBurst = reveal && film.currentTime < 10.017;
+  midnight.hidden = !(needsBurst && seconds < 10.25 && midnight.readyState >= 2 && !midnight.seeking);
+  backup.hidden = !midnight.hidden || (!film.error && decoded && !film.seeking &&
+    drift < .18 && !needsBurst && (reveal || film.currentTime < 10));
+  if (!backup.hidden) {
+    backup.classList.toggle("greeting", reveal);
+    backup.textContent = reveal ? "HAPPY NEW YEAR" : String(Math.ceil(10 - seconds));
+  }
+  const fade = Math.min(1, (16 - seconds) / .42);
+  stage.style.opacity = fade;
+  year.hidden = !reveal;
+  if (reveal) {
+    const label = String(new Date(target).getFullYear());
+    if (year.textContent !== label) year.textContent = label;
+    const unit = portrait ? Math.min(innerWidth / 720, innerHeight / 1280)
+                          : Math.min(innerWidth / 1280, innerHeight / 720);
+    year.style.top = (innerHeight / 2 + (portrait ? 105 : 93) * unit) + "px";
+    year.style.fontSize = ((portrait ? 247 : 344) * unit) + "px";
+    const scale = 1 - .065 * Math.exp(-5 * (seconds - 10));
+    year.style.transform = "translate(-50%, -50%) scale(" + scale + ")";
+  }
+  frame = requestAnimationFrame(tick);
+}
+
+function rehearse() {
+  cancelAnimationFrame(frame);
+  clearTimeout(timer);
+  film.pause();
+  if (film.currentTime > 0) film.currentTime = 0;
+  target = nextEvent(Date.now());
+  lastSeek = lastPlay = -Infinity;
+  start = performance.now();
+  tick();
+}
+if (preview) {
+  document.body.style.background = "#000";
+  document.addEventListener("keydown", e => { if (e.code === "Space") rehearse(); });
+  document.addEventListener("click", rehearse);
+  // Start the preview on the first decodable frame, with a bounded fallback.
+  const ready = setTimeout(() => { if (!playing) rehearse(); }, 2500);
+  film.addEventListener("error", () => {
+    clearTimeout(ready);
+    if (!playing) rehearse();
+  }, {once: true});
+  film.addEventListener("loadeddata", () => {
+    clearTimeout(ready);
+    if (!playing) rehearse();
+  }, {once: true});
+} else tick();
+</script>
+</html>
